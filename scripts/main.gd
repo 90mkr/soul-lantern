@@ -149,10 +149,77 @@ func goto_zone(id: String, fl := 0) -> void:
 	hud.on_zone(zone)
 	Game.save()
 
-func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool) -> Monster:
+# ───────── 출격 (탈출형) ─────────
+const RAID_INFO := {
+	"field": {"name": "묘지 들판", "oil": 300.0, "level": 1, "desc": "쉬움 · 랜턴 기름 5분\n쥐·해골·도둑, 가끔 정예"},
+	"dungeon": {"name": "어둠의 미궁", "oil": 420.0, "level": 3, "desc": "어려움 · 랜턴 기름 7분\n정예가 자주 나오고, 가끔 무덤지기가 산다"},
+}
+var dark_spawn_t := 0.0
+
+func ask_raid(map_id: String) -> void:
+	var info: Dictionary = RAID_INFO[map_id]
+	var eq: Dictionary = Game.p["equip"]
+	var carry := "들고 가는 것: 장비 %d개 · 가방 %d개 · 물약 %d개" % [eq.size(), (Game.p["bag"] as Array).size(), int(Game.p["potions"])]
+	var safe: Dictionary = Game.p.get("safe", {})
+	var safe_txt := "안전 주머니: " + (ItemDB.title(safe) if not safe.is_empty() else "(비어 있음)")
+	hud.show_dialog("출격 · " + String(info["name"]), "%s\n\n%s\n%s\n\n살아서 탈출구로 나와야 주운 것이 내 것이 됩니다.\n쓰러지면 들고 간 것과 이번 경험치를 잃습니다." % [info["desc"], carry, safe_txt], [
+		["출격한다", start_raid.bind(map_id)],
+		["준비를 더 한다", Callable()],
+	])
+
+func start_raid(map_id: String) -> void:
+	var info: Dictionary = RAID_INFO[map_id]
+	Game.start_raid(map_id, float(info["oil"]))
+	dark_spawn_t = 0.0
+	goto_zone(map_id, int(info["level"]))
+	Game.message.emit("출격! 랜턴 기름이 다 타기 전에 탈출구를 찾으세요.", Color(1.0, 0.86, 0.5))
+
+func extract() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	var r := Game.finish_raid()
+	sfx.play("levelup")
+	goto_zone("village")
+	hud.show_dialog("탈출 성공", "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n얻은 경험치  %d\n주운 장비  %d개 (가방에 있음)\n\n창고지기에게 맡기거나 상인에게 팔 수 있습니다." % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("exp", 0.0)), int(r.get("items", 0))], [["확인", Callable()]])
+
+func open_chest(pos: Vector3, gold: bool) -> void:
+	sfx.play("item")
+	fx_ring(pos, 2.0, Color(1.0, 0.85, 0.4, 0.7), 0.4)
+	add_shake(0.15)
+	var lv := zone.floor_no + (2 if gold else 0)
+	spawn_drop("gold", pos, randi_range(10, 25) * (3 if gold else 1))
+	for i in (randi_range(2, 3) if gold else randi_range(0, 1)):
+		spawn_drop("item", pos, 0, ItemDB.random_drop(lv, 0.55 if gold else 0.25, Game.next_uid()))
+	if randf() < 0.5:
+		spawn_drop("potion", pos, 1)
+
+func _raid_tick(delta: float) -> void:
+	if not Game.in_raid() or player.dead or zone.zone_id == "village":
+		return
+	var oil := float(Game.raid["oil"]) - delta
+	Game.raid["oil"] = oil
+	if oil <= 0.0:
+		if not bool(Game.raid.get("dark", false)):
+			Game.raid["dark"] = true
+			Game.message.emit("랜턴이 꺼졌다! 어둠 속에서 강한 놈들이 몰려온다.", Color(1.0, 0.45, 0.4))
+			sfx.play("wave")
+			add_shake(0.3)
+		dark_spawn_t -= delta
+		if dark_spawn_t <= 0.0:
+			dark_spawn_t = 14.0
+			var a := randf() * TAU
+			var sp := player.position + Vector3(cos(a), 0, sin(a)) * 9.0
+			if zone.can_stand(sp, 0.45):
+				var mm := spawn_monster("skeleton" if randf() < 0.6 else "thief", zone.floor_no + 1, sp, false, true)
+				mm.state = "chase"
+
+func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite := false) -> Monster:
 	var m := Monster.new()
 	zone.add_child(m)
-	m.setup(self, zone, tid, lv, pos, do_respawn)
+	# 출격 중이면 일정 확률로 정예가 섞여 나온다
+	if not elite and Game.in_raid() and tid != "boss":
+		elite = randf() < (0.16 if zone.is_dark else 0.1)
+	m.setup(self, zone, tid, lv, pos, do_respawn, elite)
 	zone.monsters.append(m)
 	return m
 
@@ -286,7 +353,21 @@ func spawn_drop(kind: String, pos: Vector3, amount := 0, item := {}) -> void:
 
 func on_monster_dead(m: Monster) -> void:
 	var tt: Dictionary = m.t
-	Game.add_exp(roundf(float(tt["exp"]) * (1.0 + 0.2 * float(m.level - 1))))
+	var xk := 4.0 if m.elite else 1.0
+	Game.add_exp(roundf(float(tt["exp"]) * (1.0 + 0.2 * float(m.level - 1)) * xk))
+	if Game.in_raid():
+		Game.raid["kills"] = int(Game.raid.get("kills", 0)) + 1
+		if m.elite:
+			Game.raid["elites"] = int(Game.raid.get("elites", 0)) + 1
+	if m.elite:
+		var g2: Array = tt["gold"]
+		spawn_drop("gold", m.position, randi_range(int(g2[0]), int(g2[1])) * 4)
+		for i in randi_range(1, 2):
+			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.5, Game.next_uid()))
+		if randf() < 0.4:
+			spawn_drop("potion", m.position, 1)
+		add_shake(0.2)
+		return
 	var g: Array = tt["gold"]
 	var ilvl := maxi(m.level, zone.floor_no)
 	if m.is_boss:
@@ -297,8 +378,7 @@ func on_monster_dead(m: Monster) -> void:
 		for i in 2:
 			spawn_drop("potion", m.position, 1)
 		add_shake(0.5)
-		Game.message.emit("무덤지기를 쓰러뜨렸습니다! 귀환의 빛이 열립니다.", Color(1.0, 0.85, 0.4))
-		Game.message.emit("더 깊은 층은 아직 준비 중입니다.", Color(0.75, 0.8, 0.9))
+		Game.message.emit("무덤지기를 쓰러뜨렸습니다! 그 자리에 탈출구가 열립니다.", Color(1.0, 0.85, 0.4))
 		if zone is DungeonZone:
 			(zone as DungeonZone).on_boss_dead()
 		Game.save()
@@ -311,7 +391,7 @@ func on_monster_dead(m: Monster) -> void:
 	if randf() < 0.07:
 		spawn_drop("potion", m.position, 1)
 	if m.respawn:
-		respawns.append({"t": 14.0, "type": m.type_id, "level": m.level, "pos": m.home})
+		respawns.append({"t": 40.0, "type": m.type_id, "level": m.level, "pos": m.home})
 
 func open_rift(pos: Vector3) -> void:
 	fx_ring(pos, 4.0, Color(0.75, 0.45, 1.0, 0.7), 0.5)
@@ -327,10 +407,17 @@ func on_player_dead() -> void:
 	get_tree().create_timer(2.4, false).timeout.connect(_revive)
 
 func _revive() -> void:
+	var r := {}
+	var was_raid := Game.in_raid()
+	if was_raid:
+		r = Game.die_in_raid()
 	Game.p["hp"] = Game.max_hp()
 	goto_zone("village")
+	player.rebuild_visual()
 	Game.changed.emit()
-	Game.message.emit("등불 신전에서 다시 눈을 떴습니다. (사망 페널티는 아직 적용 전)", Color(0.75, 0.85, 1.0))
+	if was_raid:
+		var safe: Dictionary = Game.p.get("safe", {})
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s)\n기본 칼은 신전에서 다시 내어 줍니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
 
 func _on_level_up(_lv: int) -> void:
 	if player:
@@ -340,6 +427,9 @@ func _on_level_up(_lv: int) -> void:
 		fx_ring(player.position, 3.0, Color(0.55, 0.85, 1.0, 0.7), 0.5)
 
 func use_return_scroll() -> void:
+	if Game.in_raid():
+		Game.message.emit("출격 중에는 탈출구로만 나갈 수 있습니다.", Color(1, 0.6, 0.5))
+		return
 	if int(Game.p["scrolls"]) <= 0:
 		Game.message.emit("귀환 주문서가 없습니다.", Color(1, 0.6, 0.5))
 		return
@@ -412,6 +502,7 @@ func _process(delta: float) -> void:
 	else:
 		Engine.time_scale = 1.0
 	hurt_flash = maxf(0.0, hurt_flash - delta * 2.6)
+	_raid_tick(delta)
 	marker_t += delta
 	_update_intent()
 	# 카메라
@@ -489,14 +580,17 @@ func _process(delta: float) -> void:
 	# 재등장 (들판)
 	for r: Dictionary in respawns.duplicate():
 		r["t"] = float(r["t"]) - delta
-		if float(r["t"]) <= 0.0 and (r["pos"] as Vector3).distance_to(player.position) > 9.0:
+		if float(r["t"]) <= 0.0 and float(r["t"]) > -999.0 and (r["pos"] as Vector3).distance_to(player.position) > 9.0:
 			respawns.erase(r)
 			spawn_monster(r["type"], int(r["level"]), r["pos"], true)
 
 func _pickup(d: Drop) -> void:
 	match d.kind:
 		"gold":
-			Game.add_gold(d.amount)
+			if Game.in_raid():
+				Game.raid_gold(d.amount)
+			else:
+				Game.add_gold(d.amount)
 			sfx.play("coin", -5.0)
 			add_floater(d.position + Vector3(0, 0.8, 0), "+%d 골드" % d.amount, Color(1.0, 0.85, 0.35), false)
 		"potion":
@@ -516,6 +610,8 @@ func _pickup(d: Drop) -> void:
 			else:
 				return
 			sfx.play("item", -3.0)
+			if Game.in_raid():
+				Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
 	drops.erase(d)
 	d.queue_free()
 
@@ -743,17 +839,13 @@ func _autotest() -> void:
 		hud.show_create()
 		await _wait(0.3)
 		await _shot("00_create")
-		hud._c_gender = 1
-		hud._c_hair = 5
-		hud._c_pose = 1
+		hud._c_hero = 2
 		hud.show_create()
 		await _wait(0.3)
 		await _shot("00b_create")
-		hud._c_gender = 0
-		hud._c_hair = 4
-		hud._c_pose = 0
+		hud._c_hero = 0
 		hud.close_modal()
-		Game.new_character("모험가", 0, 0)
+		Game.new_character("모험가", "knight", 0)
 		start_game()
 	await _wait(1.0)
 	hud.show_menu()
@@ -783,13 +875,23 @@ func _autotest() -> void:
 	await _wait(0.3)
 	await _shot("04_dialog")
 	hud.close_modal()
-	goto_zone("field")
-	auto_hunt = true
+	ask_raid("field")
+	await _wait(0.3)
+	await _shot("04b_raid_ask")
+	hud.close_modal()
+	start_raid("field")
+	test_auto = true
 	await _wait(7.0)
 	await _shot("05_field")
-	auto_hunt = false
-	goto_zone("dungeon", 1)
-	test_auto = true
+	extract()
+	await _wait(0.4)
+	await _shot("05b_extract")
+	hud.close_modal()
+	hud.show_inventory(true)
+	await _wait(0.3)
+	await _shot("05c_stash")
+	hud.close_modal()
+	start_raid("dungeon")
 	await _wait(1.0)
 	await _shot("06_dungeon_start")
 	var far: Vector3 = zone.random_open(18.0)
@@ -803,13 +905,16 @@ func _autotest() -> void:
 	player.orbs = 3.0
 	await _wait(2.5)
 	await _shot("08_awaken")
-	goto_zone("dungeon", 5)
-	Game.p["hp"] = Game.max_hp()
-	await _wait(5.0)
-	await _shot("09_boss")
-	await _wait(6.0)
-	await _shot("10_boss2")
+	Game.raid["oil"] = 1.0
+	await _wait(4.0)
+	await _shot("09_dark")
 	test_auto = false
+	Game.p["hp"] = 0.0
+	player.invuln = 0.0
+	player.take_damage(99999.0, null, false)
+	await _wait(3.5)
+	await _shot("10_dead_summary")
+	hud.close_modal()
 	hud.show_shop()
 	await _wait(0.3)
 	await _shot("11_shop")

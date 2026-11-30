@@ -53,7 +53,7 @@ func setup(m: Node) -> void:
 func rebuild_visual() -> void:
 	if vis:
 		vis.queue_free()
-	var mset := "rogue" if int(Game.p.get("gender", 0)) == 1 else "knight"
+	var mset := String(Game.p.get("hero", "knight"))
 	if ModelActor.available(mset):
 		var ma := ModelActor.new()
 		add_child(ma)

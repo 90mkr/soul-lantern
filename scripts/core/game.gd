@@ -7,7 +7,8 @@ signal message(text: String, color: Color)
 signal level_up(level: int)
 
 const SAVE_VERSION := 1
-const BAG_SIZE := 30
+const BAG_SIZE := 20
+const STASH_SIZE := 60
 const POTION_PRICE := 20
 const SCROLL_PRICE := 40
 const HAIR_COLORS := [Color(0.3, 0.2, 0.14), Color(0.1, 0.1, 0.12), Color(0.72, 0.6, 0.32), Color(0.55, 0.2, 0.15), Color(0.75, 0.76, 0.8), Color(0.85, 0.5, 0.25), Color(0.45, 0.32, 0.5), Color(0.3, 0.4, 0.55), Color(0.36, 0.45, 0.3), Color(0.8, 0.55, 0.6)]
@@ -51,10 +52,149 @@ func _ready() -> void:
 	if int(d.get("version", 0)) == SAVE_VERSION and d.has("player"):
 		p = d["player"]
 		has_character = true
+		_migrate()
 
-func new_character(char_name: String, gender: int, hair: int) -> void:
+## 예전 저장 파일에 없는 칸 채우기
+func _migrate() -> void:
+	if not p.has("hero"):
+		p["hero"] = "rogue" if int(p.get("gender", 0)) == 1 else "knight"
+	if not p.has("stash"):
+		p["stash"] = []
+	if not p.has("safe"):
+		p["safe"] = {}
+	var bag: Array = p["bag"]
+	var stash: Array = p["stash"]
+	while bag.size() > BAG_SIZE:
+		stash.append(bag.pop_back())
+
+# ───────── 출격(탈출형) ─────────
+## 이번 출격에서 얻은 것. 살아서 탈출해야 내 것이 된다.
+var raid := {"active": false}
+
+func start_raid(map_id: String, oil_sec: float) -> void:
+	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
+		"oil": oil_sec, "oil_max": oil_sec, "dark": false}
+	changed.emit()
+
+func in_raid() -> bool:
+	return bool(raid.get("active", false))
+
+## 탈출 성공: 주운 골드를 금고에 넣는다. 가방 속 장비는 그대로 가져온다.
+func finish_raid() -> Dictionary:
+	var r := raid.duplicate()
+	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
+	raid = {"active": false}
+	save()
+	changed.emit()
+	return r
+
+## 출격 중 사망: 들고 간 것(가방·장비·물약·주운 골드)과 이번 경험치를 잃는다. 안전 주머니만 남는다.
+func die_in_raid() -> Dictionary:
+	var r := raid.duplicate()
+	var lost_items := (p["bag"] as Array).size()
+	var eq: Dictionary = p["equip"]
+	lost_items += eq.size()
+	r["lost_items"] = lost_items
+	r["lost_potions"] = int(p["potions"])
+	# 경험치: 이번 출격에서 얻은 만큼 + 다음 레벨까지의 10% (레벨은 내려가지 않음)
+	var before := float(p["exp"])
+	var loss := float(raid.get("exp", 0.0)) + exp_need() * 0.1
+	p["exp"] = maxf(0.0, before - loss)
+	r["lost_exp"] = roundf(before - float(p["exp"]))
+	p["bag"] = []
+	p["equip"] = {}
+	p["potions"] = 0
+	_give_basic_gear()
+	p["hp"] = max_hp()
+	raid = {"active": false}
+	save()
+	changed.emit()
+	return r
+
+## 맨몸이 되면 기본 장비는 무료로 다시 준다 (아무것도 없어 못 노는 일 방지)
+func _give_basic_gear() -> void:
+	var eq: Dictionary = p["equip"]
+	if not eq.has("weapon"):
+		eq["weapon"] = ItemDB.make("sword_worn", 0, 1, next_uid())
+
+func raid_gold(n: int) -> void:
+	raid["gold"] = int(raid.get("gold", 0)) + n
+	changed.emit()
+
+# ───────── 창고 ─────────
+func find_stash(uid: int) -> int:
+	var st: Array = p["stash"]
+	for i in st.size():
+		if int(st[i]["uid"]) == uid:
+			return i
+	return -1
+
+func to_stash(uid: int) -> bool:
+	var i := find_bag(uid)
+	var st: Array = p["stash"]
+	if i < 0:
+		return false
+	if st.size() >= STASH_SIZE:
+		message.emit("창고가 가득 찼습니다.", Color(1, 0.6, 0.5))
+		return false
+	st.append((p["bag"] as Array)[i])
+	(p["bag"] as Array).remove_at(i)
+	save()
+	changed.emit()
+	return true
+
+func from_stash(uid: int) -> bool:
+	var i := find_stash(uid)
+	var bag: Array = p["bag"]
+	if i < 0:
+		return false
+	if bag.size() >= BAG_SIZE:
+		message.emit("가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
+		return false
+	bag.append((p["stash"] as Array)[i])
+	(p["stash"] as Array).remove_at(i)
+	save()
+	changed.emit()
+	return true
+
+## 안전 주머니: 한 칸. 죽어도 잃지 않는다.
+func to_safe(uid: int) -> void:
+	var i := find_bag(uid)
+	if i < 0:
+		return
+	var bag: Array = p["bag"]
+	var it: Dictionary = bag[i]
+	bag.remove_at(i)
+	var old: Dictionary = p.get("safe", {})
+	if not old.is_empty():
+		bag.append(old)
+	p["safe"] = it
+	changed.emit()
+
+func from_safe() -> void:
+	var old: Dictionary = p.get("safe", {})
+	if old.is_empty():
+		return
+	if (p["bag"] as Array).size() >= BAG_SIZE:
+		message.emit("가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
+		return
+	(p["bag"] as Array).append(old)
+	p["safe"] = {}
+	changed.emit()
+
+func sell_stash(uid: int) -> void:
+	var i := find_stash(uid)
+	if i < 0:
+		return
+	var st: Array = p["stash"]
+	var price := ItemDB.sell_price(st[i])
+	st.remove_at(i)
+	add_gold(price)
+	save()
+
+func new_character(char_name: String, hero: String, hair := 0) -> void:
 	p = {
-		"name": char_name, "gender": gender, "hair": hair, "job": "검사",
+		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {},
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
 		"bag": [], "equip": {}, "best_floor": 0,
@@ -111,6 +251,8 @@ func roll(attack: float, mult: float, target_def: float, crit_chance := 0.1) -> 
 
 func add_exp(n: float) -> void:
 	p["exp"] = float(p["exp"]) + n
+	if in_raid():
+		raid["exp"] = float(raid.get("exp", 0.0)) + n
 	while float(p["exp"]) >= exp_need():
 		p["exp"] = float(p["exp"]) - exp_need()
 		p["level"] = level() + 1

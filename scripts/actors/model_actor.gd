@@ -9,12 +9,27 @@ const DIR := "res://assets/models/chars/"
 
 ## 캐릭터 묶음: 모형 파일, 남길 부품, 덧붙일 무기, 키(m), 동작 이름
 const SETS := {
+	# 고를 수 있는 영웅 (지금은 모두 같은 검사 기술을 씀)
 	"knight": {"file": "Knight", "keep": ["1H_Sword", "Round_Shield"], "h": 1.8},
-	"rogue": {"file": "Rogue", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"]},
+	"barbarian": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.85},
+	"rogue": {"file": "Rogue_Hooded", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"]},
+	"mage": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "attacks": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Stab"]},
+	# 마을 사람
+	"npc_priest": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "tint": Color(0.92, 0.92, 1.0)},
+	"npc_smith": {"file": "Barbarian", "keep": ["2H_Axe"], "h": 1.85, "tint": Color(1.0, 0.9, 0.8)},
+	"npc_merchant": {"file": "Rogue", "keep": [], "h": 1.7, "tint": Color(1.0, 0.92, 0.85)},
+	"npc_scholar": {"file": "Mage", "keep": ["Spellbook_open"], "h": 1.75, "tint": Color(0.85, 0.85, 1.0)},
+	"npc_keeper": {"file": "Barbarian", "keep": ["Mug"], "h": 1.8, "tint": Color(0.92, 0.95, 0.9)},
+	"npc_instructor": {"file": "Knight", "keep": ["1H_Sword", "Badge_Shield"], "h": 1.85},
+	"npc_gatekeeper": {"file": "Knight", "keep": ["2H_Sword"], "h": 1.9, "tint": Color(0.82, 0.85, 0.95)},
+	# 몬스터
 	"skeleton": {"file": "Skeleton_Warrior", "h": 1.75, "add_r": "Skeleton_Blade", "add_l": "Skeleton_Shield_Small_A", "idle": "Idle_Combat", "run": "Running_C"},
 	"thief": {"file": "Skeleton_Minion", "h": 1.6, "add_r": "Skeleton_Axe", "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.86, 0.8, 1.0)},
 	"boss": {"file": "Skeleton_Warrior", "h": 4.4, "add_r": "Skeleton_Axe", "add_l": "Skeleton_Shield_Small_A", "idle": "Idle_Combat", "run": "Walking_D_Skeletons", "tint": Color(0.82, 0.92, 1.1), "px": 132},
 }
+
+const HEROES := ["knight", "barbarian", "rogue", "mage"]
+const HERO_NAMES := {"knight": "기사", "barbarian": "바바리안", "rogue": "도적", "mage": "마법사"}
 
 ## 도트 굵기: 키 1m당 화면 점 수. 작을수록 거친 도트.
 const TEXELS_PER_M := 24.0
@@ -33,6 +48,7 @@ var key_light: DirectionalLight3D
 var fill_light: DirectionalLight3D
 var world_env: WorldEnvironment
 var view_size := 3.2
+var height_mul := 1.0
 var cur := ""
 var lock_t := 0.0          # 공격·맞기 같은 한 번짜리 동작이 끝날 때까지 남은 시간
 var combo_i := 0
@@ -55,7 +71,7 @@ func setup(_c: Dictionary) -> void:
 func setup_model(n: String) -> void:
 	set_name = n
 	conf = SETS[n]
-	height = float(conf["h"])
+	height = float(conf["h"]) * height_mul
 	base_s = height / 1.7
 	view_size = height * 1.75
 	var px := int(conf.get("px", int(view_size * TEXELS_PER_M)))
@@ -74,7 +90,7 @@ func setup_model(n: String) -> void:
 	vp.add_child(model)
 	var keep: Array = conf.get("keep", [])
 	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		if m.get_parent() is BoneAttachment3D and not String(m.name).contains("Helmet") and not String(m.name).contains("Cape") and not keep.has(String(m.name)):
+		if m.get_parent() is BoneAttachment3D and not String(m.name).contains("Helmet") and not String(m.name).contains("Hat") and not String(m.name).contains("Cape") and not keep.has(String(m.name)):
 			m.visible = false
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sk: Skeleton3D = model.find_child("Skeleton3D", true, false)
@@ -214,6 +230,10 @@ func revive() -> void:
 
 func set_flame_scale(_s: float) -> void:
 	pass
+
+func set_tint(c: Color) -> void:
+	if qmat:
+		qmat.set_shader_parameter("tint", c)
 
 func _process(delta: float) -> void:
 	if vp == null:

@@ -134,7 +134,7 @@ func build() -> void:
 	lamp(Vector3(23.5, 0, 7.5))
 	npc(Vector3(22.8, 0, 8.5), "문지기", {"body": Color(0.2, 0.2, 0.24), "hood": Color(0.14, 0.14, 0.17), "skin": Color(0.5, 0.45, 0.42), "cloak": Color(0.14, 0.14, 0.17), "weapon": "halberd", "lantern": "lit"}, -0.3)
 	add_label(Vector3(20.5, 3.4, 4.8), "미궁 입구", Color(0.6, 0.8, 1.0))
-	add_interact(Vector3(20.5, 0, 5.6), 2.2, "미궁으로 내려가기", _enter_dungeon)
+	add_interact(Vector3(20.5, 0, 5.6), 2.2, "출격: 어둠의 미궁 (어려움)", _enter_dungeon)
 	add_interact(Vector3(22.8, 0, 8.5), 1.6, "문지기와 대화", _talk_gate)
 
 	# 남문 → 묘지 들판
@@ -146,7 +146,7 @@ func build() -> void:
 	block_rect(19, 37, 22, 38, false)
 	portal_visual(Vector3(20.5, 0, 36.0), Color(0.6, 0.75, 0.6))
 	add_label(Vector3(20.5, 3.9, 35.5), "남문 · 묘지 들판", Color(0.75, 0.9, 0.75))
-	add_interact(Vector3(20.5, 0, 35.6), 2.2, "묘지 들판으로 나가기", _go_field)
+	add_interact(Vector3(20.5, 0, 35.6), 2.2, "출격: 묘지 들판 (쉬움)", _go_field)
 
 	# 꾸밈: 덤불·꽃·통
 	for bp: Vector3 in [Vector3(6.6, 0, 14.6), Vector3(13.4, 0, 9.4), Vector3(26.5, 0, 14.5), Vector3(33.5, 0, 14.4), Vector3(4.6, 0, 25.6), Vector3(2.6, 0, 34.5), Vector3(8.6, 0, 34.4), Vector3(30.5, 0, 34.5), Vector3(36.6, 0, 34.4), Vector3(8.5, 0, 7.5), Vector3(31.5, 0, 7.5), Vector3(29.6, 0, 19.6), Vector3(34.5, 0, 24.6)]:
@@ -271,7 +271,7 @@ func _talk_scholar() -> void:
 	main.hud.show_dialog("학자", "미궁에서 오래된 스킬북을 찾으면 꼭 가져와 주세요!\n제가 읽는 법을 알려 드릴게요. (스킬북은 준비 중)", [["닫기", Callable()]])
 
 func _talk_storage() -> void:
-	main.hud.show_dialog("창고지기", "짐 맡길 자리는 곧 마련할 걸세. (창고는 준비 중)", [["닫기", Callable()]])
+	main.hud.show_inventory(true)
 
 func _talk_board() -> void:
 	main.hud.show_dialog("의뢰 게시판", "「무덤 쥐가 너무 늘었습니다. 도와주세요.」\n「미궁 5층에서 무덤지기를 봤다는 소문…」\n\n(의뢰 기능은 준비 중)", [["닫기", Callable()]])
@@ -286,7 +286,7 @@ func _talk_gate() -> void:
 	])
 
 func _enter_dungeon() -> void:
-	main.goto_zone("dungeon", 1)
+	main.ask_raid("dungeon")
 
 func _go_field() -> void:
-	main.goto_zone("field")
+	main.ask_raid("field")

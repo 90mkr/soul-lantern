@@ -42,11 +42,12 @@ var respawn := false
 var dead := false
 var dead_t := 0.0
 var is_boss := false
+var elite := false
 var summoned := false
 var show_hp_t := 0.0
 var boss_light: OmniLight3D
 
-func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: bool) -> void:
+func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: bool, is_elite := false) -> void:
 	main = m
 	zone = z
 	type_id = tid
@@ -59,6 +60,14 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 	atk = float(t["atk"]) * (1.0 + 0.16 * lvk) if not is_boss else float(t["atk"])
 	def = float(t["def"])
 	radius = float(t["radius"])
+	elite = is_elite and not is_boss
+	if elite:
+		# 정예: 더 크고 단단하고 아프다. 대신 경험치·전리품이 좋다.
+		max_hp *= 3.2
+		hp = max_hp
+		atk *= 1.5
+		def += 2.0
+		radius *= 1.2
 	respawn = do_respawn
 	home = pos
 	position = pos
@@ -66,8 +75,12 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 	if ModelActor.available(tid):
 		var ma := ModelActor.new()
 		add_child(ma)
+		if elite:
+			ma.height_mul = 1.32
 		ma.setup_model(tid)
 		ma.set_lit(zone.is_dark)
+		if elite:
+			ma.set_tint(Color(1.18, 0.86, 0.62))
 		vis = ma
 	elif SpriteActor.available(tid):
 		var sa := SpriteActor.new()
@@ -91,7 +104,7 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 		boss_light = l
 
 func display_name() -> String:
-	return String(t["name"])
+	return ("정예 " if elite else "") + String(t["name"])
 
 func _clear_tele() -> void:
 	if tele and is_instance_valid(tele):

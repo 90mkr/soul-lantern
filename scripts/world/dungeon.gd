@@ -10,7 +10,7 @@ var boss_portal_made := false
 func build() -> void:
 	zone_id = "dungeon"
 	is_dark = true
-	title = "미궁 %d층" % floor_no
+	title = "어둠의 미궁"
 	env_cfg = {
 		"bg": Color(0.1, 0.12, 0.17), "ambient": Color(0.8, 0.85, 1.0), "ambient_energy": 0.55,
 		"sun": Color(0.8, 0.85, 1.0), "sun_energy": 0.3, "fog_density": 0.0,
@@ -28,7 +28,7 @@ func _center(r: Rect2i) -> Vector3:
 func _build_rooms() -> void:
 	init_grid(46, 46, true)
 	rooms.clear()
-	var want := 6 + mini(2, floor_no / 2)
+	var want := 9
 	for t in 300:
 		if rooms.size() >= want:
 			break
@@ -53,19 +53,55 @@ func _build_rooms() -> void:
 		if _center(rooms[i]).distance_to(spawn) > _center(rooms[far]).distance_to(spawn):
 			far = i
 	stairs_pos = _center(rooms[far])
-	_make_stairs()
+	# 탈출구 2곳: 시작 방에서 먼 방들 중에서
+	var order: Array = []
+	for i in range(1, rooms.size()):
+		order.append(i)
+	order.sort_custom(func(a: int, b: int) -> bool: return _center(rooms[a]).distance_to(spawn) > _center(rooms[b]).distance_to(spawn))
+	var boss_room := -1
+	if randf() < 0.4 and order.size() > 0:
+		boss_room = order[0]
+		order.remove_at(0)
+	var exit_rooms: Array = order.slice(0, 2)
+	for ei: int in exit_rooms:
+		add_exit(_center(rooms[ei]) + Vector3(0.0, 0, 0.0))
+	# 보물 상자: 방마다 35%
+	for i in range(1, rooms.size()):
+		if randf() < 0.35 and not exit_rooms.has(i):
+			var r2: Rect2i = rooms[i]
+			var cp := Vector3(r2.position.x + 1.5, 0, r2.position.y + 1.5)
+			if can_stand(cp, 0.4):
+				add_chest(cp, i == boss_room or randf() < 0.25)
+	if boss_room >= 0:
+		main.spawn_monster("boss", floor_no, _center(rooms[boss_room]), false)
+		Game.message.emit("미궁 깊은 곳에서 무덤지기의 기척이 느껴진다…", Color(1.0, 0.7, 0.6))
+	# 방마다 벽 횃불 하나
+	for r3 in rooms:
+		if Zone.has_models():
+			model("dungeon/torch_lit", Vector3(r3.position.x + r3.size.x * 0.5, 0.4, r3.position.y + 0.4), 0.7)
+			var tl := OmniLight3D.new()
+			tl.light_color = Color(1.0, 0.7, 0.4)
+			tl.light_energy = 1.1
+			tl.omni_range = 6.0
+			put(tl, Vector3(r3.position.x + r3.size.x * 0.5, 1.6, r3.position.y + 1.0))
 	# 기둥·뼈 장식
 	for r in rooms:
 		if r.size.x >= 8 and r.size.y >= 7 and randf() < 0.7:
 			for cx: int in [r.position.x + 1, r.end.x - 2]:
 				for cz: int in [r.position.y + 1, r.end.y - 2]:
 					set_block(cx, cz, true)
-					put(Art.box(Vector3(0.8, 2.6, 0.8), Color(0.27, 0.28, 0.33)), Vector3(cx + 0.5, 1.3, cz + 0.5))
+					if Zone.has_models():
+						model("dungeon/pillar.glb".trim_suffix(".glb"), Vector3(cx + 0.5, 0, cz + 0.5), 0.55)
+					else:
+						put(Art.box(Vector3(0.8, 2.6, 0.8), Color(0.27, 0.28, 0.33)), Vector3(cx + 0.5, 1.3, cz + 0.5))
 		for i in randi_range(1, 4):
 			var bp := Vector3(randf_range(r.position.x + 1.0, r.end.x - 1.0), 0.05, randf_range(r.position.y + 1.0, r.end.y - 1.0))
-			var bone := Art.box(Vector3(0.4, 0.07, 0.09), Color(0.75, 0.73, 0.66))
-			bone.rotation.y = randf() * TAU
-			put(bone, bp)
+			if Zone.has_models():
+				model(["grave/bone_A", "grave/bone_B", "grave/skull", "grave/ribcage"][randi() % 4], bp, 0.45, randf() * 360.0)
+			else:
+				var bone := Art.box(Vector3(0.4, 0.07, 0.09), Color(0.75, 0.73, 0.66))
+				bone.rotation.y = randf() * TAU
+				put(bone, bp)
 	# 균열 (보물 공간)
 	if rooms.size() > 2 and randf() < 0.4:
 		var cand: Array = []
@@ -170,10 +206,12 @@ func on_boss_dead() -> void:
 	if boss_portal_made:
 		return
 	boss_portal_made = true
+	# 보스를 잡으면 그 자리에 탈출구가 하나 더 열린다
 	var pp := Vector3(14.0, 0, 14.0)
-	portal_visual(pp, Color(0.5, 0.8, 1.0))
-	add_label(pp + Vector3(0, 3.0, 0), "귀환의 빛", Color(0.7, 0.88, 1.0))
-	add_interact(pp, 2.2, "등불 마을로 귀환", _return_home)
+	for m in monsters:
+		if is_instance_valid(m) and (m as Monster).is_boss:
+			pp = (m as Monster).position
+	add_exit(pp)
 
 func _return_home() -> void:
 	main.goto_zone("village")
@@ -196,6 +234,23 @@ func _build_meshes() -> void:
 					wall_cells.append(Vector2i(x, z))
 				elif near:
 					open_cells.append(Vector2i(x, z))
+	if ResourceLoader.exists("res://assets/models/dungeon/wall.glb"):
+		# 입체 모형 바닥·벽 (무료 공개 모형 KayKit Dungeon, 임시)
+		var fa: Array = []
+		var fb: Array = []
+		for c in open_cells:
+			var t := Transform3D(Basis().scaled(Vector3(0.5, 0.5, 0.5)).rotated(Vector3.UP, PI * 0.5 * float((c.x * 7 + c.y * 13) % 4)), Vector3(c.x + 0.5, 0.0, c.y + 0.5))
+			if (c.x * 31 + c.y * 17) % 9 == 0:
+				fb.append(t)
+			else:
+				fa.append(t)
+		multi_model("dungeon/floor_tile_small.glb", fa)
+		multi_model("dungeon/floor_tile_small_broken_A.glb", fb)
+		var wx: Array = []
+		for c in wall_cells:
+			wx.append(Transform3D(Basis().scaled(Vector3(0.25, 0.32, 1.0)), Vector3(c.x + 0.5, 0.0, c.y + 0.5)))
+		multi_model("dungeon/wall.glb", wx)
+		return
 	var textured := Art.tex("tex/dfloor") != null
 	_multi(open_cells, Vector3(1, 0.1, 1), -0.05, Color(1.0, 1.0, 1.0) if textured else Color(0.34, 0.35, 0.42), 0.05 if textured else 0.14, "dfloor")
 	_multi(wall_cells, Vector3(1, 0.55, 1), 0.275, Color(1.0, 1.0, 1.0) if textured else Color(0.5, 0.52, 0.62), 0.04 if textured else 0.12, "dwall")

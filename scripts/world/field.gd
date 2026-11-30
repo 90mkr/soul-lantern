@@ -54,26 +54,41 @@ func build() -> void:
 			tree(Vector3(x + 0.5, 0, z + 0.5), rng.randf_range(2.4, 3.4), rng.randf())
 	randomize()
 	# 폐예배당
-	put(Art.box(Vector3(5.0, 3.2, 6.0), Color(0.76, 0.76, 0.8)), Vector3(47.5, 1.6, 34))
-	put(Art.prism(Vector3(5.4, 2.0, 6.4), Color(0.36, 0.44, 0.6)), Vector3(47.5, 4.2, 34))
-	put(Art.box(Vector3(1.0, 1.8, 0.1), Color(0.15, 0.16, 0.26)), Vector3(47.5, 0.9, 37.05))
+	if has_models():
+		model("village/building_church_blue", Vector3(47.5, 0, 34), 4.6, 0.0, true)
+	else:
+		put(Art.box(Vector3(5.0, 3.2, 6.0), Color(0.76, 0.76, 0.8)), Vector3(47.5, 1.6, 34))
+		put(Art.prism(Vector3(5.4, 2.0, 6.4), Color(0.36, 0.44, 0.6)), Vector3(47.5, 4.2, 34))
+		put(Art.box(Vector3(1.0, 1.8, 0.1), Color(0.15, 0.16, 0.26)), Vector3(47.5, 0.9, 37.05))
 	block_rect(45, 31, 50, 37)
 	# 빛나는 버섯
 	for i in 24:
 		var mp := Vector3(rng.randf_range(3, 57), 0.1, rng.randf_range(8, 47))
 		put(Art.box(Vector3(0.16, 0.2, 0.16), Color(0.5, 0.9, 0.95)), mp)
-	# 마을로 돌아가는 문
-	portal_visual(Vector3(30.5, 0, 2.6), Color(0.5, 0.75, 1.0))
-	add_label(Vector3(30.5, 3.0, 2.6), "등불 마을", Color(0.7, 0.85, 1.0))
-	add_interact(Vector3(30.5, 0, 3.0), 2.2, "등불 마을로 돌아가기", _go_village)
+	# 들어온 문 (여기로는 못 나간다)
+	add_label(Vector3(30.5, 2.4, 2.6), "들어온 길", Color(0.6, 0.65, 0.75))
+	# 탈출구 2곳 (매번 다른 곳)
+	var exits := [Vector3(6.5, 0, 44.5), Vector3(54.5, 0, 45.0), Vector3(4.5, 0, 22.0), Vector3(56.0, 0, 18.0), Vector3(30.5, 0, 47.0)]
+	exits.shuffle()
+	for k in 2:
+		var ep: Vector3 = exits[k]
+		if not can_stand(ep, 0.5):
+			ep = nearest_open(ep, spawn)
+		add_exit(ep)
+	# 보물 상자 4~6개
+	for k in randi_range(4, 6):
+		var cp := random_open(12.0)
+		add_chest(Vector3(floorf(cp.x) + 0.5, 0, floorf(cp.z) + 0.5), randf() < 0.2)
 	_spawn_all()
 
 func _go_village() -> void:
 	main.goto_zone("village")
 
 func _spawn_all() -> void:
-	for i in 11:
+	for i in 8:
 		main.spawn_monster("rat", 1, random_open(9.0), true)
+	for i in 3:
+		main.spawn_monster("thief", 2, random_open(20.0), true)
 	for i in 8:
 		var mp2 := random_open(16.0)
 		main.spawn_monster("skeleton", 1 if mp2.z < 30.0 else 2, mp2, true)

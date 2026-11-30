@@ -153,6 +153,8 @@ static func _node_aabb(n: Node, xf: Transform3D) -> AABB:
 ## 모형을 놓는다. path 예: "grave/crypt", "village/barrel". center=true면 모형의 가운데를 pos에 맞춘다.
 func model(path: String, pos: Vector3, s := 1.0, rot_deg := 0.0, center := false, scale3 := Vector3.ZERO) -> Node3D:
 	var full := "res://assets/models/" + path + ".gltf"
+	if not ResourceLoader.exists(full):
+		full = "res://assets/models/" + path + ".glb"
 	if not _model_cache.has(full):
 		_model_cache[full] = load(full) if ResourceLoader.exists(full) else null
 	var ps: PackedScene = _model_cache[full]
@@ -168,6 +170,47 @@ func model(path: String, pos: Vector3, s := 1.0, rot_deg := 0.0, center := false
 	holder.rotation.y = deg_to_rad(rot_deg)
 	put(holder, pos)
 	return holder
+
+## 모형 파일에서 첫 번째 모양(메시)과 그 위치 변환을 꺼낸다 (같은 모양을 수천 개 깔 때 씀)
+static var _mesh_cache: Dictionary = {}
+static func model_mesh(path: String) -> Array:
+	if _mesh_cache.has(path):
+		return _mesh_cache[path]
+	var out: Array = []
+	var full := "res://assets/models/" + path
+	if ResourceLoader.exists(full):
+		var inst: Node3D = (load(full) as PackedScene).instantiate()
+		var stack := [[inst, Transform3D()]]
+		while not stack.is_empty() and out.is_empty():
+			var e: Array = stack.pop_front()
+			var n: Node = e[0]
+			var t: Transform3D = e[1]
+			if n is Node3D and n != inst:
+				t = t * (n as Node3D).transform
+			if n is MeshInstance3D:
+				out = [(n as MeshInstance3D).mesh, t]
+				break
+			for c in n.get_children():
+				stack.append([c, t])
+		inst.free()
+	_mesh_cache[path] = out
+	return out
+
+## 같은 모형을 여러 칸에 한꺼번에 깐다
+func multi_model(path: String, xforms: Array) -> void:
+	var mm_data := model_mesh(path)
+	if mm_data.is_empty() or xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mm_data[0]
+	mm.instance_count = xforms.size()
+	var base: Transform3D = mm_data[1]
+	for i in xforms.size():
+		mm.set_instance_transform(i, (xforms[i] as Transform3D) * base)
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	add_child(mi)
 
 func _hash(pos: Vector3) -> int:
 	return absi(int(pos.x * 7.3) * 31 + int(pos.z * 5.1) * 17)
@@ -369,6 +412,15 @@ const NPC_SPRITES := {"사제": "npc_priest", "대장장이": "npc_smith", "상�
 func npc(pos: Vector3, npc_name: String, cfg: Dictionary, face := 0.0) -> Humanoid:
 	var h: Humanoid
 	var sname: String = NPC_SPRITES.get(npc_name, "")
+	if sname != "" and ModelActor.available(sname):
+		var ma := ModelActor.new()
+		ma.rotation.y = PI * 0.25 + face * 0.5
+		put(ma, pos)
+		ma.setup_model(sname)
+		ma.set_lit(is_dark)
+		add_label(pos + Vector3(0, 2.05, 0), npc_name, Color(0.98, 0.9, 0.62))
+		set_block(int(pos.x), int(pos.z), true)
+		return ma
 	if sname != "" and SpriteActor.available(sname):
 		var sa := SpriteActor.new()
 		sa.setup_sprite(sname)
@@ -396,6 +448,36 @@ func portal_visual(pos: Vector3, c: Color) -> void:
 	l.light_energy = 1.6
 	l.omni_range = 5.0
 	put(l, pos + Vector3(0, 1.2, 0))
+
+# ───────── 출격 맵 공통: 탈출구 · 보물 상자 ─────────
+## 탈출구: 여기로 나가야 주운 것이 내 것이 된다
+func add_exit(pos: Vector3) -> void:
+	portal_visual(pos, Color(1.0, 0.82, 0.45))
+	if has_models():
+		model("grave/lantern_standing", pos + Vector3(-1.3, 0, -0.4), 0.9)
+		model("grave/lantern_standing", pos + Vector3(1.3, 0, -0.4), 0.9)
+	add_label(pos + Vector3(0, 3.0, 0), "탈출구", Color(1.0, 0.86, 0.5))
+	add_interact(pos, 2.2, "탈출하기 (주운 것 챙겨 마을로)", Callable(main, "extract"))
+
+## 보물 상자: 열면 전리품이 쏟아진다. gold=true면 좋은 상자
+func add_chest(pos: Vector3, gold := false) -> void:
+	var node: Node3D = null
+	if ResourceLoader.exists("res://assets/models/dungeon/chest.glb"):
+		node = model("dungeon/chest_gold" if gold else "dungeon/chest", pos, 0.55, 45.0 + float(_hash(pos) % 3) * 20.0)
+	else:
+		node = put(Art.box(Vector3(0.9, 0.6, 0.6), Color(0.5, 0.35, 0.2)), pos + Vector3(0, 0.3, 0))
+	set_block(int(pos.x), int(pos.z), true)
+	var it := add_interact(pos, 1.9, "상자 열기", Callable())
+	it["action"] = _open_chest.bind(it, node, pos, gold)
+
+func _open_chest(it: Dictionary, node: Node3D, pos: Vector3, gold: bool) -> void:
+	interactables.erase(it)
+	if node and is_instance_valid(node):
+		var tw := node.create_tween()
+		tw.tween_property(node, "scale", node.scale * 0.01, 0.25)
+		tw.tween_callback(node.queue_free)
+	set_block(int(pos.x), int(pos.z), false)
+	main.open_chest(pos, gold)
 
 # ───────── 길 찾기 (마우스로 찍어 이동) ─────────
 func line_clear(a: Vector3, b: Vector3, r: float) -> bool:

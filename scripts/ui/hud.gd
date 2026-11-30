@@ -305,8 +305,8 @@ func _process(delta: float) -> void:
 	var playing: bool = main.player != null and main.zone != null
 	btn_bag.visible = playing and modal == null
 	btn_menu.visible = playing and modal == null
-	btn_auto.visible = playing and modal == null and main.zone.allow_auto
-	btn_return.visible = playing and modal == null and main.zone.zone_id != "village"
+	btn_auto.visible = false   # 탈출형으로 바뀌며 자동 사냥은 뺐다
+	btn_return.visible = false # 귀환 주문서 대신 탈출구로 나간다
 	if playing:
 		btn_auto.text = "자동 켜짐" if main.auto_hunt else "자동 사냥"
 		if pc_mode:
@@ -415,7 +415,7 @@ func _draw() -> void:
 			continue
 		var sp: Vector2 = main.world_to_screen(m.position + Vector3(0, 1.75, 0))
 		_bar(Rect2(sp.x - 26, sp.y, 52, 6), m.hp / m.max_hp, Color(0.9, 0.25, 0.22))
-		_txt(sp + Vector2(0, -5), "Lv.%d %s" % [m.level, m.display_name()], 13, Color(0.95, 0.9, 0.85), 1, false, 4)
+		_txt(sp + Vector2(0, -5), "Lv.%d %s" % [m.level, m.display_name()], 14 if m.elite else 13, Color(1.0, 0.72, 0.35) if m.elite else Color(0.95, 0.9, 0.85), 1, m.elite, 4)
 	# 떠오르는 숫자
 	for f: Dictionary in main.floaters:
 		var t := float(f["t"])
@@ -437,7 +437,22 @@ func _draw() -> void:
 	_bar(Rect2(94, 52, 228, 18), hpk, Color(0.82, 0.22, 0.22))
 	_txt(Vector2(208, 66), "%d / %d" % [int(Game.p["hp"]), int(Game.max_hp())], 13, Color(1, 1, 1), 1, true, 3)
 	_bar(Rect2(94, 76, 228, 7), float(Game.p["exp"]) / Game.exp_need(), C_BLUE)
-	_txt(Vector2(20, 122), "골드 %d" % int(Game.p["gold"]), 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+	if Game.in_raid():
+		_txt(Vector2(20, 122), "주운 골드 %d   ·   잡은 수 %d" % [int(Game.raid.get("gold", 0)), int(Game.raid.get("kills", 0))], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+		# 위 가운데: 랜턴 기름 (= 남은 시간)
+		var oil := float(Game.raid.get("oil", 0.0))
+		var oil_k := clampf(oil / maxf(1.0, float(Game.raid.get("oil_max", 1.0))), 0.0, 1.0)
+		var bx := size.x * 0.5 - 170.0
+		draw_rect(Rect2(bx - 8, 50, 356, 34), Color(0.04, 0.05, 0.075, 0.72))
+		var oc := Color(0.5, 0.82, 1.0) if oil_k > 0.25 else Color(1.0, 0.55, 0.3)
+		if oil <= 0.0:
+			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
+			_txt(Vector2(size.x * 0.5, 74), "랜턴이 꺼졌다 · 어서 탈출하라", 17, Color(1.0, 0.4, 0.35, 0.6 + 0.4 * pulse), 1, true, 4)
+		else:
+			_bar(Rect2(bx, 60, 250, 12), oil_k, oc)
+			_txt(Vector2(bx + 300, 73), "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, oc, 1, true, 3)
+	else:
+		_txt(Vector2(20, 122), "골드 %d" % int(Game.p["gold"]), 17, Color(1.0, 0.85, 0.4), 0, true, 4)
 
 	# 위 가운데: 지역 이름 / 보스
 	_txt(Vector2(w * 0.5, 38), zone_title, 18, Color(0.82, 0.88, 0.98), 1, true, 5)
@@ -464,6 +479,8 @@ func _draw() -> void:
 	if p.dead:
 		draw_rect(Rect2(0, 0, w, h), Color(0, 0, 0, 0.55))
 		_txt(Vector2(w * 0.5, h * 0.48), "쓰러졌습니다", 48, Color(1.0, 0.45, 0.4), 1, true, 8)
+		if Game.in_raid():
+			_txt(Vector2(w * 0.5, h * 0.48 + 46), "들고 온 것을 모두 잃습니다…", 20, Color(1.0, 0.75, 0.7), 1, false, 5)
 		return
 	if modal != null:
 		return
@@ -666,7 +683,7 @@ func show_shop() -> void:
 	var pv := _panel("잡화점", 560)
 	var vb: VBoxContainer = pv[1]
 	var l := Label.new()
-	l.text = "어서 오세요! 미궁에 가신다면 물약은 넉넉히 챙기셔야죠."
+	l.text = "어서 오세요! 출격 전에 물약은 꼭 챙기세요.\n가져온 장비는 제가 사 드립니다."
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(500, 0)
 	vb.add_child(l)
@@ -674,14 +691,12 @@ func show_shop() -> void:
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	vb.add_child(info)
 	var upd := func() -> void:
-		info.text = "골드 %d   ·   생명 물약 %d개   ·   귀환 주문서 %d장" % [int(Game.p["gold"]), int(Game.p["potions"]), int(Game.p["scrolls"])]
+		info.text = "골드 %d   ·   생명 물약 %d개" % [int(Game.p["gold"]), int(Game.p["potions"])]
 	upd.call()
 	var b1 := _btn("생명 물약 구매  (%d 골드)" % Game.POTION_PRICE, _shop_buy.bind(true, upd))
 	_set_icon(b1, Art.tex("icons/potion_red"))
 	vb.add_child(b1)
-	var b2 := _btn("귀환 주문서 구매  (%d 골드)" % Game.SCROLL_PRICE, _shop_buy.bind(false, upd))
-	_set_icon(b2, Art.tex("icons/scroll"))
-	vb.add_child(b2)
+	vb.add_child(_btn("가방 열고 장비 팔기", _shop_sell))
 	vb.add_child(_btn("나가기", _shop_close))
 	_with_portrait(pv, "잡화점")
 	_open_modal(pv[0])
@@ -692,131 +707,217 @@ func _shop_buy(potion: bool, upd: Callable) -> void:
 		add_log("골드가 부족합니다.", Color(1, 0.6, 0.5))
 	upd.call()
 
+func _shop_sell() -> void:
+	close_modal()
+	show_inventory(true)
+
 func _shop_close() -> void:
 	Game.save()
 	close_modal()
 
-func show_inventory() -> void:
+var inv_stash := false
+var sel_src := "bag"
+
+func _item_button(it: Dictionary, src: String, selected: bool) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.text = "%s   %s" % [ItemDB.title(it), ItemDB.stat_text(it)]
+	b.add_theme_color_override("font_color", ItemDB.color(it))
+	b.add_theme_font_size_override("font_size", 17)
+	b.pressed.connect(_select_item.bind(int(it["uid"]), src))
+	_set_icon(b, Art.tex("icons/" + ItemDB.icon(it)), 36)
+	if selected:
+		b.add_theme_stylebox_override("normal", theme.get_stylebox("pressed", "Button"))
+	return b
+
+func _item_list(parent: Control, items: Array, src: String, empty_text: String, h := 300.0) -> Dictionary:
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(0, h)
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	parent.add_child(sc)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 5)
+	sc.add_child(list)
+	var sel := {}
+	if items.is_empty():
+		var em := Label.new()
+		em.text = empty_text
+		em.add_theme_color_override("font_color", C_DIM)
+		em.add_theme_font_size_override("font_size", 16)
+		list.add_child(em)
+	for it: Dictionary in items:
+		var on := int(it["uid"]) == sel_uid and sel_src == src
+		if on:
+			sel = it
+		list.add_child(_item_button(it, src, on))
+	return sel
+
+## 가방 (stash=true면 창고지기 앞: 왼쪽에 창고)
+func show_inventory(stash := false) -> void:
 	if main.player == null:
 		return
+	inv_stash = stash
+	var in_village: bool = main.zone != null and main.zone.zone_id == "village"
 	var bag: Array = Game.p["bag"]
-	var pv := _panel("가방  (%d / %d)" % [bag.size(), Game.BAG_SIZE], 940)
+	var st: Array = Game.p.get("stash", [])
+	var ttl := "창고지기  ·  창고 %d / %d   ·   가방 %d / %d" % [st.size(), Game.STASH_SIZE, bag.size(), Game.BAG_SIZE] if stash else "가방  (%d / %d)" % [bag.size(), Game.BAG_SIZE]
+	var pv := _panel(ttl, 980)
 	var vb: VBoxContainer = pv[1]
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 26)
 	vb.add_child(hb)
-	# 왼쪽: 능력치와 착용 장비
-	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(360, 0)
-	left.add_theme_constant_override("separation", 8)
-	hb.add_child(left)
-	var st := Label.new()
-	st.text = "%s  ·  레벨 %d %s\n공격력 %d    방어력 %d    생명력 %d\n골드 %d    물약 %d    귀환 주문서 %d" % [Game.p["name"], Game.level(), Game.p.get("job", "검사"), int(Game.atk()), int(Game.defense()), int(Game.max_hp()), int(Game.p["gold"]), int(Game.p["potions"]), int(Game.p["scrolls"])]
-	st.add_theme_constant_override("line_spacing", 6)
-	left.add_child(st)
-	var cap := Label.new()
-	cap.text = "착용 중"
-	cap.add_theme_color_override("font_color", C_DIM)
-	cap.add_theme_font_size_override("font_size", 16)
-	left.add_child(cap)
 	var eq: Dictionary = Game.p["equip"]
-	for slot: String in ItemDB.SLOTS:
-		var rowbox := HBoxContainer.new()
-		rowbox.add_theme_constant_override("separation", 10)
-		left.add_child(rowbox)
-		var ic := TextureRect.new()
-		ic.custom_minimum_size = Vector2(44, 44)
-		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		if eq.has(slot):
-			ic.texture = Art.tex("icons/" + ItemDB.icon(eq[slot]))
+	var sel := {}
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(420, 0)
+	left.add_theme_constant_override("separation", 7)
+	hb.add_child(left)
+	if stash:
+		var cap0 := Label.new()
+		cap0.text = "창고 (죽어도 잃지 않음)"
+		cap0.add_theme_color_override("font_color", C_DIM)
+		cap0.add_theme_font_size_override("font_size", 16)
+		left.add_child(cap0)
+		var s1 := _item_list(left, st, "stash", "창고가 비어 있습니다.\n가져온 장비를 맡겨 두세요.", 360.0)
+		if not s1.is_empty():
+			sel = s1
+	else:
+		var st_l := Label.new()
+		var gold_txt := "골드 %d" % int(Game.p["gold"])
+		if Game.in_raid():
+			gold_txt += "  (+주운 골드 %d)" % int(Game.raid.get("gold", 0))
+		st_l.text = "%s  ·  레벨 %d %s\n공격력 %d    방어력 %d    생명력 %d\n%s    물약 %d" % [Game.p["name"], Game.level(), ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "검사"), int(Game.atk()), int(Game.defense()), int(Game.max_hp()), gold_txt, int(Game.p["potions"])]
+		st_l.add_theme_constant_override("line_spacing", 5)
+		left.add_child(st_l)
+		var cap := Label.new()
+		cap.text = "착용 중" + ("  (쓰러지면 잃음)" if Game.in_raid() else "")
+		cap.add_theme_color_override("font_color", C_DIM)
+		cap.add_theme_font_size_override("font_size", 15)
+		left.add_child(cap)
+		for slot: String in ItemDB.SLOTS:
+			var rowbox := HBoxContainer.new()
+			rowbox.add_theme_constant_override("separation", 10)
+			left.add_child(rowbox)
+			var ic := TextureRect.new()
+			ic.custom_minimum_size = Vector2(40, 40)
+			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			if eq.has(slot):
+				ic.texture = Art.tex("icons/" + ItemDB.icon(eq[slot]))
+			else:
+				ic.modulate = Color(1, 1, 1, 0.0)
+			rowbox.add_child(ic)
+			var row := Label.new()
+			row.add_theme_font_size_override("font_size", 16)
+			if eq.has(slot):
+				var it: Dictionary = eq[slot]
+				row.text = "%s  %s\n      %s" % [ItemDB.SLOT_NAMES[slot], ItemDB.title(it), ItemDB.stat_text(it)]
+				row.add_theme_color_override("font_color", ItemDB.color(it))
+			else:
+				row.text = "%s  (없음)" % ItemDB.SLOT_NAMES[slot]
+				row.add_theme_color_override("font_color", C_DIM)
+			rowbox.add_child(row)
+		# 안전 주머니
+		var cap2 := Label.new()
+		cap2.text = "안전 주머니 (쓰러져도 지켜지는 한 칸)"
+		cap2.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
+		cap2.add_theme_font_size_override("font_size", 15)
+		left.add_child(cap2)
+		var safe: Dictionary = Game.p.get("safe", {})
+		if safe.is_empty():
+			var se := Label.new()
+			se.text = "비어 있음 · 가방에서 고른 뒤 「안전 주머니」"
+			se.add_theme_color_override("font_color", C_DIM)
+			se.add_theme_font_size_override("font_size", 15)
+			left.add_child(se)
 		else:
-			ic.modulate = Color(1, 1, 1, 0.0)
-		rowbox.add_child(ic)
-		var row := Label.new()
-		row.add_theme_font_size_override("font_size", 18)
-		if eq.has(slot):
-			var it: Dictionary = eq[slot]
-			row.text = "%s  %s\n      %s" % [ItemDB.SLOT_NAMES[slot], ItemDB.title(it), ItemDB.stat_text(it)]
-			row.add_theme_color_override("font_color", ItemDB.color(it))
-		else:
-			row.text = "%s  (없음)" % ItemDB.SLOT_NAMES[slot]
-			row.add_theme_color_override("font_color", C_DIM)
-		rowbox.add_child(row)
-	# 오른쪽: 가방 목록
+			var sb := _item_button(safe, "safe", sel_src == "safe" and int(safe["uid"]) == sel_uid)
+			left.add_child(sb)
+			if sel_src == "safe" and int(safe["uid"]) == sel_uid:
+				sel = safe
+	# 오른쪽: 가방
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.add_theme_constant_override("separation", 10)
+	right.add_theme_constant_override("separation", 8)
 	hb.add_child(right)
-	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(500, 300)
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right.add_child(sc)
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 6)
-	sc.add_child(list)
-	if bag.is_empty():
-		var em := Label.new()
-		em.text = "가방이 비어 있습니다.\n몬스터를 잡거나 균열을 열면 장비를 얻을 수 있습니다."
-		em.add_theme_color_override("font_color", C_DIM)
-		list.add_child(em)
-	var sel: Dictionary = {}
-	for it: Dictionary in bag:
-		var b := Button.new()
-		b.focus_mode = Control.FOCUS_NONE
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.text = "%s   %s" % [ItemDB.title(it), ItemDB.stat_text(it)]
-		b.add_theme_color_override("font_color", ItemDB.color(it))
-		b.add_theme_font_size_override("font_size", 18)
-		b.pressed.connect(_select_item.bind(int(it["uid"])))
-		_set_icon(b, Art.tex("icons/" + ItemDB.icon(it)), 40)
-		if int(it["uid"]) == sel_uid:
-			sel = it
-			b.add_theme_stylebox_override("normal", theme.get_stylebox("pressed", "Button"))
-		list.add_child(b)
+	var cap3 := Label.new()
+	cap3.text = "가방" + ("  (쓰러지면 잃음)" if Game.in_raid() else "  (출격할 때 들고 감)")
+	cap3.add_theme_color_override("font_color", C_DIM)
+	cap3.add_theme_font_size_override("font_size", 16)
+	right.add_child(cap3)
+	var s2 := _item_list(right, bag, "bag", "가방이 비어 있습니다.\n출격해서 몬스터와 상자에서 장비를 얻으세요.", 300.0 if not stash else 360.0)
+	if not s2.is_empty():
+		sel = s2
 	var detail := Label.new()
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail.custom_minimum_size = Vector2(500, 54)
-	detail.add_theme_font_size_override("font_size", 17)
+	detail.custom_minimum_size = Vector2(500, 48)
+	detail.add_theme_font_size_override("font_size", 16)
 	right.add_child(detail)
 	var acts := HBoxContainer.new()
 	acts.add_theme_constant_override("separation", 10)
 	right.add_child(acts)
 	if sel.is_empty():
-		detail.text = "장비를 누르면 지금 착용한 것과 비교할 수 있습니다."
+		detail.text = "물건을 누르면 할 수 있는 일이 나옵니다."
 		detail.add_theme_color_override("font_color", C_DIM)
 	else:
-		var cur_txt := "(착용 중인 것 없음)"
 		var diff := ItemDB.power(sel)
+		var cur_txt := "(착용 중인 것 없음)"
 		if eq.has(sel["slot"]):
 			cur_txt = "착용 중: %s  %s" % [ItemDB.title(eq[sel["slot"]]), ItemDB.stat_text(eq[sel["slot"]])]
 			diff -= ItemDB.power(eq[sel["slot"]])
 		detail.text = "%s  →  %s\n%s" % [ItemDB.title(sel), "더 좋음" if diff > 0.0 else ("비슷함" if diff == 0.0 else "더 약함"), cur_txt]
-		acts.add_child(_btn("장착", _equip_sel, 150))
-		acts.add_child(_btn("판매 (+%d 골드)" % ItemDB.sell_price(sel), _sell_sel, 200))
+		match sel_src:
+			"bag":
+				acts.add_child(_btn("장착", _equip_sel, 100))
+				if stash:
+					acts.add_child(_btn("창고에 맡기기", _inv_act.bind("to_stash"), 150))
+				else:
+					acts.add_child(_btn("안전 주머니", _inv_act.bind("to_safe"), 140))
+				if in_village:
+					acts.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _sell_sel, 130))
+			"stash":
+				acts.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_stash"), 160))
+				acts.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _inv_act.bind("sell_stash"), 130))
+			"safe":
+				acts.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_safe"), 160))
 	var fill := Control.new()
 	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	acts.add_child(fill)
-	acts.add_child(_btn("닫기", close_modal, 120))
+	acts.add_child(_btn("닫기", close_modal, 100))
 	_open_modal(pv[0], "inventory")
 
-func _select_item(uid: int) -> void:
+func _select_item(uid: int, src := "bag") -> void:
 	sel_uid = uid
-	show_inventory()
+	sel_src = src
+	show_inventory(inv_stash)
+
+func _inv_act(what: String) -> void:
+	match what:
+		"to_stash": Game.to_stash(sel_uid)
+		"from_stash": Game.from_stash(sel_uid)
+		"to_safe": Game.to_safe(sel_uid)
+		"from_safe": Game.from_safe()
+		"sell_stash": Game.sell_stash(sel_uid)
+	sel_uid = -1
+	show_inventory(inv_stash)
 
 func _equip_sel() -> void:
 	Game.equip(sel_uid)
 	sel_uid = -1
-	show_inventory()
+	show_inventory(inv_stash)
 
 func _sell_sel() -> void:
 	Game.sell(sel_uid)
 	sel_uid = -1
-	show_inventory()
+	show_inventory(inv_stash)
 
 var _c_name: LineEdit
 var _c_gender := 0
+var _c_hero := 0
+var _c_preview: ModelActor
 var _c_hair := 0
 
 var _c_pose := 0
@@ -1081,11 +1182,7 @@ func show_create() -> void:
 	sub2.add_theme_constant_override("outline_size", 6)
 	root.add_child(sub2)
 
-	# 가운데: 캐릭터
-	var set_name := "hero_f" if _c_gender == 1 else "hero_m"
-	var poses := ["idle", "attack", "block"]
-	var hair_c: Color = Game.HAIR_COLORS[_c_hair % Game.HAIR_COLORS.size()]
-	var ptex := Art.hair_tex("portraits/%s_%s" % [set_name, poses[_c_pose % 3]], _c_hair, hair_c)
+	# 가운데: 고른 영웅 (입체 모형을 도트로)
 	var stage := Control.new()
 	stage.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	root.add_child(stage)
@@ -1095,25 +1192,40 @@ func show_create() -> void:
 	shs.set_corner_radius_all(40)
 	shadow.add_theme_stylebox_override("panel", shs)
 	shadow.size = Vector2(190, 46)
-	shadow.position = Vector2(-95, 148)
+	shadow.position = Vector2(-95, 128)
 	stage.add_child(shadow)
-	if ptex:
+	var hero: String = ModelActor.HEROES[_c_hero % ModelActor.HEROES.size()]
+	if ModelActor.available(hero):
+		_c_preview = ModelActor.new()
+		_c_preview.rotation.y = PI * 0.25
+		stage.add_child(_c_preview)
+		_c_preview.setup_model(hero)
+		_c_preview.vp.size = Vector2i(112, 112)
+		_c_preview.quad.visible = false
+		_c_preview.shadow.visible = false
 		var ch := TextureRect.new()
-		ch.texture = ptex
+		ch.texture = _c_preview.vp.get_texture()
+		ch.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ch.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ch.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ch.size = Vector2(420, 400)
-		ch.position = Vector2(-210, -225)
+		ch.size = Vector2(448, 448)
+		ch.position = Vector2(-224, -270)
 		ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stage.add_child(ch)
 	var pose_b := _btn("동작 보기", _next_pose, 130)
 	pose_b.custom_minimum_size = Vector2(130, 40)
 	pose_b.add_theme_font_size_override("font_size", 16)
 	_pill(pose_b, false, 20)
-	pose_b.position = Vector2(150, 96)
+	pose_b.position = Vector2(150, 76)
 	stage.add_child(pose_b)
+	var turn_b := _btn("돌려 보기", _turn_preview, 130)
+	turn_b.custom_minimum_size = Vector2(130, 40)
+	turn_b.add_theme_font_size_override("font_size", 16)
+	_pill(turn_b, false, 20)
+	turn_b.position = Vector2(150, 126)
+	stage.add_child(turn_b)
 
-	# 왼쪽: 직업·성별
+	# 왼쪽: 영웅 고르기
 	var lp := _side_panel(300)
 	var lpc: PanelContainer = lp[0]
 	var lvb: VBoxContainer = lp[1]
@@ -1121,38 +1233,15 @@ func show_create() -> void:
 	lpc.position = Vector2(60, 0)
 	lpc.grow_vertical = Control.GROW_DIRECTION_BOTH
 	root.add_child(lpc)
-	_section(lvb, "성별")
-	var gh := HBoxContainer.new()
-	gh.alignment = BoxContainer.ALIGNMENT_CENTER
-	gh.add_theme_constant_override("separation", 12)
-	lvb.add_child(gh)
-	var gnames := ["남자", "여자"]
-	for i in 2:
-		var gb := _btn(gnames[i], _set_gender.bind(i), 110)
-		gb.custom_minimum_size = Vector2(110, 48)
-		_pill(gb, i == _c_gender)
-		gh.add_child(gb)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 6)
-	lvb.add_child(gap)
-	_section(lvb, "직업")
-	var jobs := [["검사", true], ["궁수", false], ["마법사", false]]
-	for j: Array in jobs:
-		var jb := Button.new()
-		jb.focus_mode = Control.FOCUS_NONE
-		jb.custom_minimum_size = Vector2(0, 46)
-		jb.text = String(j[0]) if bool(j[1]) else String(j[0]) + "  ·  준비 중"
-		jb.disabled = not bool(j[1])
-		_pill(jb, bool(j[1]))
-		lvb.add_child(jb)
-	var jd := Label.new()
-	jd.text = "칼과 방패로 싸우는 근접 직업.\n검기를 모아 검신으로 각성합니다."
-	jd.add_theme_font_size_override("font_size", 15)
-	jd.add_theme_color_override("font_color", C_DIM)
-	jd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lvb.add_child(jd)
+	_section(lvb, "영웅")
+	for i in ModelActor.HEROES.size():
+		var hn: String = ModelActor.HEROES[i]
+		var hb2 := _btn(String(ModelActor.HERO_NAMES[hn]), _set_hero.bind(i))
+		hb2.custom_minimum_size = Vector2(0, 46)
+		_pill(hb2, i == _c_hero)
+		lvb.add_child(hb2)
 
-	# 오른쪽: 머리 색
+	# 오른쪽: 영웅 소개
 	var rp := _side_panel(300)
 	var rpc: PanelContainer = rp[0]
 	var rvb: VBoxContainer = rp[1]
@@ -1161,28 +1250,22 @@ func show_create() -> void:
 	rpc.grow_vertical = Control.GROW_DIRECTION_BOTH
 	rpc.position.x -= 60
 	root.add_child(rpc)
-	_section(rvb, "머리 색")
-	var grid := GridContainer.new()
-	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	rvb.add_child(grid)
-	for i in Game.HAIR_COLORS.size():
-		var hb := Button.new()
-		hb.focus_mode = Control.FOCUS_NONE
-		hb.custom_minimum_size = Vector2(44, 44)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Game.HAIR_COLORS[i]
-		sb.set_corner_radius_all(22)
-		sb.set_border_width_all(1 if i != _c_hair else 3)
-		sb.border_color = Color(1, 1, 1, 0.95) if i == _c_hair else Color(0, 0, 0, 0.55)
-		for stn: String in ["normal", "hover", "pressed"]:
-			hb.add_theme_stylebox_override(stn, sb)
-		hb.pressed.connect(_set_hair.bind(i))
-		grid.add_child(hb)
+	_section(rvb, String(ModelActor.HERO_NAMES[hero]))
+	var desc := {
+		"knight": "칼과 방패의 기본기.\n막고 버티며 싸우는 정석형.",
+		"barbarian": "도끼를 휘두르는 힘의 전사.\n맞으면서 더 세게 친다.",
+		"rogue": "두 자루 단검의 날쌘 사냥꾼.\n치고 빠지기가 특기.",
+		"mage": "지팡이와 마법의 학자.\n멀리서 몰아치는 힘.",
+	}
+	var dl := Label.new()
+	dl.text = String(desc.get(hero, ""))
+	dl.add_theme_font_size_override("font_size", 16)
+	dl.add_theme_constant_override("line_spacing", 4)
+	dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rvb.add_child(dl)
 	var note := Label.new()
-	note.text = "머리 모양·옷은 준비 중"
-	note.add_theme_font_size_override("font_size", 14)
+	note.text = "영웅별 고유 기술은 준비 중\n(지금은 모두 검사 기술을 씀)"
+	note.add_theme_font_size_override("font_size", 13)
 	note.add_theme_color_override("font_color", C_DIM)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rvb.add_child(note)
@@ -1233,14 +1316,21 @@ func show_create() -> void:
 	_open_modal(root, "create")
 
 func _next_pose() -> void:
-	var keep := _c_name.text
+	if _c_preview == null or not is_instance_valid(_c_preview):
+		return
 	_c_pose += 1
-	show_create()
-	_c_name.text = keep
+	match _c_pose % 3:
+		0: _c_preview.play_attack(0.3)
+		1: _c_preview.play_spin()
+		_: _c_preview.hit_react(1.0)
 
-func _set_gender(i: int) -> void:
+func _turn_preview() -> void:
+	if _c_preview and is_instance_valid(_c_preview):
+		_c_preview.rotation.y += PI * 0.25
+
+func _set_hero(i: int) -> void:
 	var keep := _c_name.text
-	_c_gender = i
+	_c_hero = i
 	show_create()
 	_c_name.text = keep
 
@@ -1255,6 +1345,6 @@ func _create_done() -> void:
 	if n == "":
 		n = "모험가"
 	close_modal()
-	Game.new_character(n, _c_gender, _c_hair)
+	Game.new_character(n, String(ModelActor.HEROES[_c_hero % ModelActor.HEROES.size()]), _c_hair)
 	main.start_game()
 	add_log("등불 신전에서 눈을 떴습니다. 교관에게 가서 기본을 배워 보세요.", C_BLUE)
