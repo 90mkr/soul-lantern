@@ -345,11 +345,11 @@ func _update_intent() -> void:
 		it["block"] = false
 		return
 	var mv: Vector2 = hud.touch_move
-	var attack: bool = hud.attack_held or Input.is_key_pressed(KEY_J)
-	var block: bool = hud.block_held or Input.is_key_pressed(KEY_K) or Input.is_key_pressed(KEY_SPACE)
+	var attack: bool = hud.attack_held or Input.is_physical_key_pressed(KEY_J)
+	var block: bool = hud.block_held or Input.is_physical_key_pressed(KEY_K) or Input.is_physical_key_pressed(KEY_SPACE) or (hud.pc_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
 	if mv.length() < 0.1:
-		var kx := float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
-		var kz := float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
+		var kx := float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
+		var kz := float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
 		mv = Vector2(kx, kz)
 		if mv.length() > 1.0:
 			mv = mv.normalized()
@@ -380,7 +380,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo or player == null or hud.has_modal():
 		return
-	match k.keycode:
+	match k.physical_keycode:
 		KEY_1: player.intent["skill"] = 0
 		KEY_2: player.intent["skill"] = 1
 		KEY_3: player.intent["skill"] = 2
@@ -388,7 +388,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_Q: player.intent["awaken"] = true
 		KEY_R: player.intent["potion"] = true
 		KEY_E: hud.do_interact()
-		KEY_B: hud.show_inventory()
+		KEY_B, KEY_I: hud.show_inventory()
+		KEY_T:
+			if zone.allow_auto:
+				hud._toggle_auto()
+		KEY_F1: hud.show_guide = not hud.show_guide
 
 # ───────── 자동 점검(개발용): 화면을 찍어 확인한다 ─────────
 func _shot(shot_name: String) -> void:

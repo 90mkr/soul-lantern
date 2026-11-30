@@ -31,6 +31,9 @@ var cur_interact: Dictionary = {}
 var zone_title := ""
 var title_t := 99.0
 var sel_uid := -1
+var pc_mode := not OS.has_feature("mobile") and not OS.get_cmdline_user_args().has("--mobile-ui")
+var show_guide := true
+var modal_kind := ""
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -41,6 +44,9 @@ func _ready() -> void:
 	btn_bag = _top_button("가방", show_inventory)
 	btn_auto = _top_button("자동 사냥", _toggle_auto)
 	btn_return = _top_button("귀환", _ask_return)
+	if pc_mode:
+		btn_bag.custom_minimum_size.x = 116
+		btn_auto.custom_minimum_size.x = 136
 	btn_prompt = Button.new()
 	btn_prompt.add_theme_font_override("font", font_b)
 	btn_prompt.add_theme_font_size_override("font_size", 22)
@@ -137,6 +143,16 @@ func _release_all() -> void:
 	btn_touch.clear()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kc: int = (event as InputEventKey).physical_keycode
+		if modal != null and kc == KEY_ESCAPE and modal_kind != "create":
+			close_modal()
+			get_viewport().set_input_as_handled()
+			return
+		if modal != null and modal_kind == "inventory" and (kc == KEY_B or kc == KEY_I):
+			close_modal()
+			get_viewport().set_input_as_handled()
+			return
 	if main.player == null:
 		return
 	if modal != null:
@@ -156,6 +172,10 @@ func _input(event: InputEvent) -> void:
 			for rb: Button in [btn_bag, btn_auto, btn_return, btn_prompt]:
 				if rb.visible and rb.get_global_rect().grow(6).has_point(e.position):
 					return
+			if pc_mode:
+				btn_touch[e.index] = "attack"
+				attack_held = true
+				return
 			if joy_id == -1 and e.position.x < size.x * 0.5 and e.position.y > 110.0:
 				joy_id = e.index
 				joy_origin = e.position
@@ -221,6 +241,9 @@ func _process(delta: float) -> void:
 	btn_return.visible = playing and modal == null and main.zone.zone_id != "village"
 	if playing:
 		btn_auto.text = "자동 켜짐" if main.auto_hunt else "자동 사냥"
+		if pc_mode:
+			btn_auto.text += "  T"
+			btn_bag.text = "가방  B"
 		var x := size.x - 20.0
 		for b: Button in [btn_bag, btn_return, btn_auto]:
 			if b.visible:
@@ -231,7 +254,7 @@ func _process(delta: float) -> void:
 		cur_interact = main.nearest_interact() if modal == null else {}
 		btn_prompt.visible = not cur_interact.is_empty()
 		if btn_prompt.visible:
-			btn_prompt.text = String(cur_interact["label"])
+			btn_prompt.text = String(cur_interact["label"]) + ("   [E]" if pc_mode else "")
 			btn_prompt.size = Vector2(maxf(300.0, btn_prompt.get_minimum_size().x), 58)
 			btn_prompt.position = Vector2((size.x - btn_prompt.size.x) * 0.5, size.y - 150.0)
 	else:
@@ -358,13 +381,42 @@ func _draw() -> void:
 	if modal != null:
 		return
 
-	# 조이스틱
+	if pc_mode:
+		_draw_guide(h)
+	else:
+		_draw_joystick(h)
+	_draw_buttons(p)
+
+func _draw_joystick(h: float) -> void:
 	var jo := joy_origin if joy_id != -1 else Vector2(150, h - 150)
 	var jp := joy_pos if joy_id != -1 else jo
 	draw_circle(jo, 78, Color(0.05, 0.065, 0.09, 0.4))
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
+const GUIDE := [["이동", "W A S D"], ["공격", "마우스 왼쪽 · J"], ["방어", "마우스 오른쪽 · 스페이스"], ["기술", "1  2  3  4"], ["각성·강화", "Q"], ["물약", "R"], ["말 걸기", "E"], ["가방", "B"], ["자동 사냥", "T (들판)"], ["창 닫기", "Esc"]]
+
+func _draw_guide(h: float) -> void:
+	if not show_guide:
+		_txt(Vector2(20, h - 20), "F1  조작 안내", 14, C_DIM, 0, false, 3)
+		return
+	var rows := GUIDE.size()
+	var top := h - 30.0 - rows * 22.0
+	draw_rect(Rect2(14, top - 30, 268, rows * 22.0 + 46), Color(0.03, 0.04, 0.06, 0.62))
+	_txt(Vector2(26, top - 8), "조작 안내", 15, C_BLUE, 0, true)
+	_txt(Vector2(270, top - 8), "F1 숨기기", 12, C_DIM, 2)
+	for i in rows:
+		var y := top + 18.0 + i * 22.0
+		_txt(Vector2(26, y), String(GUIDE[i][0]), 14, C_DIM)
+		_txt(Vector2(110, y), String(GUIDE[i][1]), 14, C_TEXT, 0, true)
+
+func _key_badge(c: Vector2, key: String) -> void:
+	var w := 16.0 + key.length() * 3.0
+	draw_rect(Rect2(c.x - w * 0.5, c.y - 9, w, 18), Color(0.04, 0.05, 0.08, 0.92))
+	draw_rect(Rect2(c.x - w * 0.5, c.y - 9, w, 18), Color(0.55, 0.65, 0.8, 0.8), false, 1.0)
+	_txt(c + Vector2(0, 5), key, 12, C_TEXT, 1, true)
+
+func _draw_buttons(p: Player) -> void:
 	# 전투 단추
 	var bs := _buttons()
 	var ab: Array = bs["attack"]
@@ -395,10 +447,16 @@ func _draw() -> void:
 		if fill > 0.0:
 			draw_circle(oc, 9.0 * sqrt(fill), Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
 		draw_arc(oc, 10, 0, TAU, 20, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
+	if pc_mode:
+		var keys := {"attack": "J", "s0": "1", "s1": "2", "s2": "3", "s3": "4", "block": "Space", "awaken": "Q", "potion": "R"}
+		for bn: String in keys:
+			var bt: Array = bs[bn]
+			_key_badge(Vector2(bt[0]) + Vector2(float(bt[1]) * 0.72, float(bt[1]) * 0.72), keys[bn])
 
 # ───────── 창(대화·가방·상점·캐릭터 만들기) ─────────
-func _open_modal(panel: Control) -> void:
+func _open_modal(panel: Control, kind := "") -> void:
 	close_modal()
+	modal_kind = kind
 	_release_all()
 	modal = panel
 	add_child(panel)
@@ -415,6 +473,7 @@ func close_modal() -> void:
 	if modal != null:
 		modal.queue_free()
 		modal = null
+	modal_kind = ""
 	get_tree().paused = false
 
 func _panel(title: String, min_w: float) -> Array:
@@ -586,7 +645,7 @@ func show_inventory() -> void:
 	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	acts.add_child(fill)
 	acts.add_child(_btn("닫기", close_modal, 120))
-	_open_modal(pv[0])
+	_open_modal(pv[0], "inventory")
 
 func _select_item(uid: int) -> void:
 	sel_uid = uid
@@ -663,7 +722,7 @@ func show_create() -> void:
 	note.add_theme_font_size_override("font_size", 16)
 	vb.add_child(note)
 	vb.add_child(_btn("미궁으로 떠나기", _create_done))
-	_open_modal(pv[0])
+	_open_modal(pv[0], "create")
 
 func _set_gender(i: int) -> void:
 	var keep := _c_name.text

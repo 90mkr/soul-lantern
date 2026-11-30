@@ -197,7 +197,7 @@ func _build_meshes() -> void:
 				elif near:
 					open_cells.append(Vector2i(x, z))
 	_multi(open_cells, Vector3(1, 0.1, 1), -0.05, Color(0.34, 0.35, 0.42), 0.14)
-	_multi(wall_cells, Vector3(1, 1.2, 1), 0.6, Color(0.5, 0.52, 0.62), 0.12)
+	_multi(wall_cells, Vector3(1, 0.55, 1), 0.275, Color(0.5, 0.52, 0.62), 0.12)
 
 func _is_wall_cell(x: int, z: int) -> bool:
 	# 사방이 모두 열려 있으면 방 안의 장식물(기둥 등)
