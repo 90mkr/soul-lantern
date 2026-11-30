@@ -181,6 +181,83 @@ func add_log(text: String, color := C_TEXT) -> void:
 	if logs.size() > 5:
 		logs.pop_front()
 
+# ───────── 시야 밖 어둡게 ─────────
+func _draw_vision(p: Player) -> void:
+	if not main.view_on or main.view_d.size() != main.VIEW_RAYS:
+		return
+	var n: int = main.VIEW_RAYS
+	var far := 60.0
+	var col := Color(0.01, 0.015, 0.03, 0.6)
+	var soft := Color(0.01, 0.015, 0.03, 0.3)
+	var pp := p.position + Vector3(0, 0.05, 0)
+	var inner := PackedVector2Array()
+	var mid := PackedVector2Array()
+	var outer := PackedVector2Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		var dir := Vector3(sin(a), 0, cos(a))
+		var d: float = main.view_d[i]
+		inner.append(main.world_to_screen(pp + dir * d))
+		mid.append(main.world_to_screen(pp + dir * (d + 0.7)))
+		outer.append(main.world_to_screen(pp + dir * far))
+	for i in n:
+		var j := (i + 1) % n
+		draw_colored_polygon(PackedVector2Array([inner[i], inner[j], mid[j], mid[i]]), soft)
+		draw_colored_polygon(PackedVector2Array([mid[i], mid[j], outer[j], outer[i]]), col)
+
+# ───────── 미니맵 (반투명) ─────────
+var _mm_img: Image
+var _mm_tex: ImageTexture
+var _mm_ver := -1
+var _mm_zone: Zone
+
+func _draw_minimap(p: Player, z: Zone) -> void:
+	if not main.view_on or z.seen.size() != z.gw * z.gh:
+		return
+	var sz := 176.0
+	var org := Vector2(size.x - sz - 20.0, 66.0)
+	if _mm_zone != z or _mm_ver != z.seen_ver:
+		if _mm_zone != z or _mm_img == null or _mm_img.get_width() != z.gw:
+			_mm_img = Image.create(z.gw, z.gh, false, Image.FORMAT_RGBA8)
+		_mm_zone = z
+		_mm_ver = z.seen_ver
+		for cz in z.gh:
+			for cx in z.gw:
+				var c := Color(0, 0, 0, 0)
+				if z.seen[cz * z.gw + cx] != 0:
+					c = Color(0.3, 0.33, 0.42, 0.55) if z.is_blocked(cx, cz) else Color(0.8, 0.86, 1.0, 0.5)
+				_mm_img.set_pixel(cx, cz, c)
+		if _mm_tex == null or _mm_tex.get_width() != z.gw:
+			_mm_tex = ImageTexture.create_from_image(_mm_img)
+		else:
+			_mm_tex.update(_mm_img)
+	draw_rect(Rect2(org, Vector2(sz, sz)), Color(0.02, 0.03, 0.05, 0.38))
+	draw_rect(Rect2(org, Vector2(sz, sz)), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.45), false, 1.0)
+	draw_texture_rect(_mm_tex, Rect2(org, Vector2(sz, sz)), false)
+	var k := sz / float(maxi(z.gw, z.gh))
+	# 탈출구·상자 (본 곳만)
+	for it: Dictionary in z.interactables:
+		var ip: Vector3 = it["pos"]
+		if z.seen[clampi(int(ip.z), 0, z.gh - 1) * z.gw + clampi(int(ip.x), 0, z.gw - 1)] == 0:
+			continue
+		var lab := String(it["label"])
+		if lab.begins_with("탈출"):
+			draw_circle(org + Vector2(ip.x, ip.z) * k, 4.5, Color(1.0, 0.82, 0.35, 0.95))
+			draw_arc(org + Vector2(ip.x, ip.z) * k, 7.0, 0, TAU, 16, Color(1.0, 0.82, 0.35, 0.6), 1.0)
+		elif lab.begins_with("상자"):
+			draw_rect(Rect2(org + Vector2(ip.x, ip.z) * k - Vector2(2.5, 2.5), Vector2(5, 5)), Color(0.95, 0.75, 0.3, 0.9))
+	# 보이는 몬스터
+	for m: Monster in z.monsters:
+		if m.visible and not m.dead:
+			draw_circle(org + Vector2(m.position.x, m.position.z) * k, 4.0 if (m.is_boss or m.elite) else 2.6, Color(1.0, 0.5, 0.2, 0.95) if (m.is_boss or m.elite) else Color(0.95, 0.3, 0.3, 0.9))
+	# 나 + 보는 방향
+	var me := org + Vector2(p.position.x, p.position.z) * k
+	var va: float = main.view_ang
+	var hw := deg_to_rad(main.VIEW_HALF)
+	draw_colored_polygon(PackedVector2Array([me, me + Vector2(sin(va - hw), cos(va - hw)) * 26.0, me + Vector2(sin(va + hw), cos(va + hw)) * 26.0]), Color(0.6, 0.85, 1.0, 0.22))
+	draw_circle(me, 3.6, Color(0.6, 0.9, 1.0))
+	draw_arc(me, 3.6, 0, TAU, 12, Color(0, 0, 0, 0.7), 1.0)
+
 # ───────── 전투 단추 배치 ─────────
 func _buttons() -> Dictionary:
 	var w := size.x
@@ -401,6 +478,7 @@ func _draw() -> void:
 	if main.hurt_flash > 0.0:
 		for i in 5:
 			draw_rect(Rect2(i * 7, i * 7, w - i * 14, h - i * 14), Color(1.0, 0.1, 0.08, (0.3 - i * 0.055) * main.hurt_flash), false, 7.0)
+	_draw_vision(p)
 	if pc_mode and not p.dead:
 		_draw_mouse_marks()
 	# 이름표(대화 상대·출입구)
@@ -411,7 +489,7 @@ func _draw() -> void:
 			_txt(main.world_to_screen(lp), String(lb["text"]), 17, lb["color"], 1, true, 5)
 	# 몬스터 생명력
 	for m: Monster in z.monsters:
-		if m.is_boss or m.show_hp_t <= 0.0:
+		if m.is_boss or m.show_hp_t <= 0.0 or not m.visible:
 			continue
 		var sp: Vector2 = main.world_to_screen(m.position + Vector3(0, 1.75, 0))
 		_bar(Rect2(sp.x - 26, sp.y, 52, 6), m.hp / m.max_hp, Color(0.9, 0.25, 0.22))
@@ -486,6 +564,7 @@ func _draw() -> void:
 	if modal != null:
 		return
 
+	_draw_minimap(p, z)
 	if pc_mode:
 		_draw_guide(h)
 	else:

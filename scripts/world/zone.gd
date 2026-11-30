@@ -17,6 +17,31 @@ var labels: Array = []          # {pos, text, color}
 var allow_auto := false
 var is_dark := false
 var env_cfg := {}
+var seen := PackedByteArray()   # 미니맵: 한 번이라도 본 칸
+var seen_ver := 0
+
+## 지금 시야(각도별 거리)에 들어온 칸을 「본 칸」으로 표시
+func reveal(dists: PackedFloat32Array, from: Vector3) -> void:
+	if seen.size() != gw * gh:
+		seen.resize(gw * gh)
+		seen.fill(0)
+	var n := dists.size()
+	var changed := false
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		var sx := sin(a)
+		var sz := cos(a)
+		var d := 0.0
+		var lim := dists[i] + 0.6
+		while d <= lim:
+			var x := int(from.x + sx * d)
+			var zc := int(from.z + sz * d)
+			if x >= 0 and zc >= 0 and x < gw and zc < gh and seen[zc * gw + x] == 0:
+				seen[zc * gw + x] = 1
+				changed = true
+			d += 0.5
+	if changed:
+		seen_ver += 1
 
 func build() -> void:
 	pass

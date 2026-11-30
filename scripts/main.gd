@@ -155,6 +155,66 @@ const RAID_INFO := {
 var dark_spawn_t := 0.0
 var full_msg_ms := 0
 
+# ───────── 시야 (덕코프식): 바라보는 쪽 부채꼴 + 몸 둘레만 보인다. 벽 뒤는 안 보인다. ─────────
+const VIEW_RAYS := 120
+const VIEW_HALF := 58.0     # 부채꼴 반각(도)
+const VIEW_RANGE := 13.5    # 부채꼴 거리(m)
+const VIEW_NEAR := 3.4      # 몸 둘레(m)
+var view_on := false
+var view_ang := 0.0
+var view_d := PackedFloat32Array()
+var seen_t := 0.0
+
+func _vision_tick(delta: float) -> void:
+	view_on = Game.in_raid() and zone.zone_id != "village"
+	if not view_on:
+		for m0: Monster in zone.monsters:
+			m0.visible = true
+		return
+	# 보는 방향: PC는 마우스 쪽, 그 밖에는 캐릭터가 보는 쪽
+	var want := atan2(player.facing.x, player.facing.z)
+	if hud.pc_mode and not hud.has_modal() and not test_auto:
+		var mg := mouse_ground() - player.position
+		if Vector2(mg.x, mg.z).length() > 0.6:
+			want = atan2(mg.x, mg.z)
+	view_ang = lerp_angle(view_ang, want, minf(1.0, delta * 12.0))
+	if view_d.size() != VIEW_RAYS:
+		view_d.resize(VIEW_RAYS)
+	var px := player.position.x
+	var pz := player.position.z
+	var half := deg_to_rad(VIEW_HALF)
+	for i in VIEW_RAYS:
+		var a := TAU * float(i) / float(VIEW_RAYS)
+		var lim := VIEW_RANGE if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
+		var sx := sin(a)
+		var sz := cos(a)
+		var d := 0.3
+		while d < lim:
+			if zone.is_blocked(int(px + sx * d), int(pz + sz * d)):
+				break
+			d += 0.3
+		view_d[i] = minf(lim, d + 0.45)   # 벽 면까지는 보이게 조금 더
+	for m: Monster in zone.monsters:
+		if not is_instance_valid(m):
+			continue
+		m.visible = m.dead or can_see(m.position, m.radius + 0.5)
+	# 지나간 곳 기록 (미니맵)
+	seen_t -= delta
+	if seen_t <= 0.0:
+		seen_t = 0.25
+		zone.reveal(view_d, player.position)
+
+func can_see(pos: Vector3, pad := 0.5) -> bool:
+	if not view_on or view_d.size() != VIEW_RAYS:
+		return true
+	var dx := pos.x - player.position.x
+	var dz := pos.z - player.position.z
+	var dist := sqrt(dx * dx + dz * dz)
+	if dist < 1.2:
+		return true
+	var idx := int(round(fposmod(atan2(dx, dz), TAU) / TAU * VIEW_RAYS)) % VIEW_RAYS
+	return dist <= maxf(view_d[idx], maxf(view_d[(idx + 1) % VIEW_RAYS], view_d[(idx + VIEW_RAYS - 1) % VIEW_RAYS])) + pad
+
 func ask_raid(map_id: String) -> void:
 	hud.show_pick(map_id)
 
@@ -354,7 +414,7 @@ func on_monster_dead(m: Monster) -> void:
 	if m.elite:
 		var g2: Array = tt["gold"]
 		spawn_drop("gold", m.position, randi_range(int(g2[0]), int(g2[1])) * 4)
-		for i in randi_range(1, 2):
+		for i in (1 if randf() < 0.45 else 0):
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.5, Game.next_uid()))
 		if randf() < 0.4:
 			spawn_drop("potion", m.position, 1)
@@ -365,7 +425,7 @@ func on_monster_dead(m: Monster) -> void:
 	if m.is_boss:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])))
 		spawn_drop("item", m.position, 0, ItemDB.make("sword_steel", 1, ilvl + 1, Game.next_uid()))
-		for i in 3:
+		for i in 1:
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.6, Game.next_uid()))
 		for i in 2:
 			spawn_drop("potion", m.position, 1)
@@ -377,10 +437,10 @@ func on_monster_dead(m: Monster) -> void:
 		return
 	if randf() < 0.75:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])) + zone.floor_no)
-	var item_chance := 0.13 + (0.06 if zone.is_dark else 0.0)
+	var item_chance := 0.035 + (0.015 if zone.is_dark else 0.0)   # 장비는 주로 상자·정예·보스에서
 	if randf() < item_chance:
 		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, 0.22 if zone.is_dark else 0.12, Game.next_uid()))
-	if randf() < 0.07:
+	if randf() < 0.04:
 		spawn_drop("potion", m.position, 1)
 	if m.respawn:
 		respawns.append({"t": 40.0, "type": m.type_id, "level": m.level, "pos": m.home})
@@ -390,7 +450,7 @@ func open_rift(pos: Vector3) -> void:
 	add_shake(0.3)
 	Game.message.emit("균열에서 보물이 쏟아집니다!", Color(0.82, 0.62, 1.0))
 	spawn_drop("gold", pos, randi_range(30, 60) + zone.floor_no * 10)
-	for i in randi_range(3, 5):
+	for i in randi_range(2, 3):
 		spawn_drop("item", pos, 0, ItemDB.random_drop(zone.floor_no + 1, 0.5, Game.next_uid()))
 	spawn_drop("potion", pos, 1)
 
@@ -495,6 +555,7 @@ func _process(delta: float) -> void:
 		Engine.time_scale = 1.0
 	hurt_flash = maxf(0.0, hurt_flash - delta * 2.6)
 	_raid_tick(delta)
+	_vision_tick(delta)
 	marker_t += delta
 	_update_intent()
 	# 카메라
@@ -630,6 +691,8 @@ func pick_monster(screen_pos: Vector2) -> Monster:
 	var best: Monster = null
 	var bd := 1e9
 	for m: Monster in zone.monsters:
+		if not m.visible:
+			continue
 		var s: float = m.vis.base_s
 		var sp := world_to_screen(m.position + Vector3(0, 0.75 * s, 0))
 		var d := sp.distance_to(screen_pos)
