@@ -26,10 +26,10 @@ func _center(r: Rect2i) -> Vector3:
 	return Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
 
 func _build_rooms() -> void:
-	init_grid(46, 46, true)
+	init_grid(69, 69, true)   # 미궁 크기 1.5배
 	rooms.clear()
-	var want := 9
-	for t in 300:
+	var want := 14
+	for t in 900:
 		if rooms.size() >= want:
 			break
 		var w := randi_range(6, 10)
@@ -71,20 +71,21 @@ func _build_rooms() -> void:
 		if not exit_rooms.has(i) and i != boss_room:
 			cand2.append(i)
 	cand2.shuffle()
-	for ti: int in cand2.slice(0, randi_range(2, 3)):
+	for ti: int in cand2.slice(0, 2):   # 보물 방은 2곳, 방마다 상자 1~2개
 		var r2: Rect2i = rooms[ti]
 		var spots := [Vector3(r2.position.x + 1.5, 0, r2.position.y + 1.5), Vector3(r2.end.x - 1.5, 0, r2.position.y + 1.5), Vector3(r2.position.x + r2.size.x * 0.5, 0, r2.position.y + 1.5)]
-		var n_ch := randi_range(2, 3)
+		var n_ch := randi_range(1, 2)
 		for ci in n_ch:
 			var cp: Vector3 = spots[ci]
 			cp = Vector3(floorf(cp.x) + 0.5, 0, floorf(cp.z) + 0.5)
 			if can_stand(cp, 0.4):
-				add_chest(cp, ci == 0 and randf() < 0.4)
+				var cr := randf()
+				add_chest(cp, 0 if cr < 0.6 else (1 if cr < 0.9 else 2))
 		add_label(_center(r2) + Vector3(0, 2.6, 0), "보물 방", Color(1.0, 0.86, 0.5))
 		main.spawn_monster("skeleton" if randf() < 0.6 else "thief", floor_no + 1, _center(r2) + Vector3(0, 0, 1.0), false, true)
 	if boss_room >= 0:
 		var br: Rect2i = rooms[boss_room]
-		add_chest(Vector3(br.position.x + 1.5, 0, br.position.y + 1.5), true)
+		add_chest(Vector3(br.position.x + 1.5, 0, br.position.y + 1.5), 2)
 	if boss_room >= 0:
 		main.spawn_monster("boss", floor_no, _center(rooms[boss_room]), false)
 		Game.message.emit("미궁 깊은 곳에서 무덤지기의 기척이 느껴진다…", Color(1.0, 0.7, 0.6))

@@ -5,6 +5,7 @@ extends Node3D
 var kind := "gold"   # gold / potion / item
 var amount := 0
 var item: Dictionary = {}
+var hold := false   # 내가 내려놓은 것: 한 번 멀어졌다 돌아와야 다시 줍는다
 var t := 0.0
 var core: MeshInstance3D
 var icon_spr: Sprite3D

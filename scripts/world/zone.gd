@@ -488,25 +488,39 @@ func add_exit(pos: Vector3) -> void:
 	var it := add_interact(pos, 2.2, "탈출하기 (주운 것 챙겨 마을로)", Callable(main, "extract"))
 	it["nodes"] = nodes   # 시야에 들어올 때만 보인다
 
-## 보물 상자: 열면 전리품이 쏟아진다. gold=true면 좋은 상자
-func add_chest(pos: Vector3, gold := false) -> void:
-	var node: Node3D = null
+## 보물 상자: 등급마다 모양이 다르다. 0 나무 상자(일반) / 1 고급 상자 / 2 희귀 상자(금빛)
+const CHEST_NAMES := ["나무 상자", "고급 상자", "희귀 상자"]
+const CHEST_COLORS := [Color(0.85, 0.8, 0.7, 0.7), Color(0.45, 0.9, 0.55, 0.7), Color(0.45, 0.68, 1.0, 0.8)]
+func add_chest(pos: Vector3, tier := 0) -> void:
+	var nodes: Array = []
 	if ResourceLoader.exists("res://assets/models/dungeon/chest.glb"):
-		node = model("dungeon/chest_gold" if gold else "dungeon/chest", pos, 0.55, 45.0 + float(_hash(pos) % 3) * 20.0)
+		var rot := 45.0 + float(_hash(pos) % 3) * 20.0
+		if tier == 0 and ResourceLoader.exists("res://assets/models/dungeon/box_small.glb"):
+			nodes.append(model("dungeon/box_small", pos, 0.55, rot))
+		else:
+			nodes.append(model("dungeon/chest_gold" if tier >= 2 else "dungeon/chest", pos, 0.62 if tier >= 2 else 0.55, rot))
 	else:
-		node = put(Art.box(Vector3(0.9, 0.6, 0.6), Color(0.5, 0.35, 0.2)), pos + Vector3(0, 0.3, 0))
+		nodes.append(put(Art.box(Vector3(0.9, 0.6, 0.6), [Color(0.5, 0.35, 0.2), Color(0.3, 0.5, 0.3), Color(0.3, 0.4, 0.7)][tier]), pos + Vector3(0, 0.3, 0)))
+	if tier >= 1:
+		# 좋은 상자는 등급 빛이 은은하게 돈다
+		var l := OmniLight3D.new()
+		l.light_color = CHEST_COLORS[tier]
+		l.light_energy = 0.9 if tier == 1 else 1.6
+		l.omni_range = 2.6 if tier == 1 else 3.6
+		nodes.append(put(l, pos + Vector3(0, 0.9, 0)))
 	set_block(int(pos.x), int(pos.z), true)
-	var it := add_interact(pos, 1.9, "상자 열기", Callable())
-	it["nodes"] = [node]   # 시야에 들어올 때만 보인다
-	it["gold"] = gold
+	var it := add_interact(pos, 1.9, "%s 열기" % CHEST_NAMES[tier], Callable())
+	it["nodes"] = nodes   # 시야에 들어올 때만 보인다
+	it["chest"] = true
+	it["tier"] = tier
 	it["action"] = _open_chest.bind(it, pos)
 
 ## 상자를 열면 속이 정해지고(처음 한 번), 상자 창이 뜬다. 남긴 물건은 상자에 그대로 있다.
 func _open_chest(it: Dictionary, pos: Vector3) -> void:
 	if not it.has("items"):
-		it["items"] = main.roll_chest(pos, bool(it["gold"]))
-		it["label"] = "상자 다시 보기"
-	main.hud.show_loot(it["items"])
+		it["items"] = main.roll_chest(pos, int(it["tier"]))
+		it["label"] = "%s 다시 보기" % CHEST_NAMES[int(it["tier"])]
+	main.hud.show_loot(it["items"], int(it["tier"]))
 
 # ───────── 길 찾기 (마우스로 찍어 이동) ─────────
 func line_clear(a: Vector3, b: Vector3, r: float) -> bool:
