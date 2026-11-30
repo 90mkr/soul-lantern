@@ -47,7 +47,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
       - name: 고도 엔진과 안드로이드 틀 받기
         run: |
           B=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable

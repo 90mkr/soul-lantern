@@ -114,12 +114,28 @@ static func glow_mat(c: Color, billboard := false) -> StandardMaterial3D:
 	return m
 
 ## 맞는 순간 번쩍이는 빛(항상 화면을 향한다).
+static var _radial: GradientTexture2D
+
 static func flash_quad(c: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(1, 1)
 	mi.mesh = q
-	mi.material_override = glow_mat(c, true)
+	if _radial == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.35, Color(1, 1, 1, 0.75))
+		_radial = GradientTexture2D.new()
+		_radial.gradient = g
+		_radial.fill = GradientTexture2D.FILL_RADIAL
+		_radial.fill_from = Vector2(0.5, 0.5)
+		_radial.fill_to = Vector2(1.0, 0.5)
+		_radial.width = 64
+		_radial.height = 64
+	var m := glow_mat(c, true)
+	m.albedo_texture = _radial
+	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
