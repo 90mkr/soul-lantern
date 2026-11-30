@@ -165,6 +165,9 @@ func play_attack(dur: float) -> void:
 	attack_t = 0.0
 	attack_dur = maxf(0.08, dur)
 
+func play_combo(_step: int, t_hit: float, _chain: bool) -> void:
+	play_attack(t_hit)
+
 func play_spin() -> void:
 	spin_t = 0.0
 

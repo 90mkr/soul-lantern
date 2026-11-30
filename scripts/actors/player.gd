@@ -179,8 +179,12 @@ func _process(delta: float) -> void:
 	intent["skill"] = -1
 	if sk >= 0 and sk < 4 and skill_cd[sk] <= 0.0 and lock_t <= 0.0:
 		_use_skill(sk)
-	elif bool(intent["attack"]) and atk_cd <= 0.0 and lock_t <= 0.0 and not blocking:
+	elif (bool(intent["attack"]) or atk_buffer > 0.0) and atk_cd <= 0.0 and lock_t <= 0.0 and not blocking:
+		atk_buffer = 0.0
 		_basic_attack()
+	elif bool(intent["attack"]) and atk_cd > 0.0 and atk_cd < 0.22:
+		atk_buffer = 0.3   # 조금 일찍 누른 것도 다음 타로 이어 준다
+	atk_buffer = maxf(0.0, atk_buffer - delta)
 	_face(delta)
 	position.y = 0.0
 
@@ -202,32 +206,37 @@ func _aim(basic := false) -> void:
 func _emp_mult() -> float:
 	return 1.5 if empower else 1.0
 
+## 3연타: 대각 베기 → 되받아 가로 베기 → 크게 내려치기. 앞 타의 끝 자세에서 다음 타가 바로 이어진다.
+## 휘두르는 도중에 누른 공격은 기억해 두었다가 바로 다음 타로 잇는다 (손이 조금 빨라도 끊기지 않게)
+const COMBO_HIT := [0.13, 0.11, 0.19]     # 누르고 칼이 닿기까지
+const COMBO_CD := [0.33, 0.31, 0.6]       # 다음 타까지
+const COMBO_LOCK := [0.15, 0.13, 0.27]    # 그동안 못 움직이는 시간
+var atk_buffer := 0.0
+
 func _basic_attack() -> void:
 	_aim(true)
+	var chain := combo_t > 0.0   # 앞 타가 끝나기 전에 이어 치는가 (3타 뒤 다시 1타로 넘어갈 때도)
 	if combo_t <= 0.0:
 		combo_i = 0
 	var step := combo_i
 	combo_i = (combo_i + 1) % 3
-	combo_t = 1.0
-	var fast := awaken_t > 0.0
-	var near: Monster = main.nearest_monster(position, 1.3)
-	if step == 2:
-		# 3타: 크게 내려치는 마무리
-		atk_cd = 0.5 if fast else 0.66
-		lock_t = 0.24
-		vis.play_attack(0.2)
-		main.sfx.play("swing_heavy", -2.0, 1.15)
-		if near == null:
-			lunge = facing * 5.5
-		_after(0.14, _hit_basic.bind(facing, step))
+	var fast := 0.75 if awaken_t > 0.0 else 1.0
+	atk_cd = float(COMBO_CD[step]) * fast
+	lock_t = float(COMBO_LOCK[step]) * fast
+	combo_t = atk_cd + 0.45   # 이 안에 다시 치면 다음 타로 이어진다
+	var t_hit := float(COMBO_HIT[step]) * fast
+	if vis.has_method("play_combo"):
+		vis.play_combo(step, t_hit, chain)
 	else:
-		atk_cd = 0.3 if fast else 0.4
-		lock_t = 0.14
-		vis.play_attack(0.14)
+		vis.play_attack(t_hit)
+	var near: Monster = main.nearest_monster(position, 1.4)
+	if step == 2:
+		main.sfx.play("swing_heavy", -2.0, 1.15)
+		lunge = facing * (4.5 if near == null else 1.6)   # 마무리는 크게 한 발 내디딘다
+	else:
 		main.sfx.play("swing", 0.0, 1.0 + 0.12 * step)
-		if near == null:
-			lunge = facing * 3.5
-		_after(0.08, _hit_basic.bind(facing, step))
+		lunge = facing * (2.6 if near == null else 0.9)
+	_after(t_hit, _hit_basic.bind(facing, step))
 
 func _hit_basic(f: Vector3, step: int) -> void:
 	var n := 0

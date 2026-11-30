@@ -27,6 +27,24 @@ func build() -> void:
 	env_cfg = _dungeon_env()
 	_build_rooms()
 	_build_meshes()
+	# 안 가 본 곳은 지형조차 안 보이게 (출격 중에만)
+	if Game.in_raid():
+		var skip: Array = []
+		for it: Dictionary in interactables:
+			for nd in it.get("nodes", []):
+				skip.append(nd)
+		for ab: Dictionary in ambushes:
+			for nd2 in ab["nodes"]:
+				skip.append(nd2)
+		build_fog(_wall_height(), skip)
+
+## 벽 모형의 실제 높이 (어둠 기둥을 딱 그만큼만 세운다)
+func _wall_height() -> float:
+	var md := Zone.model_mesh("dungeon/wall.glb")
+	if md.is_empty():
+		return 0.6
+	var a: AABB = (Transform3D(Basis().scaled(Vector3(0.25, 0.32, 1.0))) * (md[1] as Transform3D)) * (md[0] as Mesh).get_aabb()
+	return a.position.y + a.size.y
 
 func _center(r: Rect2i) -> Vector3:
 	return Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)

@@ -12,8 +12,8 @@ const SETS := {
 	# 고를 수 있는 영웅 (지금은 모두 같은 검사 기술을 씀)
 	"knight": {"file": "Knight", "keep": ["1H_Sword", "Round_Shield"], "h": 1.8},
 	"barbarian": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.85},
-	"rogue": {"file": "Rogue_Hooded", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"]},
-	"mage": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "attacks": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Stab"]},
+	"rogue": {"file": "Rogue_Hooded", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"], "combo": ["Dualwield_Melee_Attack_Stab", "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop"]},
+	"mage": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "attacks": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Stab"], "combo": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "2H_Melee_Attack_Chop"]},
 	# 마을 사람
 	"npc_priest": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "tint": Color(0.92, 0.92, 1.0)},
 	"npc_smith": {"file": "Barbarian", "keep": ["2H_Axe"], "h": 1.85, "tint": Color(1.0, 0.9, 0.8)},
@@ -184,6 +184,7 @@ func _play(n: String, speed := 1.0, blend := 0.12) -> void:
 func _one_shot(n: String, dur: float, speed: float) -> void:
 	if anim == null or not anim.has_animation(n):
 		return
+	recovering = false
 	cur = n
 	anim.play(n, 0.05)
 	anim.seek(0.0, true)
@@ -205,6 +206,41 @@ func play_attack(dur: float) -> void:
 	var len := anim.get_animation(n).length if anim and anim.has_animation(n) else 1.0
 	var spd := clampf((len * 0.4) / maxf(0.06, dur), 1.0, 4.0)
 	_one_shot(n, len / spd, spd)
+
+# ───────── 플레이어 3연타: 앞 동작의 끝(휘두른 자세)에서 다음 동작이 바로 이어지게 ─────────
+## 동작마다 [칼이 닿는 순간(초), 휘두르기가 끝나는 순간(초)] — 동작 파일에서 손 움직임을 재어 정했다
+const SWING := {
+	"1H_Melee_Attack_Slice_Diagonal": [0.40, 0.50],
+	"1H_Melee_Attack_Slice_Horizontal": [0.27, 0.38],
+	"1H_Melee_Attack_Chop": [0.59, 0.66],
+	"Dualwield_Melee_Attack_Stab": [0.40, 0.46],
+	"Dualwield_Melee_Attack_Slice": [0.58, 0.70],
+	"Dualwield_Melee_Attack_Chop": [0.57, 0.68],
+	"2H_Melee_Attack_Slice": [0.39, 0.48],
+	"2H_Melee_Attack_Stab": [0.40, 0.46],
+	"2H_Melee_Attack_Chop": [0.73, 0.86],
+}
+var recovering := false   # 휘두른 뒤 자연스럽게 제자리로 돌아오는 중
+
+## step: 0 1 2 (3타째가 마무리) / t_hit: 칼이 닿을 때까지 걸릴 시간 / chain: 앞 타에서 바로 이어지는가
+func play_combo(step: int, t_hit: float, chain: bool) -> void:
+	var list: Array = conf.get("combo", ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Chop"])
+	var n: String = list[clampi(step, 0, list.size() - 1)]
+	if anim == null or not anim.has_animation(n):
+		play_attack(t_hit)
+		return
+	var sw: Array = SWING.get(n, [anim.get_animation(n).length * 0.4, anim.get_animation(n).length * 0.5])
+	var hit := float(sw[0])
+	var settle := float(sw[1])
+	# 이어 치면 준비 동작을 많이 건너뛴다: 앞 타의 휘두른 자세가 그대로 다음 타의 준비 자세가 된다
+	var t0 := hit * (0.5 if chain else 0.18)
+	var spd := clampf((hit - t0) / maxf(0.05, t_hit), 0.8, 4.0)
+	cur = n
+	anim.play(n, 0.09 if chain else 0.06)
+	anim.seek(t0, true)
+	anim.speed_scale = spd
+	lock_t = (settle - t0) / spd   # 휘두르기가 끝날 때까지는 다른 동작으로 안 바꾼다
+	recovering = true
 
 func play_spin() -> void:
 	_one_shot("2H_Melee_Attack_Spin", 0.5, 2.4 / 0.5)
@@ -288,6 +324,20 @@ func _process(delta: float) -> void:
 		lock_t -= delta
 		if lock_t > 0.0:
 			return
+		if recovering:
+			anim.speed_scale = 1.4   # 휘두른 뒤 거두는 동작은 보통 빠르기로 부드럽게
+	if recovering:
+		# 움직이거나 막으면 바로 넘어가고, 가만히 있으면 거두는 동작을 끝까지 보여 준 뒤 서 있는 자세로
+		if moving or blocking or not anim.is_playing() or anim.current_animation_position >= anim.current_animation_length - 0.05:
+			recovering = false
+			cur = ""
+			if blocking:
+				_play("Blocking", 1.0, 0.15)
+			elif moving:
+				_play(_run(), 1.15, 0.18)
+			else:
+				_play(_idle(), 1.0, 0.25)
+		return
 	if blocking:
 		_play("Blocking", 1.0, 0.08)
 	elif moving:

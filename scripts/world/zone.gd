@@ -41,11 +41,93 @@ func reveal(dists: PackedFloat32Array, from: Vector3) -> void:
 			var x := int(from.x + sx * d)
 			var zc := int(from.z + sz * d)
 			if x >= 0 and zc >= 0 and x < gw and zc < gh and seen[zc * gw + x] == 0:
-				seen[zc * gw + x] = 1
+				_see(x, zc)
 				changed = true
+				# 바닥을 보면 그 바닥을 둘러싼 벽·기둥도 함께 드러난다 (모서리가 이빨 빠진 듯 비지 않게)
+				if blocked[zc * gw + x] == 0:
+					for dz in range(-1, 2):
+						for dx in range(-1, 2):
+							var nx := x + dx
+							var nz := zc + dz
+							if nx >= 0 and nz >= 0 and nx < gw and nz < gh and seen[nz * gw + nx] == 0 and blocked[nz * gw + nx] != 0:
+								_see(nx, nz)
 			d += 0.5
 	if changed:
 		seen_ver += 1
+
+func _see(x: int, z: int) -> void:
+	var c := z * gw + x
+	seen[c] = 1
+	if not fog_on:
+		return
+	var fi := fog_idx[c]
+	if fi >= 0:
+		fog_mm.set_instance_transform(fi, Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), Vector3(x + 0.5, -5.0, z + 0.5)))
+	if fog_decor.has(c):
+		for nd in fog_decor[c]:
+			if is_instance_valid(nd):
+				(nd as Node3D).visible = true
+		fog_decor.erase(c)
+
+# ───────── 안 가 본 곳 가리기 (덕코프식): 직접 보거나 그 자리에 가 본 곳만 지형이 드러난다 ─────────
+## 안 본 바닥은 얇은 어둠 판으로, 안 본 벽·기둥은 벽 높이의 어둠 기둥으로 덮는다. 장식·횃불·불빛도 그 칸을 볼 때까지 숨긴다.
+var fog_on := false
+var fog_mm: MultiMesh
+var fog_idx := PackedInt32Array()
+var fog_decor: Dictionary = {}
+var fog_tall := false
+
+func build_fog(wall_h: float, skip: Array = []) -> void:
+	fog_on = true
+	if seen.size() != gw * gh:
+		seen.resize(gw * gh)
+		seen.fill(0)
+	fog_idx.resize(gw * gh)
+	fog_idx.fill(-1)
+	var cells: Array[Vector2i] = []
+	for z in gh:
+		for x in gw:
+			var draw := not is_blocked(x, z)
+			if not draw:
+				for dz in range(-1, 2):
+					for dx in range(-1, 2):
+						if not is_blocked(x + dx, z + dz):
+							draw = true
+			if draw:
+				cells.append(Vector2i(x, z))
+	fog_mm = MultiMesh.new()
+	fog_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.0, 1.0, 1.0)
+	fog_mm.mesh = bm
+	fog_mm.instance_count = cells.size()
+	for i in cells.size():
+		var c := cells[i]
+		var h := wall_h + 0.06 if (is_blocked(c.x, c.y) or fog_tall) else 0.16
+		fog_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(1.02, h, 1.02)), Vector3(c.x + 0.5, h * 0.5 - 0.03, c.y + 0.5)))
+		fog_idx[c.y * gw + c.x] = i
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = fog_mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(env_cfg.get("bg", Color(0.05, 0.06, 0.08)))   # 맵 바깥 허공과 같은 빛깔
+	mi.material_override = m
+	add_child(mi)
+	# 장식·횃불·불빛: 그 칸을 볼 때까지 숨긴다 (탈출구·상자·함정 같은 것은 원래대로 시야에 들어올 때만 보인다)
+	for ch in get_children():
+		if not (ch is Node3D) or ch == mi or ch is MultiMeshInstance3D or ch is Monster or ch is Trap or skip.has(ch):
+			continue
+		var p := (ch as Node3D).position
+		var cx := clampi(int(floor(p.x)), 0, gw - 1)
+		var cz := clampi(int(floor(p.z)), 0, gh - 1)
+		var ci := cz * gw + cx
+		if seen[ci] != 0:
+			continue
+		(ch as Node3D).visible = false
+		if not fog_decor.has(ci):
+			fog_decor[ci] = []
+		(fog_decor[ci] as Array).append(ch)
 
 func build() -> void:
 	pass

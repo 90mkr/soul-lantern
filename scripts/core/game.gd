@@ -156,12 +156,13 @@ func mods_text() -> String:
 const DEPTH_OIL := 120.0        # 한 층 내려갈 때마다 채워 주는 랜턴 기름(초)
 const DEPTH_EXP := 20.0         # 2층부터: 도착한 층수 x 이만큼의 메인 경험치를 더 준다 (탈출해야 받는다)
 const DEPTH_GOLD := 0.25        # 한 층 내려갈 때마다 줍는 골드 +25%
-const SPECIAL_ORDER := ["shop", "boss", "vault", "spring"]
+const SPECIAL_ORDER := ["shop", "boss", "vault", "spring", "maze"]
 const SPECIALS := {
-	"shop": {"name": "떠돌이 상인의 방", "weight": 35},
-	"boss": {"name": "성난 무덤지기의 방", "weight": 25},
-	"vault": {"name": "잊힌 보물 창고", "weight": 25},
-	"spring": {"name": "등불 샘", "weight": 15},
+	"shop": {"name": "떠돌이 상인의 방", "weight": 28},
+	"boss": {"name": "성난 무덤지기의 방", "weight": 20},
+	"vault": {"name": "잊힌 보물 창고", "weight": 18},
+	"spring": {"name": "등불 샘", "weight": 12},
+	"maze": {"name": "그냥 미궁", "weight": 22},   # 「?」인데 열어 보니 평범한 미궁 (꽝)
 }
 
 # ───────── 출격 보상 배율: 미궁에 들어갈 때 고른다. 높을수록 몬스터가 세지고, 좋은 물건·귀중품이 더 잘 나온다 ─────────

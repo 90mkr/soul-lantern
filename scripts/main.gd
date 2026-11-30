@@ -57,6 +57,8 @@ func _ready() -> void:
 	hud.show_title()
 	if OS.get_cmdline_user_args().has("--autotest"):
 		_autotest()
+	elif OS.get_cmdline_user_args().has("--fogtest"):
+		_fogtest()
 	elif OS.get_cmdline_user_args().has("--updtest"):
 		_updtest()
 	elif OS.get_cmdline_user_args().has("--depthtest"):
@@ -362,6 +364,11 @@ func enter_floor() -> void:
 ## 갈림길의 「?」 쪽: 들어가 봐야 무엇인지 안다
 func enter_special() -> void:
 	if not Game.in_raid() or player.dead:
+		return
+	if String(Game.raid.get("special", "")) == "maze":
+		# 「?」의 정체가 그냥 미궁: 바로 이번 층 미궁으로 들어간다
+		enter_floor()
+		Game.message.emit("「?」의 정체는… 그냥 미궁이었습니다.", Color(0.8, 0.84, 0.95))
 		return
 	goto_zone("special", floor_level())
 	var sz := zone as SpecialZone
@@ -1095,7 +1102,7 @@ func _path_dir() -> Vector2:
 	return _follow(move_path)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if player == null or zone == null or not hud.pc_mode or hud.has_modal() or player.dead:
+	if player == null or zone == null or not hud.pc_mode or hud.has_modal() or player.dead or hud.map_open:
 		return
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed:
@@ -1234,8 +1241,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_B, KEY_I, KEY_TAB: hud.show_inventory()
 		KEY_F1: hud.show_guide = not hud.show_guide
 		KEY_K: hud.show_job_skills()
+		KEY_M: hud.toggle_map()
 		KEY_C: hud.open_perk_choice()
-		KEY_ESCAPE: hud.show_menu()
+		KEY_ESCAPE:
+			if hud.map_open:
+				hud.toggle_map()
+			else:
+				hud.show_menu()
 
 # ───────── 자동 점검(개발용): 화면을 찍어 확인한다 ─────────
 func _shot(shot_name: String) -> void:
@@ -1465,6 +1477,97 @@ func _updtest() -> void:
 	hud.close_modal()
 	Game.raid["pending"] = 0
 	print("UPDTEST DONE")
+	get_tree().quit()
+
+## 안 가 본 곳 가리기 · 전체 지도 · 「?」의 그냥 미궁 · 3연타 동작 점검
+func _fogtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.3)
+	start_raid("dungeon")
+	hud.close_modal()
+	Game.raid["mods"] = []
+	player.invuln = 99.0
+	for m0: Monster in zone.monsters.duplicate():
+		m0.queue_free()
+	zone.monsters.clear()
+	test_look = Vector3(0, 0, 1)
+	await _wait(0.9)
+	var seen_n := 0
+	for v in zone.seen:
+		seen_n += int(v)
+	var hidden := 0
+	for c in zone.fog_decor:
+		hidden += (zone.fog_decor[c] as Array).size()
+	print("T fog on=", zone.fog_on, " cells=", zone.fog_mm.instance_count, " seen=", seen_n, " hidden_decor=", hidden)
+	await _shot("f1_fog_start")
+	# 미궁을 좀 걸어 본다: 가까운 방 몇 곳을 차례로
+	var dz := zone as DungeonZone
+	var order: Array = dz.rooms.slice(1, 5)
+	order.sort_custom(func(a: Rect2i, b: Rect2i) -> bool: return dz._center(a).distance_to(player.position) < dz._center(b).distance_to(player.position))
+	for r: Rect2i in order.slice(0, 2):
+		move_path = zone.find_path(player.position, dz._center(r), Player.RADIUS)
+		var t := 0.0
+		while not move_path.is_empty() and t < 12.0:
+			if move_path.size() > 0:
+				var dd: Vector3 = (move_path[0] as Vector3) - player.position
+				if dd.length() > 0.2:
+					test_look = dd.normalized()
+			await _wait(0.1)
+			t += 0.1
+	seen_n = 0
+	for v in zone.seen:
+		seen_n += int(v)
+	print("T fog after walk seen=", seen_n, " decor_left=", zone.fog_decor.size())
+	await _shot("f2_fog_walked")
+	_key_unhandled(KEY_M)
+	await _wait(0.3)
+	print("T map open=", hud.map_open)
+	await _shot("f3_map")
+	_key_unhandled(KEY_M)
+	print("T map closed=", not hud.map_open)
+	# 3연타: 동작 이름과 이어짐
+	var ma := player.vis as ModelActor
+	var log := []
+	Game.p["hp"] = Game.max_hp()
+	hud.attack_held = true
+	var last_cd := 0.0
+	for i in 6:
+		var tt := 0.0
+		# 다음 타가 나갈 때까지 기다린다 (재사용 시간이 다시 차오르는 순간)
+		while tt < 1.5:
+			await get_tree().process_frame
+			tt += get_process_delta_time()
+			if player.atk_cd > last_cd + 0.05:
+				break
+			last_cd = player.atk_cd
+		last_cd = player.atk_cd
+		log.append("%d:%s@%.2f(x%.1f)" % [i, ma.cur.replace("_Melee_Attack", ""), ma.anim.current_animation_position, ma.anim.speed_scale])
+		if i == 1:
+			await _wait(0.06)
+			await _shot("f4_combo_2")
+		if i == 2:
+			await _wait(0.1)
+			await _shot("f5_combo_3")
+	hud.attack_held = false
+	print("T combo ", " ".join(log))
+	await _wait(1.2)
+	print("T combo end anim=", ma.cur, " recovering=", ma.recovering)
+	# 「?」가 그냥 미궁일 때
+	descend()
+	Game.raid["special"] = "maze"
+	enter_special()
+	await _wait(0.4)
+	print("T maze ? -> zone=", zone.zone_id, " depth=", Game.depth(), " fog=", zone.fog_on)
+	var cnt := {}
+	Game.raid["special"] = ""
+	for i in 2000:
+		var k2: String = Game._roll_special(3)
+		cnt[k2] = int(cnt.get(k2, 0)) + 1
+	print("T special spread ", cnt)
+	print("FOGTEST DONE")
 	get_tree().quit()
 
 func _key_unhandled(kc: Key) -> void:

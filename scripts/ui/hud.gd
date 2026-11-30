@@ -28,6 +28,9 @@ var btn_auto: Button
 var btn_return: Button
 var btn_prompt: Button
 var btn_perk: Button
+var btn_map: Button
+var map_view: Control
+var map_open := false
 var calm_t := 0.0
 var perk_lock_ms := 0
 var cur_interact: Dictionary = {}
@@ -56,7 +59,16 @@ func _ready() -> void:
 	btn_bag = _top_button("가방", show_inventory)
 	btn_auto = _top_button("자동 사냥", _toggle_auto)
 	btn_return = _top_button("귀환", _ask_return)
+	btn_map = _top_button("지도", toggle_map)
+	map_view = Control.new()
+	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # 큰 지도는 칸이 또렷하게
+	map_view.visible = false
+	map_view.draw.connect(_draw_big_map)
+	add_child(map_view)
 	if pc_mode:
+		btn_map.custom_minimum_size.x = 104
 		btn_bag.custom_minimum_size.x = 116
 		btn_auto.custom_minimum_size.x = 136
 	btn_prompt = Button.new()
@@ -246,6 +258,116 @@ func _draw_vision(p: Player) -> void:
 		draw_primitive(PackedVector2Array([p1[i], p1[j], p2[j]]), PackedColorArray([ci, cj, cj]), uvs)
 		draw_primitive(PackedVector2Array([p1[i], p2[j], p2[i]]), PackedColorArray([ci, cj, ci]), uvs)
 
+# ───────── 전체 지도 (M): 지나온 곳만 그려진다. 지도를 보는 동안에도 시간은 흐른다 ─────────
+var _bm_img: Image
+var _bm_tex: ImageTexture
+var _bm_ver := -1
+var _bm_zone: Zone
+var _bm_box := Rect2i()
+
+func toggle_map() -> void:
+	if not map_open and (main.player == null or not main.view_on or modal != null):
+		if main.player != null and not main.view_on:
+			add_log("지도는 미궁 안에서 볼 수 있습니다.", C_DIM)
+		return
+	map_open = not map_open
+	main.sfx.play("item", -10.0, 0.8)
+
+func _draw_big_map() -> void:
+	var z: Zone = main.zone
+	var p: Player = main.player
+	if z == null or p == null or z.seen.size() != z.gw * z.gh:
+		return
+	var w := size.x
+	var h := size.y
+	map_view.draw_rect(Rect2(0, 0, w, h), Color(0.01, 0.015, 0.03, 0.74))
+	# 지나온 곳이 바뀌었을 때만 그림을 새로 만든다
+	if _bm_zone != z or _bm_ver != z.seen_ver or _bm_img == null:
+		_bm_zone = z
+		_bm_ver = z.seen_ver
+		if _bm_img == null or _bm_img.get_width() != z.gw or _bm_img.get_height() != z.gh:
+			_bm_img = Image.create(z.gw, z.gh, false, Image.FORMAT_RGBA8)
+		var x0 := z.gw
+		var y0 := z.gh
+		var x1 := -1
+		var y1 := -1
+		for cz in z.gh:
+			for cx in z.gw:
+				var c := Color(0, 0, 0, 0)
+				if z.seen[cz * z.gw + cx] != 0:
+					c = Color(0.27, 0.3, 0.37, 1.0) if z.is_blocked(cx, cz) else Color(0.66, 0.71, 0.82, 1.0)
+					x0 = mini(x0, cx)
+					y0 = mini(y0, cz)
+					x1 = maxi(x1, cx)
+					y1 = maxi(y1, cz)
+				_bm_img.set_pixel(cx, cz, c)
+		if x1 < 0:
+			_bm_box = Rect2i(0, 0, z.gw, z.gh)
+		else:
+			# 지나온 곳만 크게: 둘레에 여유를 둔다 (너무 작게 확대되지 않게 최소 40칸)
+			var cxm := (x0 + x1) / 2
+			var czm := (y0 + y1) / 2
+			var side := maxi(40, maxi(x1 - x0, y1 - y0) + 12)
+			_bm_box = Rect2i(clampi(cxm - side / 2, 0, maxi(0, z.gw - side)), clampi(czm - side / 2, 0, maxi(0, z.gh - side)), mini(side, z.gw), mini(side, z.gh))
+		if _bm_tex == null or _bm_tex.get_width() != z.gw or _bm_tex.get_height() != z.gh:
+			_bm_tex = ImageTexture.create_from_image(_bm_img)
+		else:
+			_bm_tex.update(_bm_img)
+	var box := _bm_box
+	var avail := Vector2(w - 160.0, h - 170.0)
+	var k := minf(avail.x / float(box.size.x), avail.y / float(box.size.y))
+	var sz := Vector2(box.size) * k
+	var org := Vector2((w - sz.x) * 0.5, 92.0 + (avail.y - sz.y) * 0.5)
+	map_view.draw_rect(Rect2(org - Vector2(10, 10), sz + Vector2(20, 20)), Color(0.03, 0.04, 0.06, 0.92))
+	map_view.draw_rect(Rect2(org - Vector2(10, 10), sz + Vector2(20, 20)), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7), false, 1.0)
+	map_view.draw_texture_rect_region(_bm_tex, Rect2(org, sz), Rect2(box.position, box.size))
+	var to := func(wp: Vector3) -> Vector2:
+		return org + (Vector2(wp.x, wp.z) - Vector2(box.position)) * k
+	var inside := Rect2(org, sz)
+	# 몰려오는 독안개
+	if main.creep_r > 0.0 and Game.has_mod("creep") and z.zone_id == "dungeon":
+		var cc: Vector2 = to.call(z.spawn)
+		map_view.draw_arc(cc, main.creep_r * k, 0, TAU, 96, Color(0.5, 1.0, 0.3, 0.8), 2.0)
+	# 탈출구·내려가는 길·상자: 지금 시야에 보일 때만 (미니맵과 같은 규칙)
+	for it: Dictionary in z.interactables:
+		var ip: Vector3 = it["pos"]
+		if not main.can_see(ip, 0.9):
+			continue
+		var mp: Vector2 = to.call(ip)
+		if not inside.has_point(mp):
+			continue
+		if String(it["label"]).begins_with("탈출"):
+			map_view.draw_circle(mp, 7.0, Color(1.0, 0.82, 0.35))
+			map_view.draw_arc(mp, 12.0, 0, TAU, 24, Color(1.0, 0.82, 0.35, 0.6), 1.5)
+		elif it.has("descent"):
+			map_view.draw_colored_polygon(PackedVector2Array([mp + Vector2(0, -9), mp + Vector2(8, 0), mp + Vector2(0, 9), mp + Vector2(-8, 0)]), Color(0.5, 0.75, 1.0))
+		elif it.has("chest"):
+			var chc: Color = Zone.CHEST_COLORS[int(it.get("tier", 0))]
+			map_view.draw_rect(Rect2(mp - Vector2(4, 4), Vector2(8, 8)), Color(chc.r, chc.g, chc.b, 1.0))
+	for m: Monster in z.monsters:
+		if m.visible and not m.dead:
+			var mm2: Vector2 = to.call(m.position)
+			if inside.has_point(mm2):
+				map_view.draw_circle(mm2, 5.0 if (m.is_boss or m.elite) else 3.5, Color(1.0, 0.5, 0.2) if (m.is_boss or m.elite) else Color(0.95, 0.3, 0.3))
+	# 나 + 보는 방향
+	var me: Vector2 = to.call(p.position)
+	var va: float = main.view_ang
+	var hw := deg_to_rad(main.VIEW_HALF)
+	var rr := maxf(30.0, main.VIEW_RANGE * k)
+	var cone := PackedVector2Array([me])
+	for i in 13:
+		var aa := va - hw + hw * 2.0 * float(i) / 12.0
+		cone.append(me + Vector2(sin(aa), cos(aa)) * rr)
+	map_view.draw_colored_polygon(cone, Color(0.6, 0.85, 1.0, 0.16))
+	map_view.draw_circle(me, 6.5, Color(0.6, 0.9, 1.0))
+	map_view.draw_arc(me, 6.5, 0, TAU, 16, Color(0, 0, 0, 0.8), 1.5)
+	map_view.draw_line(me, me + Vector2(sin(va), cos(va)) * 14.0, Color(0.6, 0.9, 1.0), 2.5)
+	# 글
+	var ttl := "%s  ·  지도" % z.title
+	map_view.draw_string(font_b, Vector2(w * 0.5 - font_b.get_string_size(ttl, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x * 0.5, 58), ttl, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, C_TEXT)
+	var lg := "지나온 곳만 그려집니다   ·   ● 탈출구  ◆ 내려가는 길  ■ 상자 (지금 보일 때만)   ·   %s 닫기" % ("M" if pc_mode else "지도 단추")
+	map_view.draw_string(font, Vector2(w * 0.5 - font.get_string_size(lg, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x * 0.5, h - 30), lg, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, C_DIM)
+
 # ───────── 미니맵 (반투명) ─────────
 var _mm_img: Image
 var _mm_tex: ImageTexture
@@ -402,7 +524,7 @@ func _input(event: InputEvent) -> void:
 					btn_touch[e.index] = bname
 					_press(bname)
 					return
-			for rb: Button in [btn_menu, btn_bag, btn_auto, btn_return, btn_prompt, btn_perk]:
+			for rb: Button in [btn_menu, btn_bag, btn_auto, btn_return, btn_prompt, btn_perk, btn_map]:
 				if rb.visible and rb.get_global_rect().grow(6).has_point(e.position):
 					return
 			if pc_mode:
@@ -500,8 +622,16 @@ func _process(delta: float) -> void:
 		if pc_mode:
 			btn_auto.text += "  T"
 			btn_bag.text = "가방  B"
+		btn_map.visible = playing and modal == null and main.view_on
+		if pc_mode:
+			btn_map.text = "지도  M"
+		if map_open and (modal != null or not main.view_on or main.player.dead):
+			map_open = false
+		map_view.visible = map_open
+		if map_open:
+			map_view.queue_redraw()
 		var x := size.x - 20.0
-		for b: Button in [btn_menu, btn_bag, btn_return, btn_auto]:
+		for b: Button in [btn_menu, btn_bag, btn_map, btn_return, btn_auto]:
 			if b.visible:
 				b.size = b.custom_minimum_size
 				x -= b.size.x
@@ -710,7 +840,8 @@ func _draw() -> void:
 	if modal != null:
 		return
 
-	_draw_minimap(p, z)
+	if not map_open:
+		_draw_minimap(p, z)
 	if pc_mode:
 		_draw_guide(h)
 	else:
@@ -741,7 +872,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["방어", "스페이스"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["기술 설명", "K"], ["능력 고르기", "C"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["방어", "스페이스"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["기술 설명", "K"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
 	if not show_guide:
