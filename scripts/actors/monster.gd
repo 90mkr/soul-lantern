@@ -10,6 +10,8 @@ const TYPES := {
 		"vis": {"skin": Color(0.8, 0.78, 0.7), "body": Color(0.66, 0.64, 0.57), "sleeve": Color(0.74, 0.72, 0.65), "legs": Color(0.7, 0.68, 0.6), "boots": Color(0.6, 0.58, 0.5), "belt": Color(0.36, 0.26, 0.2), "eyes": Color(0.4, 0.8, 1.0), "eye_glow": 3.0, "weapon": "sword", "blade": Color(0.5, 0.4, 0.34), "scale": 0.95}},
 	"thief": {"name": "랜턴 도둑", "hp": 40.0, "atk": 13.0, "def": 1.0, "speed": 4.1, "range": 1.5, "windup": 0.5, "cd": 1.6, "exp": 21.0, "gold": [5, 12], "radius": 0.38, "aggro": 9.0, "angle": 100.0,
 		"vis": {"skin": Color(0.3, 0.36, 0.34), "body": Color(0.17, 0.16, 0.18), "hood": Color(0.13, 0.12, 0.14), "cloak": Color(0.13, 0.12, 0.14), "legs": Color(0.14, 0.14, 0.16), "boots": Color(0.1, 0.1, 0.12), "eyes": Color(1.0, 0.3, 0.2), "eye_glow": 3.0, "hunch": 0.35, "lantern": "broken", "scale": 0.95}},
+	"archer": {"name": "해골 궁수", "hp": 34.0, "atk": 11.0, "def": 0.0, "speed": 2.9, "range": 9.5, "windup": 0.85, "cd": 2.6, "exp": 20.0, "gold": [4, 10], "radius": 0.36, "aggro": 12.0, "angle": 20.0, "ranged": true,
+		"vis": {"skin": Color(0.78, 0.82, 0.7), "body": Color(0.35, 0.42, 0.3), "sleeve": Color(0.4, 0.46, 0.34), "legs": Color(0.3, 0.33, 0.28), "boots": Color(0.22, 0.22, 0.2), "eyes": Color(0.6, 1.0, 0.4), "eye_glow": 3.0, "scale": 0.92}},
 	"boss": {"name": "무덤지기", "hp": 1500.0, "atk": 26.0, "def": 4.0, "speed": 2.3, "range": 3.4, "windup": 0.95, "cd": 2.3, "exp": 200.0, "gold": [90, 130], "radius": 0.49, "aggro": 40.0, "angle": 130.0,
 		"vis": {"skin": Color(0.38, 0.48, 0.46), "body": Color(0.2, 0.2, 0.27), "robe": Color(0.2, 0.2, 0.27), "hood": Color(0.15, 0.15, 0.21), "cloak": Color(0.15, 0.15, 0.21), "legs": Color(0.14, 0.14, 0.18), "boots": Color(0.14, 0.14, 0.18), "eyes": Color(0.5, 0.85, 1.0), "eye_glow": 4.0, "hunch": 0.22, "weapon": "shovel", "stolen_lanterns": true, "scale": 2.4}},
 }
@@ -47,6 +49,9 @@ var elite := false
 var summoned := false
 var show_hp_t := 0.0
 var boss_light: OmniLight3D
+var burst_t := 0.0   # 덮치기: 잠깐 훨씬 빨라진다
+var hunt_t := 0.0    # 이 시간 동안은 멀어져도 쫓아온다
+var shot_dir := Vector3(0, 0, 1)
 
 func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: bool, is_elite := false) -> void:
 	main = m
@@ -154,6 +159,8 @@ func _process(delta: float) -> void:
 	if pl.dead:
 		state = "idle"
 		_clear_tele()
+	burst_t -= delta
+	hunt_t -= delta
 	if state == "idle" and dist > 34.0:
 		vis.moving = false   # 아주 멀리 있으면 돌아다니지 않고 쉰다 (넓은 미궁 렉 줄이기)
 		return
@@ -177,9 +184,24 @@ func _process(delta: float) -> void:
 						if zone.can_stand(cand, radius):
 							wander_to = cand
 		"chase":
-			if not is_boss and (dist > float(t["aggro"]) * 2.3 or position.distance_to(home) > 26.0):
+			if not is_boss and hunt_t <= 0.0 and (dist > float(t["aggro"]) * 2.3 or position.distance_to(home) > 26.0):
 				state = "idle"
 				wander_to = home
+			elif bool(t.get("ranged", false)):
+				# 원거리: 거리를 두고, 사이에 벽이 없을 때 쏜다. 붙으면 물러난다
+				if dist > 0.01:
+					facing = to_p / dist
+				var clear := zone.line_clear(position, pl.position, 0.15)
+				if dist < 3.6:
+					_move(-facing, float(t["speed"]) * 1.15, delta)
+					vis.moving = true
+				elif dist <= float(t["range"]) and clear:
+					vis.moving = false
+					if cd <= 0.0:
+						_start_attack(pl)
+				else:
+					_move(facing, float(t["speed"]), delta)
+					vis.moving = true
 			else:
 				if dist > 0.01:
 					facing = to_p / dist
@@ -187,7 +209,7 @@ func _process(delta: float) -> void:
 				if dist <= rng * 0.9 and cd <= 0.0:
 					_start_attack(pl)
 				elif dist > rng * 0.7:
-					_move(facing, float(t["speed"]), delta)
+					_move(facing, float(t["speed"]) * (1.9 if burst_t > 0.0 else 1.0), delta)
 					vis.moving = true
 				else:
 					vis.moving = false
@@ -223,7 +245,16 @@ func _start_attack(pl: Player) -> void:
 			cur_windup = 1.15
 			slam_pos = pl.position
 	_clear_tele()
-	if attack_kind == "slam":
+	if bool(t.get("ranged", false)):
+		# 쏘는 방향은 예고가 시작될 때 정해진다 → 옆으로 비키면 피할 수 있다
+		attack_kind = "shot"
+		shot_dir = (pl.position - position)
+		shot_dir.y = 0
+		shot_dir = shot_dir.normalized() if shot_dir.length() > 0.01 else facing
+		tele = Art.box(Vector3(0.14, 0.02, float(t["range"]) + 1.5), Color(1.0, 0.2, 0.12, 0.3))
+		tele.position = position + shot_dir * ((float(t["range"]) + 1.5) * 0.5) + Vector3(0, 0.07, 0)
+		tele.rotation.y = atan2(shot_dir.x, shot_dir.z)
+	elif attack_kind == "slam":
 		tele = Art.fan(2.7, 360.0, Color(1.0, 0.15, 0.1, 0.12))
 		tele.position = slam_pos + Vector3(0, 0.06, 0)
 	else:
@@ -239,6 +270,10 @@ func _resolve_attack(pl: Player) -> void:
 	state_t = 0.0
 	cd = float(t["cd"])
 	if pl.dead:
+		return
+	if attack_kind == "shot":
+		main.spawn_arrow(position + shot_dir * 0.6, shot_dir, atk, self)
+		main.sfx.play("swing", -2.0)
 		return
 	if attack_kind == "slam":
 		main.fx_ring(slam_pos, 2.7, Color(1.0, 0.5, 0.3, 0.6), 0.3)

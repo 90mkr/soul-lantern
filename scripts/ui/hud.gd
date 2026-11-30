@@ -185,21 +185,42 @@ func add_log(text: String, color := C_TEXT) -> void:
 func _draw_vision(p: Player) -> void:
 	if not main.view_on:
 		return
-	# 부채꼴만: 시야각 안쪽은 지형이 전부 밝고, 그 밖은 내 발밑부터 바로 어둡다 (몸 둘레 원 없음)
+	# 덕코프식 시야: 바라보는 쪽 부채꼴 + 내 몸 둘레의 작은 원이 밝고, 그 밖은 어둡다.
+	# 경계는 딱 끊기지 않고 부드럽게 번진다(페더). 시야각 안쪽 지형은 전부 밝다.
 	var far := 140.0
-	var col := Color(0.01, 0.015, 0.03, 0.62)
+	var dark := Color(0.01, 0.015, 0.03, 0.64)
 	var pp := p.position + Vector3(0, 0.05, 0)
-	var cols := PackedColorArray([col, col, col])
 	var uvs := PackedVector2Array()
-	var foot: Vector2 = main.world_to_screen(pp)
 	var half := deg_to_rad(main.VIEW_HALF)
-	var steps := 48
-	var outer := PackedVector2Array()
+	var feather_a := deg_to_rad(11.0)       # 부채꼴 가장자리가 번지는 각도
+	var r0: float = main.VIEW_NEAR * 0.55    # 원: 여기까지는 완전히 밝다
+	var r1: float = main.VIEW_NEAR * 1.5     # 여기부터 완전히 어둡다
+	var arc := TAU - half * 2.0
+	var steps := 72
+	var p0 := PackedVector2Array()
+	var p1 := PackedVector2Array()
+	var p2 := PackedVector2Array()
+	var al := PackedFloat32Array()
 	for i in steps + 1:
-		var a: float = main.view_ang + half + (TAU - half * 2.0) * float(i) / float(steps)
-		outer.append(main.world_to_screen(pp + Vector3(sin(a), 0, cos(a)) * far))
+		var g := arc * float(i) / float(steps)                 # 부채꼴 한쪽 가장자리에서 잰 각도
+		var a: float = main.view_ang + half + g
+		var dir := Vector3(sin(a), 0, cos(a))
+		var edge := minf(g, arc - g)
+		al.append(smoothstep(0.0, feather_a, edge))             # 가장자리에서 0 → 안쪽으로 갈수록 1
+		p0.append(main.world_to_screen(pp + dir * r0))
+		p1.append(main.world_to_screen(pp + dir * r1))
+		p2.append(main.world_to_screen(pp + dir * far))
+	var clear := Color(dark.r, dark.g, dark.b, 0.0)
 	for i in steps:
-		draw_primitive(PackedVector2Array([foot, outer[i + 1], outer[i]]), cols, uvs)
+		var j := i + 1
+		var ci := Color(dark.r, dark.g, dark.b, dark.a * al[i])
+		var cj := Color(dark.r, dark.g, dark.b, dark.a * al[j])
+		# 원 가장자리: 안쪽은 투명, 바깥으로 갈수록 어두워진다
+		draw_primitive(PackedVector2Array([p0[i], p0[j], p1[j]]), PackedColorArray([clear, clear, cj]), uvs)
+		draw_primitive(PackedVector2Array([p0[i], p1[j], p1[i]]), PackedColorArray([clear, cj, ci]), uvs)
+		# 그 바깥
+		draw_primitive(PackedVector2Array([p1[i], p1[j], p2[j]]), PackedColorArray([ci, cj, cj]), uvs)
+		draw_primitive(PackedVector2Array([p1[i], p2[j], p2[i]]), PackedColorArray([ci, cj, ci]), uvs)
 
 # ───────── 미니맵 (반투명) ─────────
 var _mm_img: Image
@@ -280,6 +301,15 @@ func _release_all() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = (event as InputEventKey).physical_keycode
+		if modal != null and modal_kind == "perk":
+			var offer: Array = Game.raid.get("offer", [])
+			var pi := [KEY_1, KEY_2, KEY_3].find(kc)
+			if pi >= 0 and pi < offer.size():
+				_take_perk(String(offer[pi]))
+			elif kc == KEY_R:
+				_reroll_perk()
+			get_viewport().set_input_as_handled()
+			return
 		if modal != null and kc == KEY_ESCAPE and modal_kind != "create" and modal_kind != "title":
 			close_modal()
 			get_viewport().set_input_as_handled()
@@ -389,6 +419,8 @@ func _process(delta: float) -> void:
 		if float(l["t"]) > 5.5:
 			logs.erase(l)
 	var playing: bool = main.player != null and main.zone != null
+	if playing and modal == null and Game.in_raid() and int(Game.raid.get("pending", 0)) > 0 and not main.player.dead and not main.chan_on:
+		show_perk_choice()
 	btn_bag.visible = playing and modal == null
 	btn_menu.visible = playing and modal == null
 	btn_auto.visible = false   # 탈출형으로 바뀌며 자동 사냥은 뺐다
@@ -530,7 +562,14 @@ func _draw() -> void:
 	_txt(Vector2(208, 66), "%d / %d" % [int(Game.p["hp"]), int(Game.max_hp())], 13, Color(1, 1, 1), 1, true, 3)
 	_bar(Rect2(94, 76, 228, 7), float(Game.p["exp"]) / Game.exp_need(), C_BLUE)
 	if Game.in_raid():
-		_txt(Vector2(20, 122), "주운 골드 %d   ·   잡은 수 %d" % [int(Game.raid.get("gold", 0)), int(Game.raid.get("kills", 0))], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+		# 미궁 레벨 (이번 출격에서만 유지)
+		draw_rect(Rect2(16, 104, 318, 30), Color(0.04, 0.05, 0.075, 0.72))
+		_txt(Vector2(26, 125), "미궁 Lv.%d" % Game.run_level(), 16, Color(1.0, 0.88, 0.45), 0, true, 3)
+		_bar(Rect2(118, 114, 204, 9), float(Game.raid.get("rexp", 0.0)) / Game.run_exp_need(), Color(1.0, 0.8, 0.35))
+		_txt(Vector2(20, 158), "주운 골드 %d   ·   잡은 수 %d" % [int(Game.raid.get("gold", 0)), int(Game.raid.get("kills", 0))], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+		var pks: String = Game.perk_summary()
+		if pks != "":
+			_txt(Vector2(20, 180), pks, 13, Color(0.86, 0.9, 1.0, 0.9), 0, false, 3)
 		# 위 가운데: 랜턴 기름 (= 남은 시간)
 		var oil := float(Game.raid.get("oil", 0.0))
 		var oil_k := clampf(oil / maxf(1.0, float(Game.raid.get("oil_max", 1.0))), 0.0, 1.0)
@@ -562,7 +601,7 @@ func _draw() -> void:
 		_bar(Rect2(w * 0.5 - 120, h - 186, 240, 8), p.awaken_t / 10.0, C_BLUE)
 
 	# 알림 글
-	var ly := 152.0
+	var ly := 152.0 if not Game.in_raid() else (212.0 if Game.perk_summary() != "" else 190.0)
 	for l: Dictionary in logs:
 		var lc: Color = l["color"]
 		lc.a = clampf(5.5 - float(l["t"]), 0.0, 1.0)
@@ -780,6 +819,152 @@ func _pick(fn: Callable) -> void:
 	close_modal()
 	if fn.is_valid():
 		fn.call()
+
+# ───────── 미궁 레벨업: 능력 3개 중 하나 고르기 ─────────
+func show_perk_choice() -> void:
+	var offer: Array = Game.raid.get("offer", [])
+	if offer.is_empty():
+		offer = Game.roll_offer()
+	if offer.is_empty():
+		Game.raid["pending"] = 0
+		return
+	var pv := _panel("미궁 레벨 %d  ·  능력을 하나 고르세요" % Game.run_level(), 760)
+	var vb: VBoxContainer = pv[1]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	vb.add_child(row)
+	for i in offer.size():
+		var id := String(offer[i])
+		var pk: Dictionary = Game.PERKS[id]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(240, 190)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(_take_perk.bind(id))
+		var cv := VBoxContainer.new()
+		cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
+		cv.alignment = BoxContainer.ALIGNMENT_CENTER
+		cv.add_theme_constant_override("separation", 10)
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(cv)
+		var n1 := Label.new()
+		n1.text = String(pk["name"])
+		n1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		n1.add_theme_font_override("font", font_b)
+		n1.add_theme_font_size_override("font_size", 21)
+		n1.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
+		cv.add_child(n1)
+		var n2 := Label.new()
+		n2.text = String(pk["desc"])
+		n2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		n2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		n2.custom_minimum_size = Vector2(200, 0)
+		n2.add_theme_font_size_override("font_size", 16)
+		cv.add_child(n2)
+		var n3 := Label.new()
+		var have: int = Game.perk(id)
+		n3.text = ("지금 %d단계 → %d단계" % [have, have + 1] if have > 0 else "새 능력") + ("     [%d]" % (i + 1) if pc_mode else "")
+		n3.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		n3.add_theme_font_size_override("font_size", 13)
+		n3.add_theme_color_override("font_color", C_DIM)
+		cv.add_child(n3)
+		row.add_child(b)
+	var left := int(Game.raid.get("reroll", 0))
+	var rb := _btn("다시 뽑기 (%d번 남음)%s" % [left, "   [R]" if pc_mode else ""], _reroll_perk)
+	rb.disabled = left <= 0
+	vb.add_child(rb)
+	var more := int(Game.raid.get("pending", 0)) - 1
+	if more > 0:
+		var ml := Label.new()
+		ml.text = "고를 능력이 %d개 더 남았습니다." % more
+		ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ml.add_theme_color_override("font_color", C_DIM)
+		vb.add_child(ml)
+	_open_modal(pv[0], "perk")
+
+func _take_perk(id: String) -> void:
+	Game.take_perk(id)
+	main.sfx.play("empower")
+	add_log("능력 획득: %s (%s)" % [String(Game.PERKS[id]["name"]), String(Game.PERKS[id]["desc"])], Color(1.0, 0.88, 0.45))
+	close_modal()
+
+func _reroll_perk() -> void:
+	if int(Game.raid.get("reroll", 0)) <= 0:
+		return
+	Game.raid["reroll"] = int(Game.raid["reroll"]) - 1
+	Game.roll_offer()
+	show_perk_choice()
+
+# ───────── 메인 능력 (은신처에서 포인트로 올린다) ─────────
+func show_skills() -> void:
+	var pv := _panel("능력  ·  메인 레벨 %d" % Game.level(), 640)
+	var vb: VBoxContainer = pv[1]
+	var can: bool = not Game.in_raid()
+	var info := Label.new()
+	info.text = "남은 포인트 %d      (메인 레벨이 오를 때마다 1포인트 · 미궁을 탈출해야 경험치를 얻습니다)" % Game.skill_points() if can else "능력은 은신처에서만 바꿀 수 있습니다."
+	info.add_theme_font_size_override("font_size", 14)
+	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	vb.add_child(info)
+	var eb := Label.new()
+	eb.text = "다음 레벨까지  %d / %d" % [int(Game.p["exp"]), int(Game.exp_need())]
+	eb.add_theme_font_size_override("font_size", 13)
+	eb.add_theme_color_override("font_color", C_DIM)
+	vb.add_child(eb)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 6)
+	vb.add_child(grid)
+	for id: String in Game.SKILL_ORDER:
+		var sk: Dictionary = Game.SKILLS[id]
+		var rank: int = Game.skill(id)
+		var mx := int(sk["max"])
+		var pc := PanelContainer.new()
+		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 8, Color(0.26, 0.25, 0.23), 8))
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		pc.add_child(hb)
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_theme_constant_override("separation", 0)
+		hb.add_child(tv)
+		var a := Label.new()
+		a.text = "%s   %d / %d" % [String(sk["name"]), rank, mx]
+		a.add_theme_font_override("font", font_b)
+		a.add_theme_font_size_override("font_size", 16)
+		a.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45) if rank > 0 else C_TEXT)
+		tv.add_child(a)
+		var d := Label.new()
+		d.text = "단계마다 " + String(sk["desc"])
+		d.add_theme_font_size_override("font_size", 13)
+		d.add_theme_color_override("font_color", C_DIM)
+		tv.add_child(d)
+		var plus := _btn("+", _skill_up.bind(id), 0)
+		plus.custom_minimum_size = Vector2(44, 40)
+		plus.add_theme_font_size_override("font_size", 22)
+		plus.disabled = not can or Game.skill_points() <= 0 or rank >= mx
+		hb.add_child(plus)
+		grid.add_child(pc)
+	var br := HBoxContainer.new()
+	br.add_theme_constant_override("separation", 10)
+	vb.add_child(br)
+	var rs := _btn("전부 되돌리기 (무료)", _skill_reset, 220)
+	rs.disabled = not can
+	br.add_child(rs)
+	var cl := _btn("닫기", close_modal, 0)
+	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	br.add_child(cl)
+	_open_modal(pv[0], "skills")
+
+func _skill_up(id: String) -> void:
+	if Game.skill_up(id):
+		main.sfx.play("empower")
+	show_skills()
+
+func _skill_reset() -> void:
+	Game.skill_reset()
+	show_skills()
 
 func show_shop() -> void:
 	var pv := _panel("잡화점", 560)
@@ -1590,6 +1775,7 @@ func show_menu() -> void:
 	var vb: VBoxContainer = pv[1]
 	vb.add_child(_btn("계속하기", close_modal))
 	vb.add_child(_btn("가방", show_inventory))
+	vb.add_child(_btn("능력 (포인트 %d)" % Game.skill_points(), show_skills))
 	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
 	vb.add_child(_btn("타이틀 화면으로", _to_title))
 	var info := Label.new()

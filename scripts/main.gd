@@ -51,6 +51,7 @@ func _ready() -> void:
 	hud.main = self
 	layer.add_child(hud)
 	Game.level_up.connect(_on_level_up)
+	Game.run_level_up.connect(_on_run_level_up)
 	if Game.has_character:
 		start_game()
 	hud.show_title()
@@ -159,9 +160,7 @@ var full_msg_ms := 0
 const VIEW_RAYS := 120
 const VIEW_HALF := 75.0     # 부채꼴 반각(도) → 앞쪽 약 150도만 보인다
 const VIEW_RANGE := 15.0    # 부채꼴 거리(m)
-const VIEW_NEAR := 0.0      # 몸 둘레 원 시야 없음: 부채꼴만
-const FADE_IN := 1.0        # 몬스터가 시야에 들어와 서서히 드러나는 시간(초)
-const FADE_OUT := 0.25
+const VIEW_NEAR := 2.2      # 몸 둘레 원 시야 (덕코프처럼 내 주변은 둥글게 보인다)
 var view_on := false
 var view_ang := 0.0
 var view_d := PackedFloat32Array()
@@ -172,9 +171,6 @@ func _vision_tick(delta: float) -> void:
 	if not view_on:
 		for m0: Monster in zone.monsters:
 			m0.visible = true
-			m0.see_k = 1.0
-			if is_instance_valid(m0):
-				m0.vis.set_fade(1.0)
 			if is_instance_valid(m0) and m0.vis is ModelActor:
 				(m0.vis as ModelActor).set_active(true)
 		_show_props(true)
@@ -193,7 +189,7 @@ func _vision_tick(delta: float) -> void:
 	var half := deg_to_rad(VIEW_HALF)
 	for i in VIEW_RAYS:
 		var a := TAU * float(i) / float(VIEW_RAYS)
-		var lim := VIEW_RANGE if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
+		var lim := (VIEW_RANGE + 3.0 * float(Game.perk("eye"))) if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
 		var sx := sin(a)
 		var sz := cos(a)
 		var d := 0.3
@@ -205,11 +201,8 @@ func _vision_tick(delta: float) -> void:
 	for m: Monster in zone.monsters:
 		if not is_instance_valid(m):
 			continue
-		# 지형지물에 가리지 않고 보일 때만 나타난다. 약 1초에 걸쳐 서서히 드러나고 벗어나면 빨리 사라진다
-		var seen_now := m.dead or can_see(m.position, m.radius + 0.5)
-		m.see_k = clampf(m.see_k + (delta / FADE_IN if seen_now else -delta / FADE_OUT), 0.0, 1.0)
-		m.visible = m.see_k > 0.01
-		m.vis.set_fade(m.see_k)
+		# 지형지물에 가리지 않고 보일 때만 바로 나타난다 (서서히 드러나는 효과 없음)
+		m.visible = m.dead or can_see(m.position, m.radius + 0.5)
 		# 안 보이는 몬스터는 그림 그리기를 쉰다 (렉 줄이기)
 		if m.vis is ModelActor:
 			(m.vis as ModelActor).set_active(m.visible)
@@ -222,6 +215,14 @@ func _vision_tick(delta: float) -> void:
 		zone.reveal(view_d, player.position)
 
 func _show_props(all: bool) -> void:
+	for tr: Trap in zone.traps:
+		if is_instance_valid(tr):
+			tr.visible = all or can_see(tr.position, 0.9)
+	for ab: Dictionary in zone.ambushes:
+		var aon := all or can_see(ab["pos"], 0.9)
+		for an in ab["nodes"]:
+			if an is Node3D and is_instance_valid(an):
+				(an as Node3D).visible = aon and not bool(ab["done"])
 	for it: Dictionary in zone.interactables:
 		if not it.has("nodes"):
 			continue
@@ -270,6 +271,8 @@ func _chan_tick(delta: float) -> void:
 func can_see(pos: Vector3, pad := 0.5) -> bool:
 	if not view_on or view_d.size() != VIEW_RAYS:
 		return true
+	if Vector2(pos.x - player.position.x, pos.z - player.position.z).length() < VIEW_NEAR * 0.6:
+		return true
 	var dx := pos.x - player.position.x
 	var dz := pos.z - player.position.z
 	var dist := sqrt(dx * dx + dz * dz)
@@ -293,7 +296,14 @@ func extract() -> void:
 	var r := Game.finish_raid()
 	sfx.play("levelup")
 	goto_zone("village")
-	hud.show_dialog("탈출 성공", "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n얻은 경험치  %d\n주운 장비  %d개 (가방에 있음)\n\n창고지기에게 맡기거나 상인에게 팔 수 있습니다." % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("exp", 0.0)), int(r.get("items", 0))], [["확인", Callable()]])
+	var lvs := int(r.get("levels", 0))
+	var txt := "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n도달한 미궁 레벨  %d\n얻은 메인 경험치  +%d\n주운 장비  %d개 (가방에 있음)" % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("rlv", 1)), int(r.get("gain_exp", 0)), int(r.get("items", 0))]
+	if lvs > 0:
+		txt += "\n\n메인 레벨이 %d 올랐습니다! 능력 포인트 %d개를 쓸 수 있습니다." % [lvs, Game.skill_points()]
+	var opts: Array = [["확인", Callable()]]
+	if Game.skill_points() > 0:
+		opts.push_front(["능력 올리기 (포인트 %d)" % Game.skill_points(), Callable(hud, "show_skills")])
+	hud.show_dialog("탈출 성공", txt, opts)
 
 ## 상자 속 정하기: 골드·물약은 바로 챙기고, 장비는 상자 칸에 담아 돌려준다
 ## tier: 0 나무 상자(일반) / 1 고급 상자 / 2 희귀 상자
@@ -354,7 +364,7 @@ func nearest_monster(pos: Vector3, max_d: float) -> Monster:
 	return best
 
 func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) -> void:
-	var r := Game.roll(Game.atk() * player.atk_mult(), mult, m.def)
+	var r := Game.roll(Game.atk() * player.atk_mult(), mult, m.def, 0.1 + 0.08 * float(Game.perk("crit")))
 	var crit := bool(r["crit"])
 	var hit_pos := m.position + Vector3(0, 0.95 * m.vis.base_s, 0)
 	var boss := m.is_boss
@@ -437,6 +447,12 @@ func fx_sparks(pos: Vector3, dir: Vector3, count: int, c: Color, speed: float, g
 
 func hit_cone(origin: Vector3, dir: Vector3, rng: float, angle_deg: float, mult: float, stun_t: float, knock: float) -> int:
 	var n := 0
+	for tr: Trap in zone.traps:
+		if tr.kind == "barrel":
+			var bd := tr.position - origin
+			bd.y = 0
+			if bd.length() <= rng + 0.5 and (bd.length() < 0.6 or rad_to_deg(dir.angle_to(bd.normalized())) <= angle_deg * 0.5 + 20.0):
+				tr.ignite()
 	for m: Monster in zone.monsters.duplicate():
 		var d := m.position - origin
 		d.y = 0
@@ -454,6 +470,7 @@ func hit_cone(origin: Vector3, dir: Vector3, rng: float, angle_deg: float, mult:
 
 func hit_circle(center: Vector3, radius: float, mult: float, stun_t: float, knock: float) -> int:
 	var n := 0
+	_hit_barrels(center, radius)
 	for m: Monster in zone.monsters.duplicate():
 		var d := m.position - center
 		d.y = 0
@@ -471,12 +488,13 @@ func spawn_drop(kind: String, pos: Vector3, amount := 0, item := {}) -> void:
 	d.setup(kind, p, amount, item)
 	drops.append(d)
 
-const EXP_RATE := 0.3
 func on_monster_dead(m: Monster) -> void:
 	var tt: Dictionary = m.t
 	var xk := 4.0 if m.elite else 1.0
-	# 메인 레벨은 천천히 오른다 (경험치 획득량 대폭 축소)
-	Game.add_exp(maxf(1.0, roundf(float(tt["exp"]) * EXP_RATE * (1.0 + 0.2 * float(m.level - 1)) * xk)))
+	# 잡으면 미궁 레벨 경험치를 얻는다. 메인 경험치는 탈출해야 들어온다
+	Game.add_run_exp(roundf(float(tt["exp"]) * (1.0 + 0.2 * float(m.level - 1)) * xk))
+	if Game.perk("leech") > 0 and not player.dead:
+		Game.heal(4.0 * float(Game.perk("leech")))
 	if Game.in_raid():
 		Game.raid["kills"] = int(Game.raid.get("kills", 0)) + 1
 		if m.elite:
@@ -541,7 +559,96 @@ func _revive() -> void:
 	Game.changed.emit()
 	if was_raid:
 		var safe: Dictionary = Game.p.get("safe", {})
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s)\n기본 칼은 신전에서 다시 내어 줍니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s)\n기본 칼은 신전에서 다시 내어 줍니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
+
+func _on_run_level_up(lv: int) -> void:
+	if player:
+		sfx.play("levelup")
+		fx_ring(player.position, 2.6, Color(1.0, 0.85, 0.4, 0.7), 0.45)
+		add_floater(player.position + Vector3(0, 2.2, 0), "미궁 레벨 %d!" % lv, Color(1.0, 0.88, 0.45), true)
+
+## 함정 피해 배율 (함정 감각)
+func trap_mult() -> float:
+	return maxf(0.3, 1.0 - 0.35 * float(Game.perk("trapwise")))
+
+func spawn_arrow(pos: Vector3, dir: Vector3, dmg: float, who: Monster, trap := false) -> void:
+	var a := Arrow.new()
+	zone.add_child(a)
+	a.setup(self, zone, pos, dir, dmg, who, trap)
+
+## 보이지 않는 자리 찾기: 플레이어에게서 d0~d1 떨어지고, 지금 시야에 안 들어오는 곳
+func hidden_spot(d0: float, d1: float, need_path := true) -> Vector3:
+	for i in 40:
+		var a := randf() * TAU
+		var sp := player.position + Vector3(sin(a), 0, cos(a)) * randf_range(d0, d1)
+		sp = Vector3(floorf(sp.x) + 0.5, 0, floorf(sp.z) + 0.5)
+		if not zone.can_stand(sp, 0.45) or can_see(sp, 0.2):
+			continue
+		# 몬스터는 곧장 달려오므로, 사이에 벽이 없는 사각(등 뒤·시야각 밖)을 고른다
+		if need_path and not zone.line_clear(sp, player.position, 0.3):
+			continue
+		return sp
+	return Vector3.INF
+
+func _pounce(m: Monster, burst: float) -> void:
+	m.state = "chase"
+	m.burst_t = burst
+	m.hunt_t = 12.0
+	m.cd = 0.35
+
+## 매복: 금 간 바닥 근처를 지나면 몬스터가 등 뒤·사각에서 튀어나와 덮친다
+func _ambush_tick(delta: float) -> void:
+	if not Game.in_raid() or player.dead or zone.zone_id == "village":
+		return
+	for ab: Dictionary in zone.ambushes:
+		if bool(ab["done"]) or (ab["pos"] as Vector3).distance_to(player.position) > 3.6:
+			continue
+		ab["done"] = true
+		var made := 0
+		for k in int(ab["n"]):
+			var sp := hidden_spot(2.4, 5.0)
+			if sp == Vector3.INF:
+				sp = (ab["pos"] as Vector3)
+			var m := spawn_monster(["rat", "thief", "skeleton"][randi() % 3] if zone.floor_no >= 2 else ["rat", "skeleton"][randi() % 2], zone.floor_no, sp, false)
+			_pounce(m, 1.6)
+			fx_ring(sp, 1.4, Color(0.5, 0.3, 0.7, 0.7), 0.35)
+			made += 1
+		if made > 0:
+			sfx.play("wave")
+			add_shake(0.22)
+			add_floater(player.position + Vector3(0, 2.3, 0), "매복이다!", Color(1.0, 0.5, 0.4), true)
+	# 가끔 등 뒤에서 조용히 쫓아오는 놈들 (보이지 않는 곳에서 생긴다)
+	hunt_spawn_t -= delta
+	if hunt_spawn_t <= 0.0:
+		hunt_spawn_t = randf_range(38.0, 62.0)
+		if zone.monsters.size() < 90:
+			for k in randi_range(1, 2):
+				var sp2 := hidden_spot(7.0, 11.0)
+				if sp2 != Vector3.INF:
+					var types := ["skeleton", "thief", "archer"] if zone.floor_no >= 2 else ["rat", "skeleton"]
+					var m2 := spawn_monster(types[randi() % types.size()], zone.floor_no, sp2, false)
+					_pounce(m2, 0.0)
+var hunt_spawn_t := 30.0
+
+## 경보 문양: 주변 몬스터가 전부 몰려온다
+func alarm_at(pos: Vector3) -> void:
+	sfx.play("shout")
+	add_shake(0.3)
+	fx_ring(pos, 5.0, Color(1.0, 0.3, 0.25, 0.6), 0.5)
+	Game.message.emit("경보가 울렸다! 주변 몬스터가 몰려옵니다.", Color(1.0, 0.45, 0.4))
+	for m: Monster in zone.monsters:
+		if m.position.distance_to(pos) < 24.0 and not m.is_boss:
+			_pounce(m, 0.0)
+	for k in 2:
+		var sp := hidden_spot(6.0, 10.0)
+		if sp != Vector3.INF:
+			_pounce(spawn_monster("skeleton", zone.floor_no, sp, false), 0.0)
+
+## 폭발 통: 내 공격이 닿으면 불이 붙는다
+func _hit_barrels(origin: Vector3, rng: float) -> void:
+	for tr: Trap in zone.traps:
+		if tr.kind == "barrel" and Vector2(tr.position.x - origin.x, tr.position.z - origin.z).length() <= rng + 0.5:
+			tr.ignite()
 
 func _on_level_up(_lv: int) -> void:
 	if player:
@@ -629,6 +736,7 @@ func _process(delta: float) -> void:
 	_raid_tick(delta)
 	_vision_tick(delta)
 	_chan_tick(delta)
+	_ambush_tick(delta)
 	marker_t += delta
 	_update_intent()
 	# 카메라
@@ -976,6 +1084,12 @@ func _autotest() -> void:
 		start_game()
 	await _wait(1.0)
 	await _shot("01_home")
+	hud.show_skills()
+	await _wait(0.3)
+	await _shot("01a_skills")
+	print("T skills points=", Game.skill_points(), " up=", Game.skill_up("atk") if Game.skill_points() > 0 else false, " atk=", Game.atk())
+	Game.skill_reset()
+	hud.close_modal()
 	move_path = zone.find_path(player.position, Vector3(8.5, 0, 8.0), Player.RADIUS)
 	await _wait(1.5)
 	await _shot("01b_home_move")
@@ -1025,6 +1139,57 @@ func _autotest() -> void:
 	await _shot("06_dungeon_start")
 	await _wait(6.0)
 	await _shot("07_dungeon_fight")
+	# 미궁 레벨·능력 고르기 점검
+	hud.close_modal()
+	Game.raid["pending"] = 0
+	Game.add_run_exp(Game.run_exp_need() + 1.0)
+	await _wait(0.4)
+	await _shot("07a_perk_choice")
+	print("T perk modal=", hud.modal_kind, " offer=", Game.raid.get("offer"), " rlv=", Game.run_level())
+	hud._reroll_perk()
+	var of2: Array = Game.raid.get("offer", [])
+	if of2.size() > 0:
+		hud._take_perk(String(of2[0]))
+	Game.raid["pending"] = 0
+	hud.close_modal()
+	print("T perks=", Game.raid.get("perks"), " atk=", Game.atk(), " hp=", Game.max_hp())
+	# 함정·궁수 점검: 한자리에 모아 놓고 몇 초 돌려 본다
+	test_auto = false
+	for mm0: Monster in zone.monsters:
+		mm0.queue_free()
+	zone.monsters.clear()
+	var c0 := player.position
+	Game.p["hp"] = 5000.0
+	var hp0 := float(Game.p["hp"])
+	zone.add_trap("spike", c0)
+	zone.add_trap("poison", c0 + Vector3(0.5, 0, 0))
+	zone.add_trap("dart", c0 + Vector3(0, 0, 0.3))
+	zone.add_trap("flame", c0 + Vector3(0, 0, -1.5), Vector3(0, 0, 1))
+	zone.add_trap("alarm", c0 + Vector3(-0.3, 0, 0))
+	zone.add_trap("barrel", c0 + Vector3(1.2, 0, 0.6))
+	zone.add_ambush(c0 + Vector3(0.5, 0, 0.5), 2)
+	(zone.traps[zone.traps.size() - 1] as Trap).ignite()
+	var ar := spawn_monster("archer", 2, c0 + Vector3(0, 0, 5.0), false)
+	_pounce(ar, 0.0)
+	player.invuln = 0.0
+	await _wait(1.2)
+	print("T hazards hurt hp ", hp0, "->", Game.p["hp"])
+	player.invuln = 99.0
+	await _wait(1.4)
+	await _shot("07c_traps")
+	await _wait(3.0)
+	player.invuln = 0.0
+	print("T hazards hp ", hp0, "->", Game.p["hp"], " monsters=", zone.monsters.size(), " traps=", zone.traps.size(), " dead=", player.dead)
+	for tr0: Trap in zone.traps.duplicate():
+		if tr0.position.distance_to(c0) < 4.0:
+			zone.traps.erase(tr0)
+			tr0.queue_free()
+	for mm1: Monster in zone.monsters:
+		mm1.queue_free()
+	zone.monsters.clear()
+	Game.p["hp"] = Game.max_hp()
+	Game.raid["pending"] = 0
+	hud.close_modal()
 	# 상자 여는 시간 점검
 	for ci: Dictionary in zone.interactables:
 		if ci.has("chest"):
@@ -1040,6 +1205,11 @@ func _autotest() -> void:
 			print("T chest opening on=", chan_on, " t=", snappedf(chan_t, 0.1), " modal=", hud.modal_kind)
 			await _wait(2.0)
 			print("T chest opened modal=", hud.modal_kind, " loot=", Game.loot.size(), " rooms=", (zone as DungeonZone).rooms.size(), " monsters_before_clear>0")
+			hud.close_modal()
+			await _wait(0.2)
+			await _shot("07d_chest_open_lid")
+			(ci["action"] as Callable).call()
+			print("T chest reopen instant modal=", hud.modal_kind, " chan=", chan_on)
 			hud.close_modal()
 			test_auto = true
 			break

@@ -5,6 +5,7 @@ extends Node
 signal changed
 signal message(text: String, color: Color)
 signal level_up(level: int)
+signal run_level_up(level: int)
 
 const SAVE_VERSION := 1
 # ───────── 가방 격자 (다크 앤 다커·디아블로식): 물건마다 차지하는 칸 크기가 있고, 칸에 맞춰 넣는다 ─────────
@@ -21,7 +22,127 @@ func _bag_item() -> Dictionary:
 	return eq["bag"] if eq.has("bag") and typeof(eq["bag"]) == TYPE_DICTIONARY else {}
 
 func bag_rows() -> int:
-	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0))
+	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0)) + skill("bag")
+
+# ───────── 메인 능력: 메인 레벨이 오르면 포인트를 받고, 은신처에서 마음대로 찍는다 ─────────
+const SKILL_ORDER := ["atk", "hp", "def", "bag", "oil", "herb", "potion", "hands", "luck", "learn"]
+const SKILLS := {
+	"atk": {"name": "무기 숙련", "desc": "공격력 +5%", "max": 10},
+	"hp": {"name": "체력 단련", "desc": "최대 생명 +10", "max": 10},
+	"def": {"name": "단단한 몸", "desc": "방어 +1", "max": 10},
+	"bag": {"name": "넉넉한 가방", "desc": "가방 +1줄 (5칸)", "max": 3},
+	"oil": {"name": "기름통", "desc": "랜턴 기름 +40초", "max": 5},
+	"herb": {"name": "약초 지식", "desc": "물약 회복량 +5%", "max": 5},
+	"potion": {"name": "비상 물약", "desc": "출격할 때 물약 +1개 지급", "max": 3},
+	"hands": {"name": "빠른 손", "desc": "상자 여는 시간 -0.3초", "max": 5},
+	"luck": {"name": "행운", "desc": "미궁에서 줍는 골드 +8%", "max": 5},
+	"learn": {"name": "배움", "desc": "탈출 때 얻는 경험치 +8%", "max": 5},
+}
+
+func skill(id: String) -> int:
+	return int((p.get("skills", {}) as Dictionary).get(id, 0))
+
+func skill_points() -> int:
+	var used := 0
+	for k in (p.get("skills", {}) as Dictionary):
+		used += int(p["skills"][k])
+	return maxi(0, level() - 1 - used)
+
+func skill_up(id: String) -> bool:
+	if in_raid() or skill_points() <= 0 or skill(id) >= int(SKILLS[id]["max"]):
+		return false
+	if not p.has("skills"):
+		p["skills"] = {}
+	p["skills"][id] = skill(id) + 1
+	p["hp"] = minf(float(p["hp"]) + (10.0 if id == "hp" else 0.0), max_hp())
+	save()
+	changed.emit()
+	return true
+
+## 찍은 능력 전부 되돌리기 (은신처에서 언제든 무료)
+func skill_reset() -> bool:
+	if in_raid():
+		return false
+	p["skills"] = {}
+	if not _all_inside("bag"):
+		_repack("bag")
+	p["hp"] = minf(float(p["hp"]), max_hp())
+	save()
+	changed.emit()
+	return true
+
+# ───────── 미궁 레벨: 들어갈 때마다 1부터. 몬스터를 잡아 오르고, 오를 때마다 능력 3개 중 하나를 고른다 ─────────
+const PERK_ORDER := ["blade", "vital", "skin", "crit", "swift", "haste", "leech", "thorn", "gold", "eye", "trapwise", "oil", "aid"]
+const PERKS := {
+	"blade": {"name": "날카로운 칼날", "desc": "공격력 +12%", "max": 8},
+	"vital": {"name": "끓는 생명력", "desc": "최대 생명 +20, 그만큼 회복", "max": 8},
+	"skin": {"name": "강철 피부", "desc": "방어 +2", "max": 6},
+	"crit": {"name": "급소 찌르기", "desc": "치명타 확률 +8%", "max": 5},
+	"swift": {"name": "가벼운 발", "desc": "이동 속도 +7%", "max": 4},
+	"haste": {"name": "숙련된 손놀림", "desc": "기술 재사용 시간 -8%", "max": 5},
+	"leech": {"name": "피의 갈증", "desc": "몬스터를 잡을 때마다 생명 +4", "max": 4},
+	"thorn": {"name": "가시 갑옷", "desc": "나를 때린 몬스터에게 피해 8", "max": 4},
+	"gold": {"name": "황금 손", "desc": "줍는 골드 +20%", "max": 4},
+	"eye": {"name": "밝은 눈", "desc": "몬스터가 보이는 거리 +3m", "max": 3},
+	"trapwise": {"name": "함정 감각", "desc": "함정 피해 -35%", "max": 2},
+	"oil": {"name": "기름 한 병", "desc": "랜턴 기름 +60초 (바로 채움)", "max": 99},
+	"aid": {"name": "응급 처치", "desc": "생명 40% 회복 + 물약 1개", "max": 99},
+}
+
+func perk(id: String) -> int:
+	if not in_raid():
+		return 0
+	return int((raid.get("perks", {}) as Dictionary).get(id, 0))
+
+func run_level() -> int:
+	return int(raid.get("rlv", 1))
+
+func run_exp_need() -> float:
+	return 40.0 + 25.0 * float(run_level() - 1)
+
+func add_run_exp(n: float) -> void:
+	if not in_raid():
+		return
+	raid["exp"] = float(raid.get("exp", 0.0)) + n
+	raid["rexp"] = float(raid.get("rexp", 0.0)) + n
+	while float(raid["rexp"]) >= run_exp_need():
+		raid["rexp"] = float(raid["rexp"]) - run_exp_need()
+		raid["rlv"] = run_level() + 1
+		raid["pending"] = int(raid.get("pending", 0)) + 1
+		run_level_up.emit(run_level())
+	changed.emit()
+
+## 고를 능력 3개 뽑기 (다 찍은 것은 빼고)
+func roll_offer() -> Array:
+	var pool: Array = []
+	for id: String in PERK_ORDER:
+		if perk(id) < int(PERKS[id]["max"]):
+			pool.append(id)
+	pool.shuffle()
+	raid["offer"] = pool.slice(0, 3)
+	return raid["offer"]
+
+func take_perk(id: String) -> void:
+	if int(raid.get("pending", 0)) <= 0:
+		return
+	raid["pending"] = int(raid["pending"]) - 1
+	raid["offer"] = []
+	var pk: Dictionary = raid["perks"]
+	pk[id] = int(pk.get(id, 0)) + 1
+	match id:
+		"vital": p["hp"] = minf(max_hp(), float(p["hp"]) + 20.0)
+		"oil": raid["oil"] = float(raid["oil"]) + 60.0
+		"aid":
+			p["hp"] = minf(max_hp(), float(p["hp"]) + max_hp() * 0.4)
+			p["potions"] = int(p["potions"]) + 1
+	changed.emit()
+
+func perk_summary() -> String:
+	var parts: Array[String] = []
+	for id: String in PERK_ORDER:
+		if perk(id) > 0 and id != "oil" and id != "aid":
+			parts.append("%s %d" % [String(PERKS[id]["name"]), perk(id)])
+	return " · ".join(parts)
 
 func stash_rows() -> int:
 	return STASH_ROWS + int(p.get("stash_up", 0)) * 2
@@ -413,6 +534,8 @@ func _migrate() -> void:
 		p["stash"] = []
 	if not p.has("safe"):
 		p["safe"] = {}
+	if not p.has("skills"):
+		p["skills"] = {}
 	p["bag_up"] = mini(int(p.get("bag_up", 0)), BAG_UP_MAX)
 	p["stash_up"] = mini(int(p.get("stash_up", 0)), STASH_UP_MAX)
 	# 격자 자리가 없는 예전 물건: 다시 채워 넣고, 넘치면 창고로, 그래도 넘치면 골드로
@@ -435,8 +558,11 @@ func _migrate() -> void:
 var raid := {"active": false}
 
 func start_raid(map_id: String, oil_sec: float) -> void:
+	oil_sec += 40.0 * float(skill("oil"))
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
-		"oil": oil_sec, "oil_max": oil_sec, "dark": false}
+		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
+		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1}
+	p["potions"] = int(p["potions"]) + skill("potion")
 	changed.emit()
 
 func in_raid() -> bool:
@@ -446,7 +572,14 @@ func in_raid() -> bool:
 func finish_raid() -> Dictionary:
 	var r := raid.duplicate()
 	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
+	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스
+	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.08 * float(skill("learn"))))
+	var lv0 := level()
 	raid = {"active": false}
+	p["hp"] = minf(float(p["hp"]), max_hp())
+	add_exp(gain)
+	r["gain_exp"] = gain
+	r["levels"] = level() - lv0
 	save()
 	changed.emit()
 	return r
@@ -461,7 +594,7 @@ func die_in_raid() -> Dictionary:
 	r["lost_potions"] = int(p["potions"])
 	# 경험치: 이번 출격에서 얻은 만큼 + 다음 레벨까지의 10% (레벨은 내려가지 않음)
 	var before := float(p["exp"])
-	var loss := float(raid.get("exp", 0.0)) + exp_need() * 0.1
+	var loss := exp_need() * 0.1   # 이번 출격 경험치는 못 얻고, 다음 레벨까지의 10%를 더 잃는다
 	p["exp"] = maxf(0.0, before - loss)
 	r["lost_exp"] = roundf(before - float(p["exp"]))
 	p["bag"] = []
@@ -481,7 +614,7 @@ func _give_basic_gear() -> void:
 		eq["weapon"] = ItemDB.make("sword_worn", 0, 1, next_uid())
 
 func raid_gold(n: int) -> void:
-	raid["gold"] = int(raid.get("gold", 0)) + n
+	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.08 * float(skill("luck")) + 0.2 * float(perk("gold")))))
 	changed.emit()
 
 ## 착용 장비를 벗어 가방에 넣기
@@ -613,7 +746,7 @@ func sell_stash(uid: int) -> void:
 
 func new_character(char_name: String, hero: String, hair := 0) -> void:
 	p = {
-		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "bag_up": 0, "stash_up": 0,
+		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "skills": {}, "bag_up": 0, "stash_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
 		"bag": [], "equip": {}, "best_floor": 0,
@@ -648,13 +781,13 @@ func _equip_sum(key: String) -> float:
 	return s
 
 func max_hp() -> float:
-	return 100.0 + 18.0 * float(level() - 1) + _equip_sum("hp")
+	return 100.0 + _equip_sum("hp") + 10.0 * float(skill("hp")) + 20.0 * float(perk("vital"))
 
 func atk() -> float:
-	return 8.0 + 2.2 * float(level() - 1) + _equip_sum("atk")
+	return (8.0 + _equip_sum("atk")) * (1.0 + 0.05 * float(skill("atk")) + 0.12 * float(perk("blade")))
 
 func defense() -> float:
-	return 0.6 * float(level() - 1) + _equip_sum("def")
+	return _equip_sum("def") + float(skill("def")) + 2.0 * float(perk("skin"))
 
 func exp_need() -> float:
 	return roundf(70.0 * pow(float(level()), 1.6))
@@ -670,14 +803,12 @@ func roll(attack: float, mult: float, target_def: float, crit_chance := 0.1) -> 
 
 func add_exp(n: float) -> void:
 	p["exp"] = float(p["exp"]) + n
-	if in_raid():
-		raid["exp"] = float(raid.get("exp", 0.0)) + n
 	while float(p["exp"]) >= exp_need():
 		p["exp"] = float(p["exp"]) - exp_need()
 		p["level"] = level() + 1
 		p["hp"] = max_hp()
 		level_up.emit(level())
-		message.emit("레벨 %d 달성! 랜턴 불꽃이 더 밝아졌습니다." % level(), Color(0.55, 0.85, 1.0))
+		message.emit("메인 레벨 %d 달성! 능력 포인트 +1 (교관에게서 올릴 수 있습니다)" % level(), Color(0.55, 0.85, 1.0))
 	changed.emit()
 
 func add_gold(n: int) -> void:
@@ -772,5 +903,5 @@ func use_potion() -> bool:
 	if int(p["potions"]) <= 0 or float(p["hp"]) >= max_hp():
 		return false
 	p["potions"] = int(p["potions"]) - 1
-	heal(max_hp() * 0.45)
+	heal(max_hp() * (0.45 + 0.05 * float(skill("herb"))))
 	return true

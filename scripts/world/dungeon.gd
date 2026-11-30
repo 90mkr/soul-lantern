@@ -131,6 +131,7 @@ func _build_rooms() -> void:
 		var rp := _center(rr) + Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5))
 		if can_stand(rp, 0.45):
 			_make_rift(rp)
+	_place_hazards(exit_rooms)
 	# 몬스터
 	for i in range(1, rooms.size()):
 		var r: Rect2i = rooms[i]
@@ -144,10 +145,90 @@ func _build_rooms() -> void:
 func _pick_type() -> String:
 	var x := randf()
 	if floor_no <= 1:
-		return "rat" if x < 0.5 else "skeleton"
+		return "rat" if x < 0.45 else ("skeleton" if x < 0.85 else "archer")
 	if floor_no == 2:
-		return "skeleton" if x < 0.5 else ("rat" if x < 0.75 else "thief")
-	return "skeleton" if x < 0.45 else ("thief" if x < 0.9 else "rat")
+		return "skeleton" if x < 0.4 else ("rat" if x < 0.6 else ("thief" if x < 0.8 else "archer"))
+	return "skeleton" if x < 0.4 else ("thief" if x < 0.7 else ("archer" if x < 0.9 else "rat"))
+
+func _in_room(x: int, z: int) -> bool:
+	for r in rooms:
+		if r.grow(1).has_point(Vector2i(x, z)):
+			return true
+	return false
+
+func _free_spot(p: Vector3) -> bool:
+	if not can_stand(p, 0.45) or p.distance_to(spawn) < 7.0:
+		return false
+	for it: Dictionary in interactables:
+		if (it["pos"] as Vector3).distance_to(p) < 3.0:
+			return false
+	for tr: Trap in traps:
+		if tr.position.distance_to(p) < 2.2:
+			return false
+	return true
+
+## 함정과 매복 지점 놓기
+func _place_hazards(skip_rooms: Array) -> void:
+	# 방 안: 독 웅덩이·경보 문양·폭발 통·가시·불구멍
+	for i in range(1, rooms.size()):
+		if skip_rooms.has(i) or randf() > 0.6:
+			continue
+		var r: Rect2i = rooms[i]
+		for k in randi_range(1, 3):
+			var p := Vector3(float(randi_range(r.position.x + 1, r.end.x - 2)) + 0.5, 0, float(randi_range(r.position.y + 1, r.end.y - 2)) + 0.5)
+			if not _free_spot(p):
+				continue
+			var x := randf()
+			if x < 0.25:
+				add_trap("poison", p)
+			elif x < 0.42:
+				add_trap("alarm", p)
+			elif x < 0.67:
+				add_trap("barrel", p)
+				if randf() < 0.5 and _free_spot(p + Vector3(1, 0, 0)):
+					add_trap("barrel", p + Vector3(1, 0, 0))
+			elif x < 0.85:
+				add_trap("spike", p)
+				if _free_spot(p + Vector3(1, 0, 0)):
+					add_trap("spike", p + Vector3(1, 0, 0))
+			else:
+				var a := float(randi() % 4) * PI * 0.5
+				add_trap("flame", p, Vector3(sin(a), 0, cos(a)))
+	# 통로: 가시 줄·독침 발판·불구멍, 그리고 매복 지점
+	var made := 0
+	var amb := 0
+	for t in 2600:
+		if made >= 26 and amb >= 16:
+			break
+		var x2 := randi_range(2, gw - 3)
+		var z2 := randi_range(2, gh - 3)
+		if is_blocked(x2, z2) or _in_room(x2, z2):
+			continue
+		var p2 := Vector3(x2 + 0.5, 0, z2 + 0.5)
+		if not _free_spot(p2):
+			continue
+		# 통로 방향: 양옆이 뚫린 쪽
+		var along := Vector3(1, 0, 0) if (not is_blocked(x2 - 1, z2) and not is_blocked(x2 + 1, z2)) else Vector3(0, 0, 1)
+		if amb < 16 and randf() < 0.4:
+			add_ambush(p2, randi_range(2, 3))
+			amb += 1
+			continue
+		if made >= 26:
+			continue
+		var y := randf()
+		if y < 0.45:
+			# 통로 폭(2칸)을 다 막는 가시 줄: 솟는 박자를 보고 지나가야 한다
+			var side := Vector3(along.z, 0, along.x)
+			add_trap("spike", p2)
+			if can_stand(p2 + side, 0.3) and not is_blocked(int(p2.x + side.x), int(p2.z + side.z)):
+				add_trap("spike", p2 + side)
+			elif can_stand(p2 - side, 0.3):
+				add_trap("spike", p2 - side)
+		elif y < 0.75:
+			add_trap("dart", p2, along if randf() < 0.5 else -along)
+		else:
+			add_trap("flame", p2, along if randf() < 0.5 else -along)
+		made += 1
 
 func _corridor(a: Vector3, b: Vector3) -> void:
 	var ax := int(a.x)

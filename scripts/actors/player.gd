@@ -114,6 +114,7 @@ func _process(delta: float) -> void:
 		position = zone.slide(position, lunge * delta, RADIUS)
 		lunge = lunge.lerp(Vector3.ZERO, minf(1.0, delta * 14.0))
 	potion_cd -= delta
+	slow_t -= delta
 	invuln -= delta
 	for i in 4:
 		skill_cd[i] = maxf(0.0, skill_cd[i] - delta)
@@ -168,7 +169,7 @@ func _process(delta: float) -> void:
 		var dir := Vector3(mv.x, 0, mv.y)
 		if dir.length() > 1.0:
 			dir = dir.normalized()
-		var speed := (2.2 if blocking else 5.4)
+		var speed := (2.2 if blocking else 5.4) * (1.0 + 0.07 * float(Game.perk("swift"))) * (0.55 if slow_t > 0.0 else 1.0)
 		position = zone.slide(position, dir * speed * delta, RADIUS)
 		if not blocking or (intent["aim"] as Vector3).length() < 0.1:
 			facing = dir.normalized()
@@ -242,7 +243,7 @@ func _hit_basic(f: Vector3, step: int) -> void:
 		_fire_wave(f)
 
 func _use_skill(i: int) -> void:
-	skill_cd[i] = float(SKILLS[i]["cd"])
+	skill_cd[i] = float(SKILLS[i]["cd"]) * maxf(0.5, 1.0 - 0.08 * float(Game.perk("haste")))
 	var em := _emp_mult()
 	var was_emp := empower
 	empower = false
@@ -356,9 +357,16 @@ func _update_waves(delta: float) -> void:
 			waves.erase(w)
 			node.queue_free()
 
+var slow_t := 0.0   # 독 웅덩이 등: 느려짐
+
 func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 	if dead or invuln > 0.0:
 		return
+	# 가시 갑옷: 나를 때린 몬스터가 다친다
+	if attacker != null and is_instance_valid(attacker) and not attacker.dead and Game.perk("thorn") > 0:
+		var back := attacker.position - position
+		back.y = 0
+		attacker.take_damage(8.0 * float(Game.perk("thorn")), false, back.normalized() if back.length() > 0.01 else Vector3(0, 0, 1), 0.0, 1.0)
 	var r := Game.roll(raw, 1.0, Game.defense(), 0.0)
 	var dmg := float(r["dmg"])
 	if blocking and blockable and attacker:

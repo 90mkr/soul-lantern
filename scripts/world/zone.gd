@@ -14,6 +14,8 @@ var spawn := Vector3.ZERO
 var monsters: Array = []
 var interactables: Array = []   # {pos, radius, label, action}
 var labels: Array = []          # {pos, text, color}
+var traps: Array = []           # Trap (함정)
+var ambushes: Array = []        # {pos, n, done} 매복 지점: 가까이 가면 몬스터가 땅에서 튀어나와 덮친다
 var allow_auto := false
 var is_dark := false
 var env_cfg := {}
@@ -493,39 +495,77 @@ const CHEST_NAMES := ["나무 상자", "고급 상자", "희귀 상자"]
 const CHEST_COLORS := [Color(0.85, 0.8, 0.7, 0.7), Color(0.45, 0.9, 0.55, 0.7), Color(0.45, 0.68, 1.0, 0.8)]
 func add_chest(pos: Vector3, tier := 0) -> void:
 	var nodes: Array = []
+	var body: Node3D = null
 	if ResourceLoader.exists("res://assets/models/dungeon/chest.glb"):
+		# 모든 등급이 보물 상자 모양. 등급은 크기·빛깔·빛으로 구분한다
 		var rot := 45.0 + float(_hash(pos) % 3) * 20.0
-		if tier == 0 and ResourceLoader.exists("res://assets/models/dungeon/box_small.glb"):
-			nodes.append(model("dungeon/box_small", pos, 0.55, rot))
-		else:
-			nodes.append(model("dungeon/chest_gold" if tier >= 2 else "dungeon/chest", pos, 0.62 if tier >= 2 else 0.55, rot))
+		body = model("dungeon/chest_gold" if tier >= 2 else "dungeon/chest", pos, [0.5, 0.56, 0.64][tier], rot)
+		nodes.append(body)
 	else:
 		nodes.append(put(Art.box(Vector3(0.9, 0.6, 0.6), [Color(0.5, 0.35, 0.2), Color(0.3, 0.5, 0.3), Color(0.3, 0.4, 0.7)][tier]), pos + Vector3(0, 0.3, 0)))
 	if tier >= 1:
-		# 좋은 상자는 등급 빛이 은은하게 돈다
+		# 좋은 상자는 등급 빛이 돈다
 		var l := OmniLight3D.new()
 		l.light_color = CHEST_COLORS[tier]
-		l.light_energy = 0.9 if tier == 1 else 1.6
-		l.omni_range = 2.6 if tier == 1 else 3.6
+		l.light_energy = 1.2 if tier == 1 else 1.9
+		l.omni_range = 2.8 if tier == 1 else 3.8
 		nodes.append(put(l, pos + Vector3(0, 0.9, 0)))
+		var ring := Art.arc(0.85, 0.07, 360.0, CHEST_COLORS[tier])
+		nodes.append(put(ring, pos + Vector3(0, 0.04, 0)))
 	set_block(int(pos.x), int(pos.z), true)
 	var it := add_interact(pos, 1.9, "%s 열기" % CHEST_NAMES[tier], Callable())
 	it["nodes"] = nodes   # 시야에 들어올 때만 보인다
 	it["chest"] = true
 	it["tier"] = tier
+	it["body"] = body
 	it["action"] = _open_chest.bind(it, pos)
 
-## 상자를 열면 속이 정해지고(처음 한 번), 상자 창이 뜬다. 남긴 물건은 상자에 그대로 있다.
 const CHEST_OPEN_SEC := 2.5
 func _open_chest(it: Dictionary, pos: Vector3) -> void:
-	# 여는 데 2.5초가 걸린다. 그동안 움직이거나 맞으면 끊긴다
-	main.start_channel(CHEST_OPEN_SEC, "%s 여는 중…" % CHEST_NAMES[int(it["tier"])], _chest_opened.bind(it, pos))
+	# 처음 열 때만 시간이 걸린다(기본 2.5초). 그동안 움직이거나 맞으면 끊긴다. 한 번 연 상자는 바로 열린다
+	if it.has("items"):
+		main.hud.show_loot(it["items"], int(it["tier"]))
+		return
+	main.start_channel(maxf(0.8, CHEST_OPEN_SEC - 0.3 * float(Game.skill("hands"))), "%s 여는 중…" % CHEST_NAMES[int(it["tier"])], _chest_opened.bind(it, pos))
 
 func _chest_opened(it: Dictionary, pos: Vector3) -> void:
 	if not it.has("items"):
 		it["items"] = main.roll_chest(pos, int(it["tier"]))
-		it["label"] = "%s 다시 열기" % CHEST_NAMES[int(it["tier"])]
+		it["label"] = "%s 다시 보기" % CHEST_NAMES[int(it["tier"])]
+		# 한 번 연 상자는 뚜껑이 열린 채로 남는다
+		var body: Node3D = it.get("body")
+		if body != null and is_instance_valid(body):
+			var lid := _find_lid(body)
+			if lid:
+				lid.rotation.x = deg_to_rad(-105.0)
 	main.hud.show_loot(it["items"], int(it["tier"]))
+
+func _find_lid(n: Node) -> Node3D:
+	if n is Node3D and String(n.name).to_lower().ends_with("lid"):
+		return n as Node3D
+	for c in n.get_children():
+		var r := _find_lid(c)
+		if r:
+			return r
+	return null
+
+## 함정 놓기
+func add_trap(kind: String, pos: Vector3, dir := Vector3(0, 0, 1)) -> void:
+	var tr := Trap.new()
+	add_child(tr)
+	tr.setup(main, self, kind, pos, dir)
+	traps.append(tr)
+
+## 매복 지점: 금 간 바닥과 뼛조각이 눈에 띄는 단서다
+func add_ambush(pos: Vector3, n: int) -> void:
+	var nodes: Array = []
+	var crack := Art.fan(0.8, 360.0, Color(0.03, 0.02, 0.04, 0.55))
+	crack.scale = Vector3(1.0, 1.0, 0.7)
+	crack.rotation.y = float(_hash(pos) % 6)
+	nodes.append(put(crack, pos + Vector3(0, 0.035, 0)))
+	if has_models():
+		nodes.append(model("grave/skull", pos + Vector3(0.3, 0.02, 0.2), 0.4, float(_hash(pos) % 360)))
+	ambushes.append({"pos": pos, "n": n, "done": false, "nodes": nodes})
 
 # ───────── 길 찾기 (마우스로 찍어 이동) ─────────
 func line_clear(a: Vector3, b: Vector3, r: float) -> bool:
