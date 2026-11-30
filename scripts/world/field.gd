@@ -9,8 +9,8 @@ func build() -> void:
 	init_grid(60, 50, false)
 	spawn = Vector3(30.5, 0, 5.5)
 	env_cfg = {
-		"bg": Color(0.55, 0.78, 0.5), "ambient": Color(0.95, 0.98, 1.0), "ambient_energy": 0.42,
-		"sun": Color(0.98, 0.97, 0.92), "sun_energy": 0.5, "fog": Color(0.86, 0.92, 0.95), "fog_density": 0.0025, "shadow": true,
+		"bg": Color(0.55, 0.78, 0.5), "ambient": Color(0.95, 0.98, 1.0), "ambient_energy": 0.34,
+		"sun": Color(0.98, 0.97, 0.92), "sun_energy": 0.4, "fog": Color(0.86, 0.92, 0.95), "fog_density": 0.0025, "shadow": true,
 	}
 	ground(Color(0.55, 0.78, 0.4))
 	patch(28.5, 0, 32.5, 30, Color(0.78, 0.6, 0.4), "dirt")

@@ -92,7 +92,7 @@ func ground(c: Color, tex_name := "grass") -> void:
 func patch(x0: float, z0: float, x1: float, z1: float, c: Color, tex_name := "dirt") -> void:
 	var b := Art.box(Vector3(x1 - x0, 0.04, z1 - z0), c)
 	if Art.tex("tex/" + tex_name):
-		b.material_override = Art.tex_mat(tex_name, Color(1, 1, 1), 4.0)
+		b.material_override = Art.tex_mat(tex_name, Color(0.92, 0.9, 0.88), 4.0)
 	put(b, Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5))
 	put(Art.box(Vector3(x1 - x0 + 0.24, 0.03, z1 - z0 + 0.24), c.darkened(0.25)), Vector3((x0 + x1) * 0.5, -0.004, (z0 + z1) * 0.5))
 

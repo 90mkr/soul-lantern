@@ -13,8 +13,8 @@ func build() -> void:
 	init_grid(40, 38, false)
 	spawn = Vector3(20.5, 0, 20.5)
 	env_cfg = {
-		"bg": Color(0.55, 0.78, 0.5), "ambient": Color(1.0, 0.98, 0.95), "ambient_energy": 0.42,
-		"sun": Color(1.0, 0.98, 0.94), "sun_energy": 0.52, "fog_density": 0.0, "shadow": true,
+		"bg": Color(0.55, 0.78, 0.5), "ambient": Color(1.0, 0.98, 0.95), "ambient_energy": 0.34,
+		"sun": Color(1.0, 0.98, 0.94), "sun_energy": 0.4, "fog_density": 0.0, "shadow": true,
 	}
 	ground(Color(0.55, 0.78, 0.4))
 	# 흙길과 광장
