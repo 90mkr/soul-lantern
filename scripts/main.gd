@@ -189,7 +189,7 @@ func _vision_tick(delta: float) -> void:
 	var half := deg_to_rad(VIEW_HALF)
 	for i in VIEW_RAYS:
 		var a := TAU * float(i) / float(VIEW_RAYS)
-		var lim := (VIEW_RANGE + 3.0 * float(Game.perk("eye"))) if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
+		var lim := ((VIEW_RANGE * (0.55 if Game.has_mod("fog") else 1.0)) + 3.0 * float(Game.perk("eye"))) if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
 		var sx := sin(a)
 		var sz := cos(a)
 		var d := 0.3
@@ -287,8 +287,29 @@ func start_raid(map_id: String) -> void:
 	player.rebuild_visual()
 	Game.start_raid(map_id, float(info["oil"]))
 	dark_spawn_t = 0.0
+	creep_r = 0.0
+	creep_warned = false
 	goto_zone(map_id, int(info["level"]))
 	Game.message.emit("출격! 랜턴 기름이 다 타기 전에 탈출구를 찾으세요.", Color(1.0, 0.86, 0.5))
+	_announce_mods()
+
+## 이번 미궁 특성 알리기
+func _announce_mods() -> void:
+	var mods: Array = Game.raid.get("mods", [])
+	if mods.is_empty():
+		return
+	var lines: Array[String] = []
+	for id: String in mods:
+		var md: Dictionary = Game.MODS[id]
+		lines.append("%s %s\n   %s" % ["▼" if bool(md["bad"]) else "▲", String(md["name"]), String(md["desc"])])
+	var rk: float = Game.reward_mult()
+	var tail := ""
+	if rk > 1.001:
+		tail = "\n\n험한 미궁인 만큼 보상이 큽니다.\n골드 · 경험치 +%d%%, 좋은 상자가 더 잘 나옵니다." % int(roundf((rk - 1.0) * 100.0))
+	elif rk < 0.999:
+		tail = "\n\n편한 미궁이라 보상이 조금 줄어듭니다 (%d%%)." % int(roundf((rk - 1.0) * 100.0))
+	sfx.play("wave")
+	hud.show_dialog("이번 미궁의 특성", "\n".join(lines) + tail, [["출발", Callable()]])
 
 func extract() -> void:
 	if not Game.in_raid() or player.dead:
@@ -323,11 +344,48 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 		Game.fill_loot(items, ItemDB.random_drop(lv, [0.12, 0.5, 0.6][tier], Game.next_uid(), [0.0, 0.04, 0.35][tier]))
 	return items
 
+# ───────── 몰려오는 독안개: 1분 뒤부터 입구 쪽에서 원이 점점 커진다. 안에 있으면 계속 다친다 ─────────
+var creep_r := 0.0
+var creep_tick_t := 0.0
+var creep_disk: MeshInstance3D
+var creep_warned := false
+const CREEP_START := 60.0
+
+func _creep_tick(delta: float) -> void:
+	if not Game.has_mod("creep"):
+		return
+	var el: float = float(Game.raid["oil_max"]) - float(Game.raid["oil"])
+	if el < CREEP_START:
+		if not creep_warned and el > CREEP_START - 10.0:
+			creep_warned = true
+			Game.message.emit("입구 쪽에서 독안개가 밀려오기 시작합니다!", Color(0.6, 1.0, 0.45))
+		return
+	# 기름이 다 타는 시점까지 미궁 대부분을 덮을 만큼 퍼진다
+	var span: float = maxf(60.0, float(Game.raid["oil_max"]) - CREEP_START)
+	creep_r = lerpf(4.0, float(zone.gw) * 1.05, clampf((el - CREEP_START) / span, 0.0, 1.0))
+	if creep_disk == null or not is_instance_valid(creep_disk):
+		creep_disk = Art.fan(1.0, 360.0, Color(0.42, 0.85, 0.25, 0.26))
+		zone.add_child(creep_disk)
+	creep_disk.position = zone.spawn + Vector3(0, 0.12, 0)
+	creep_disk.scale = Vector3(creep_r, 1.0, creep_r)
+	creep_tick_t -= delta
+	if creep_tick_t <= 0.0:
+		creep_tick_t = 0.5
+		if player.position.distance_to(zone.spawn) < creep_r and not player.dead:
+			player.slow_t = 0.6
+			player.take_damage(Game.max_hp() * 0.035, null, false)
+			if randf() < 0.25:
+				add_floater(player.position + Vector3(0, 2.2, 0), "독안개!", Color(0.6, 1.0, 0.45), false)
+
+func in_creep(pos: Vector3) -> bool:
+	return Game.has_mod("creep") and creep_r > 0.0 and pos.distance_to(zone.spawn) < creep_r
+
 func _raid_tick(delta: float) -> void:
 	if not Game.in_raid() or player.dead or zone.zone_id == "village":
 		return
-	var oil := float(Game.raid["oil"]) - delta
+	var oil := float(Game.raid["oil"]) - delta * (1.35 if Game.has_mod("blackout") else 1.0)
 	Game.raid["oil"] = oil
+	_creep_tick(delta)
 	if oil <= 0.0:
 		if not bool(Game.raid.get("dark", false)):
 			Game.raid["dark"] = true
@@ -348,7 +406,7 @@ func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite :
 	zone.add_child(m)
 	# 출격 중이면 일정 확률로 정예가 섞여 나온다
 	if not elite and Game.in_raid() and tid != "boss":
-		elite = randf() < (0.16 if zone.is_dark else 0.1)
+		elite = randf() < (0.4 if Game.has_mod("elites") else (0.16 if zone.is_dark else 0.1))
 	m.setup(self, zone, tid, lv, pos, do_respawn, elite)
 	zone.monsters.append(m)
 	return m
@@ -1134,6 +1192,30 @@ func _autotest() -> void:
 	await _wait(0.5)
 	await _shot("05b_pick2")
 	hud._pick_go()
+	# 미궁 특성 점검: 나쁜 특성 둘(독가스·몰려오는 독안개)을 붙여 다시 들어간다
+	hud.close_modal()
+	Game.raid["mods"] = ["gas", "creep"]
+	goto_zone("dungeon", 2)
+	_announce_mods()
+	await _wait(0.5)
+	await _shot("05c_mods")
+	var gas_n := 0
+	for tg: Trap in zone.traps:
+		if tg.kind == "gas":
+			gas_n += 1
+	print("T mods=", Game.raid["mods"], " reward=", Game.reward_mult(), " gas_traps=", gas_n, " modal=", hud.modal_kind)
+	hud.close_modal()
+	Game.raid["oil"] = float(Game.raid["oil_max"]) - 200.0
+	await _wait(1.5)
+	print("T creep r=", snappedf(creep_r, 0.1), " in=", in_creep(player.position), " hp=", Game.p["hp"])
+	await _shot("05d_creep")
+	for gi: int in 40:
+		print("T roll ", Game._roll_mods()) if gi < 6 else Game._roll_mods()
+	Game.raid["mods"] = []
+	Game.raid["oil"] = float(Game.raid["oil_max"])
+	creep_r = 0.0
+	Game.p["hp"] = Game.max_hp()
+	goto_zone("dungeon", 2)
 	test_auto = true
 	await _wait(1.0)
 	await _shot("06_dungeon_start")

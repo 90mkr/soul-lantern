@@ -264,6 +264,27 @@ func _draw_minimap(p: Player, z: Zone) -> void:
 		elif it.has("chest"):
 			var cc: Color = Zone.CHEST_COLORS[int(it.get("tier", 0))]
 			draw_rect(Rect2(org + Vector2(ip.x, ip.z) * k - Vector2(2.5, 2.5), Vector2(5, 5)), Color(cc.r, cc.g, cc.b, 0.95))
+	# 몰려오는 독안개 범위
+	if main.creep_r > 0.0 and Game.has_mod("creep"):
+		# 미니맵 칸 안쪽만: 독안개가 덮은 자리를 초록 점으로 칠한다
+		var box := Rect2(org, Vector2(sz, sz))
+		var cc2 := org + Vector2(z.spawn.x, z.spawn.z) * k
+		var rr2: float = main.creep_r * k
+		var step := 6.0
+		var yy := org.y
+		while yy < org.y + sz:
+			var xx := org.x
+			while xx < org.x + sz:
+				if Vector2(xx + step * 0.5, yy + step * 0.5).distance_to(cc2) < rr2:
+					draw_rect(Rect2(xx, yy, step, step), Color(0.4, 0.9, 0.25, 0.2))
+				xx += step
+			yy += step
+		var prev := Vector2.INF
+		for ai in 65:
+			var ap := cc2 + Vector2(cos(TAU * ai / 64.0), sin(TAU * ai / 64.0)) * rr2
+			if prev != Vector2.INF and box.has_point(ap) and box.has_point(prev):
+				draw_line(prev, ap, Color(0.5, 1.0, 0.3, 0.75), 1.5)
+			prev = ap
 	# 보이는 몬스터
 	for m: Monster in z.monsters:
 		if m.visible and not m.dead:
@@ -567,6 +588,13 @@ func _draw() -> void:
 		_txt(Vector2(26, 125), "미궁 Lv.%d" % Game.run_level(), 16, Color(1.0, 0.88, 0.45), 0, true, 3)
 		_bar(Rect2(118, 114, 204, 9), float(Game.raid.get("rexp", 0.0)) / Game.run_exp_need(), Color(1.0, 0.8, 0.35))
 		_txt(Vector2(20, 158), "주운 골드 %d   ·   잡은 수 %d" % [int(Game.raid.get("gold", 0)), int(Game.raid.get("kills", 0))], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+		var mt: String = Game.mods_text()
+		if mt != "":
+			_txt(Vector2(size.x * 0.5, 104), "이번 미궁  ·  " + mt + ("   (보상 +%d%%)" % int(roundf((Game.reward_mult() - 1.0) * 100.0)) if Game.reward_mult() > 1.001 else ""), 14, Color(0.75, 1.0, 0.6) if Game.has_mod("creep") or Game.has_mod("gas") else Color(0.86, 0.9, 1.0), 1, true, 4)
+		if main.in_creep(main.player.position):
+			var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+			for i in 6:
+				draw_rect(Rect2(i * 9, i * 9, size.x - i * 18, size.y - i * 18), Color(0.4, 0.9, 0.25, (0.22 - i * 0.035) * (0.6 + 0.4 * pulse2)), false, 9.0)
 		var pks: String = Game.perk_summary()
 		if pks != "":
 			_txt(Vector2(20, 180), pks, 13, Color(0.86, 0.9, 1.0, 0.9), 0, false, 3)

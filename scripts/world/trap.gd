@@ -77,6 +77,26 @@ func setup(m: Node, z: Zone, k: String, pos: Vector3, d := Vector3(0, 0, 1)) -> 
 			inner.position.y = 0.06
 			add_child(inner)
 			parts.append(inner)
+		"gas":
+			# 독가스 분출구: 쉬다가(4초) 쉿 소리와 함께 새어 나오고(1초) 넓게 뿜어진다(3.5초)
+			var vent := Art.cyl(0.4, 0.12, Color(0.2, 0.24, 0.18))
+			vent.position.y = 0.06
+			add_child(vent)
+			var holes := Art.cyl(0.26, 0.02, Color(0.45, 0.9, 0.3, 0.9), 1.6)
+			holes.position.y = 0.13
+			add_child(holes)
+			parts.append(holes)
+			var cloud := Art.fan(3.2, 360.0, Color(0.45, 0.85, 0.25, 0.32))
+			cloud.position.y = 0.08
+			cloud.visible = false
+			add_child(cloud)
+			parts.append(cloud)
+			var puff := Art.cyl(2.6, 1.6, Color(0.5, 0.9, 0.3, 0.16), 0.6, 2.9)
+			puff.position.y = 0.8
+			puff.visible = false
+			add_child(puff)
+			parts.append(puff)
+			t = randf() * 8.5
 		"alarm":
 			var ring := Art.arc(0.85, 0.12, 360.0, Color(1.0, 0.3, 0.25, 0.75))
 			ring.position.y = 0.05
@@ -224,6 +244,36 @@ func _process(delta: float) -> void:
 				for m: Monster in zone.monsters.duplicate():
 					if _near(m.position, 1.5 + m.radius):
 						m.take_damage(base_dmg * 0.4, false, Vector3.ZERO, 0.0, 0.0)
+		"gas":
+			var cyc3 := fmod(t, 8.5)
+			var leak := cyc3 > 4.0 and cyc3 <= 5.0
+			var burst := cyc3 > 5.0
+			(parts[0] as MeshInstance3D).scale = Vector3.ONE * (1.6 if leak or burst else 1.0)
+			var k := clampf((cyc3 - 5.0) / 0.5, 0.0, 1.0) if burst else (0.25 if leak else 0.0)
+			(parts[1] as MeshInstance3D).visible = k > 0.0
+			(parts[2] as MeshInstance3D).visible = k > 0.3
+			(parts[1] as MeshInstance3D).scale = Vector3.ONE * maxf(0.2, k)
+			(parts[2] as MeshInstance3D).scale = Vector3(k, 1.0 + sin(t * 3.0) * 0.08, k)
+			if leak and phase != 1:
+				phase = 1
+				if visible:
+					main.sfx.play("dash", -8.0)
+					main.add_floater(position + Vector3(0, 1.3, 0), "쉬이익…", Color(0.6, 1.0, 0.45), false)
+			elif not leak and not burst:
+				phase = 0
+			if burst:
+				tick -= delta
+				if tick <= 0.0:
+					tick = 0.45
+					var rr := 3.2 * k
+					if _near(pl.position, rr):
+						pl.slow_t = 0.6
+						_hurt_player(base_dmg * 0.45)
+					for m: Monster in zone.monsters.duplicate():
+						if _near(m.position, rr + m.radius):
+							m.take_damage(base_dmg * 0.4, false, Vector3.ZERO, 0.0, 0.0)
+			else:
+				tick = 0.0
 		"alarm":
 			(parts[0] as MeshInstance3D).scale = Vector3.ONE * (1.0 + sin(t * 5.0) * 0.2)
 			if not used and _near(pl.position, 0.8):

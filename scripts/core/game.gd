@@ -89,6 +89,54 @@ const PERKS := {
 	"aid": {"name": "응급 처치", "desc": "생명 40% 회복 + 물약 1개", "max": 99},
 }
 
+# ───────── 미궁 특성: 들어갈 때마다 무작위로 0~2개. 나쁜 특성일수록 보상이 커진다 ─────────
+const MOD_ORDER := ["fog", "gas", "creep", "blackout", "traps", "elites", "boss", "bounty", "quiet"]
+const MODS := {
+	"fog": {"name": "짙은 안개", "desc": "몬스터가 보이는 거리가 짧아집니다", "bad": true, "reward": 0.3},
+	"gas": {"name": "독가스", "desc": "곳곳에서 독가스가 주기적으로 뿜어져 나옵니다", "bad": true, "reward": 0.3},
+	"creep": {"name": "몰려오는 독안개", "desc": "1분 뒤부터 입구 쪽에서 독안개가 점점 퍼집니다", "bad": true, "reward": 0.45},
+	"blackout": {"name": "정전", "desc": "횃불이 모두 꺼져 있고 랜턴 기름이 빨리 닳습니다", "bad": true, "reward": 0.3},
+	"traps": {"name": "함정 지대", "desc": "함정과 매복이 훨씬 많습니다", "bad": true, "reward": 0.25},
+	"elites": {"name": "정예 소굴", "desc": "정예 몬스터가 아주 많습니다", "bad": true, "reward": 0.4},
+	"boss": {"name": "무덤지기의 기척", "desc": "무덤지기가 반드시 나옵니다", "bad": true, "reward": 0.2},
+	"bounty": {"name": "보물 풍년", "desc": "보물 방이 많고 상자 등급이 높습니다", "bad": false, "reward": 0.0},
+	"quiet": {"name": "고요한 미궁", "desc": "몬스터가 적습니다", "bad": false, "reward": -0.1},
+}
+
+func has_mod(id: String) -> bool:
+	return in_raid() and (raid.get("mods", []) as Array).has(id)
+
+## 보상 배율: 나쁜 특성의 보상을 더한다 (골드·미궁 경험치·탈출 경험치·상자 등급)
+func reward_mult() -> float:
+	var k := 1.0
+	for id: String in raid.get("mods", []):
+		k += float(MODS[id]["reward"])
+	return maxf(0.8, k)
+
+func _roll_mods() -> Array:
+	var x := randf()
+	var n := 0 if x < 0.45 else (1 if x < 0.85 else 2)
+	var pool: Array = MOD_ORDER.duplicate()
+	pool.shuffle()
+	var out: Array = []
+	var good := 0
+	for id: String in pool:
+		if out.size() >= n:
+			break
+		if not bool(MODS[id]["bad"]):
+			if good >= 1:
+				continue   # 좋은 특성끼리는 겹치지 않는다
+			good += 1
+		out.append(id)
+	# 좋은 것 두 개만 나오는 일이 없도록: 두 개라면 하나는 나쁜 특성
+	return out
+
+func mods_text() -> String:
+	var parts: Array[String] = []
+	for id: String in raid.get("mods", []):
+		parts.append(String(MODS[id]["name"]))
+	return " · ".join(parts)
+
 func perk(id: String) -> int:
 	if not in_raid():
 		return 0
@@ -103,6 +151,7 @@ func run_exp_need() -> float:
 func add_run_exp(n: float) -> void:
 	if not in_raid():
 		return
+	n *= reward_mult()
 	raid["exp"] = float(raid.get("exp", 0.0)) + n
 	raid["rexp"] = float(raid.get("rexp", 0.0)) + n
 	while float(raid["rexp"]) >= run_exp_need():
@@ -561,7 +610,7 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 	oil_sec += 40.0 * float(skill("oil"))
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
-		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1}
+		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1, "mods": _roll_mods()}
 	p["potions"] = int(p["potions"]) + skill("potion")
 	changed.emit()
 
@@ -573,7 +622,7 @@ func finish_raid() -> Dictionary:
 	var r := raid.duplicate()
 	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
 	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스
-	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.08 * float(skill("learn"))))
+	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.08 * float(skill("learn"))) * reward_mult())
 	var lv0 := level()
 	raid = {"active": false}
 	p["hp"] = minf(float(p["hp"]), max_hp())
@@ -614,7 +663,7 @@ func _give_basic_gear() -> void:
 		eq["weapon"] = ItemDB.make("sword_worn", 0, 1, next_uid())
 
 func raid_gold(n: int) -> void:
-	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.08 * float(skill("luck")) + 0.2 * float(perk("gold")))))
+	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.08 * float(skill("luck")) + 0.2 * float(perk("gold"))) * reward_mult()))
 	changed.emit()
 
 ## 착용 장비를 벗어 가방에 넣기

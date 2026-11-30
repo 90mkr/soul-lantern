@@ -15,6 +15,11 @@ func build() -> void:
 		"bg": Color(0.1, 0.12, 0.17), "ambient": Color(0.8, 0.85, 1.0), "ambient_energy": 0.55,
 		"sun": Color(0.8, 0.85, 1.0), "sun_energy": 0.3, "fog_density": 0.0,
 	}
+	if Game.has_mod("fog"):
+		env_cfg["fog"] = Color(0.5, 0.55, 0.6)
+		env_cfg["fog_density"] = 0.045
+	if Game.has_mod("blackout"):
+		env_cfg["ambient_energy"] = 0.38
 	if floor_no % 5 == 0:
 		title = "미궁 %d층 · 무덤지기의 방" % floor_no
 		_build_boss()
@@ -67,6 +72,14 @@ func _build_rooms() -> void:
 	if big_rooms.size() > 0 and randf() < 0.4:
 		boss_room = big_rooms[0]   # 넓은 방 중 시작 방에서 가장 먼 곳
 		order.erase(boss_room)
+	elif Game.has_mod("boss") and order.size() > 2:
+		# 「무덤지기의 기척」: 넓은 방이 없으면 가장 큰 방에라도 나온다
+		var best: int = order[0]
+		for bi2: int in order:
+			if rooms[bi2].get_area() > rooms[best].get_area():
+				best = bi2
+		boss_room = best
+		order.erase(boss_room)
 	var exit_rooms: Array = order.slice(0, randi_range(1, 2))   # 탈출구는 1~2곳
 	for ei: int in exit_rooms:
 		add_exit(_center(rooms[ei]) + Vector3(0.0, 0, 0.0))
@@ -76,7 +89,7 @@ func _build_rooms() -> void:
 		if not exit_rooms.has(i) and i != boss_room:
 			cand2.append(i)
 	cand2.shuffle()
-	for ti: int in cand2.slice(0, 4):   # 보물 방은 4곳(미궁이 넓어진 만큼), 방마다 상자 1~2개
+	for ti: int in cand2.slice(0, 6 if Game.has_mod("bounty") else 4):   # 보물 방은 4곳(미궁이 넓어진 만큼), 방마다 상자 1~2개
 		var r2: Rect2i = rooms[ti]
 		var spots := [Vector3(r2.position.x + 1.5, 0, r2.position.y + 1.5), Vector3(r2.end.x - 1.5, 0, r2.position.y + 1.5), Vector3(r2.position.x + r2.size.x * 0.5, 0, r2.position.y + 1.5)]
 		var n_ch := randi_range(1, 2)
@@ -84,7 +97,8 @@ func _build_rooms() -> void:
 			var cp: Vector3 = spots[ci]
 			cp = Vector3(floorf(cp.x) + 0.5, 0, floorf(cp.z) + 0.5)
 			if can_stand(cp, 0.4):
-				var cr := randf()
+				# 나쁜 특성이 붙은 판·보물 풍년일수록 좋은 상자가 잘 나온다
+				var cr := randf() - (Game.reward_mult() - 1.0) * 0.45 - (0.3 if Game.has_mod("bounty") else 0.0)
 				add_chest(cp, 0 if cr < 0.6 else (1 if cr < 0.9 else 2))
 		add_label(_center(r2) + Vector3(0, 2.6, 0), "보물 방", Color(1.0, 0.86, 0.5))
 		main.spawn_monster("skeleton" if randf() < 0.6 else "thief", floor_no + 1, _center(r2) + Vector3(0, 0, 1.0), false, true)
@@ -96,6 +110,10 @@ func _build_rooms() -> void:
 		Game.message.emit("미궁 깊은 곳에서 무덤지기의 기척이 느껴진다…", Color(1.0, 0.7, 0.6))
 	# 방마다 벽 횃불 하나
 	for r3 in rooms:
+		if Game.has_mod("blackout"):
+			if Zone.has_models():
+				model("dungeon/torch_mounted", Vector3(r3.position.x + r3.size.x * 0.5, 0.4, r3.position.y + 0.4), 0.7)
+			continue
 		if Zone.has_models():
 			model("dungeon/torch_lit", Vector3(r3.position.x + r3.size.x * 0.5, 0.4, r3.position.y + 0.4), 0.7)
 			var tl := OmniLight3D.new()
@@ -136,6 +154,8 @@ func _build_rooms() -> void:
 	for i in range(1, rooms.size()):
 		var r: Rect2i = rooms[i]
 		var n := randi_range(2, 3) + (1 if floor_no >= 3 else 0)
+		if Game.has_mod("quiet"):
+			n = randi_range(0, 2)
 		for k in n:
 			var mp := Vector3(randf_range(r.position.x + 1.0, r.end.x - 1.0), 0, randf_range(r.position.y + 1.0, r.end.y - 1.0))
 			if not can_stand(mp, 0.45) or mp.distance_to(stairs_pos) < 1.5:
@@ -169,9 +189,27 @@ func _free_spot(p: Vector3) -> bool:
 
 ## 함정과 매복 지점 놓기
 func _place_hazards(skip_rooms: Array) -> void:
+	var many := Game.has_mod("traps")
+	var trap_n := 52 if many else 26
+	var amb_n := (26 if many else 16) / (2 if Game.has_mod("quiet") else 1)
+	# 독가스: 방 여러 곳에 가스 분출구
+	if Game.has_mod("gas"):
+		var gas_rooms: Array = range(1, rooms.size())
+		gas_rooms.shuffle()
+		for gi: int in gas_rooms.slice(0, mini(9, gas_rooms.size())):
+			if skip_rooms.has(gi):
+				continue
+			var gr: Rect2i = rooms[gi]
+			var gp := Vector3(float(gr.position.x + gr.size.x / 2) + 0.5, 0, float(gr.position.y + gr.size.y / 2) + 0.5)
+			for tries in 6:
+				if _free_spot(gp):
+					add_trap("gas", gp)
+					break
+				gp += Vector3(randf_range(-2, 2), 0, randf_range(-2, 2))
+				gp = Vector3(floorf(gp.x) + 0.5, 0, floorf(gp.z) + 0.5)
 	# 방 안: 독 웅덩이·경보 문양·폭발 통·가시·불구멍
 	for i in range(1, rooms.size()):
-		if skip_rooms.has(i) or randf() > 0.6:
+		if skip_rooms.has(i) or randf() > (0.95 if many else 0.6):
 			continue
 		var r: Rect2i = rooms[i]
 		for k in randi_range(1, 3):
@@ -198,7 +236,7 @@ func _place_hazards(skip_rooms: Array) -> void:
 	var made := 0
 	var amb := 0
 	for t in 2600:
-		if made >= 26 and amb >= 16:
+		if made >= trap_n and amb >= amb_n:
 			break
 		var x2 := randi_range(2, gw - 3)
 		var z2 := randi_range(2, gh - 3)
@@ -209,11 +247,11 @@ func _place_hazards(skip_rooms: Array) -> void:
 			continue
 		# 통로 방향: 양옆이 뚫린 쪽
 		var along := Vector3(1, 0, 0) if (not is_blocked(x2 - 1, z2) and not is_blocked(x2 + 1, z2)) else Vector3(0, 0, 1)
-		if amb < 16 and randf() < 0.4:
+		if amb < amb_n and randf() < 0.4:
 			add_ambush(p2, randi_range(2, 3))
 			amb += 1
 			continue
-		if made >= 26:
+		if made >= trap_n:
 			continue
 		var y := randf()
 		if y < 0.45:
