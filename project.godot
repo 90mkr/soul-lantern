@@ -2,7 +2,7 @@
 config_version=5
 
 [application]
-config/name="Soul Lantern"
+config/name="Raiders of Duskhold"
 config/icon="res://assets/ui/appicon.png"
 config/description="영혼을 담은 랜턴 하나로 어둠의 미궁을 내려가는 RPG"
 run/main_scene="res://main.tscn"

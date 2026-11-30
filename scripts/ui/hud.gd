@@ -1047,12 +1047,12 @@ func show_title() -> void:
 	col.add_theme_constant_override("separation", 12)
 	root.add_child(col)
 	var small := Label.new()
-	small.text = "영혼을 담은 랜턴 하나로 미궁을 내려가다"
+	small.text = "황혼의 요새를 털고, 살아서 돌아오라"
 	small.add_theme_font_size_override("font_size", 17)
 	small.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
 	col.add_child(small)
 	var logo := Label.new()
-	logo.text = "SOUL LANTERN"
+	logo.text = "RAIDERS OF DUSKHOLD"
 	logo.add_theme_font_override("font", font_b)
 	logo.add_theme_font_size_override("font_size", 76)
 	logo.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
@@ -1060,7 +1060,7 @@ func show_title() -> void:
 	logo.add_theme_constant_override("outline_size", 10)
 	col.add_child(logo)
 	var kr := Label.new()
-	kr.text = "소울 랜턴"
+	kr.text = "레이더스 오브 더스크홀드"
 	kr.add_theme_font_size_override("font_size", 28)
 	kr.add_theme_color_override("font_color", Color(0.85, 0.88, 0.95))
 	col.add_child(kr)
@@ -1096,6 +1096,11 @@ func show_title() -> void:
 	ver.add_theme_font_size_override("font_size", 14)
 	ver.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
 	root.add_child(ver)
+	# 단추는 글씨 폭만큼만 (긴 제목 따라 늘어나지 않게)
+	for c in col.get_children():
+		if c is Button:
+			(c as Button).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			(c as Button).custom_minimum_size.x = maxf((c as Button).custom_minimum_size.x, 380.0)
 	_open_modal(root, "title")
 
 func _title_new() -> void:
@@ -1174,7 +1179,7 @@ func show_create() -> void:
 	title.add_theme_constant_override("outline_size", 8)
 	root.add_child(title)
 	var sub2 := Label.new()
-	sub2.text = "SOUL LANTERN"
+	sub2.text = "RAIDERS OF DUSKHOLD"
 	sub2.position = Vector2(42, 64)
 	sub2.add_theme_font_size_override("font_size", 14)
 	sub2.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
