@@ -231,12 +231,22 @@ func revive() -> void:
 func set_flame_scale(_s: float) -> void:
 	pass
 
+## 화면에 안 보일 때는 작은 화면 그리기와 동작 계산을 멈춘다
+var active := true
+func set_active(on: bool) -> void:
+	if on == active or vp == null:
+		return
+	active = on
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	if anim:
+		anim.active = on
+
 func set_tint(c: Color) -> void:
 	if qmat:
 		qmat.set_shader_parameter("tint", c)
 
 func _process(delta: float) -> void:
-	if vp == null:
+	if vp == null or not active:
 		return
 	# 작은 화면 카메라를 큰 화면 카메라와 같은 각도로
 	var main_cam := get_viewport().get_camera_3d()

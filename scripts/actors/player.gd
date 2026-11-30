@@ -168,7 +168,7 @@ func _process(delta: float) -> void:
 		var dir := Vector3(mv.x, 0, mv.y)
 		if dir.length() > 1.0:
 			dir = dir.normalized()
-		var speed := (2.2 if blocking else 5.4) * Game.move_mult()
+		var speed := (2.2 if blocking else 5.4)
 		position = zone.slide(position, dir * speed * delta, RADIUS)
 		if not blocking or (intent["aim"] as Vector3).length() < 0.1:
 			facing = dir.normalized()

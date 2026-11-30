@@ -5,9 +5,20 @@ const RARITY_NAMES := ["일반", "고급"]
 const RARITY_COLORS := [Color(0.84, 0.84, 0.8), Color(0.42, 0.86, 0.5)]
 const SLOT_NAMES := {"weapon": "무기", "shield": "방패", "armor": "갑옷", "helm": "투구", "bag": "가방"}
 const SLOTS := ["weapon", "shield", "armor", "helm", "bag"]
-## 물건 무게(kg): 부위별 기본값. 저장 파일에 넣지 않고 그때그때 계산한다.
-const SLOT_WEIGHT := {"weapon": 3.0, "shield": 4.0, "armor": 6.0, "helm": 2.0, "bag": 1.0}
-const POTION_WEIGHT := 0.5
+## 물건이 가방에서 차지하는 칸 (가로, 세로). 저장 파일에 넣지 않고 그때그때 계산한다.
+const SLOT_SIZE := {"weapon": Vector2i(1, 2), "shield": Vector2i(2, 2), "armor": Vector2i(2, 2), "helm": Vector2i(1, 1), "bag": Vector2i(1, 1)}
+const BASE_SIZE := {"bag_satchel": Vector2i(2, 1), "bag_raider": Vector2i(2, 2)}
+
+static func size(it: Dictionary) -> Vector2i:
+	var b := String(it.get("base", ""))
+	if BASE_SIZE.has(b):
+		return BASE_SIZE[b]
+	return SLOT_SIZE.get(String(it.get("slot", "")), Vector2i(1, 1))
+
+## 가방을 메면 늘어나는 줄 수 (한 줄 = 5칸)
+static func bag_rows(it: Dictionary) -> int:
+	var b := String(it.get("base", ""))
+	return int(BASES[b].get("rows", 0)) if BASES.has(b) else 0
 
 const BASES := {
 	"sword_worn": {"name": "낡은 검", "slot": "weapon", "atk": 4.0},
@@ -19,9 +30,9 @@ const BASES := {
 	"helm_hood": {"name": "가죽 두건", "slot": "helm", "def": 1.0, "hp": 8.0},
 	"helm_iron": {"name": "철 투구", "slot": "helm", "def": 2.0, "hp": 14.0},
 	# 가방: 메면 칸과 들 수 있는 무게가 늘어난다. 큰 가방은 조금 느려진다.
-	"bag_pouch": {"name": "허리 주머니", "slot": "bag", "slots": 4, "carry": 4.0, "slow": 0.0},
-	"bag_satchel": {"name": "여행 가방", "slot": "bag", "slots": 8, "carry": 8.0, "slow": 0.03},
-	"bag_raider": {"name": "약탈자 배낭", "slot": "bag", "slots": 14, "carry": 14.0, "slow": 0.07},
+	"bag_pouch": {"name": "허리 주머니", "slot": "bag", "rows": 1},
+	"bag_satchel": {"name": "여행 가방", "slot": "bag", "rows": 2},
+	"bag_raider": {"name": "약탈자 배낭", "slot": "bag", "rows": 3},
 }
 const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
@@ -42,13 +53,7 @@ static func make(base_id: String, rarity: int, ilvl: int, uid: int) -> Dictionar
 	}
 	if String(b["slot"]) == "bag":
 		it["rarity"] = 1 if base_id == "bag_raider" else 0
-		it["slots"] = int(b["slots"])
-		it["carry"] = float(b["carry"])
-		it["slow"] = float(b["slow"])
 	return it
-
-static func weight(it: Dictionary) -> float:
-	return float(SLOT_WEIGHT.get(String(it.get("slot", "")), 2.0))
 
 static func random_drop(ilvl: int, uncommon_chance: float, uid: int) -> Dictionary:
 	# 가방은 드물게 (8%), 좋은 상자·정예일수록 큰 가방
@@ -68,12 +73,10 @@ static func stat_text(it: Dictionary) -> String:
 	if float(it.get("atk", 0)) > 0: parts.append("공격 +%d" % int(it["atk"]))
 	if float(it.get("def", 0)) > 0: parts.append("방어 +%d" % int(it["def"]))
 	if float(it.get("hp", 0)) > 0: parts.append("생명 +%d" % int(it["hp"]))
-	if int(it.get("slots", 0)) > 0:
-		parts.append("칸 +%d" % int(it["slots"]))
-		parts.append("무게 +%d" % int(it.get("carry", 0)))
-		if float(it.get("slow", 0)) > 0.0:
-			parts.append("이동 -%d%%" % int(round(float(it["slow"]) * 100.0)))
-	parts.append("%dkg" % int(weight(it)))
+	if String(it.get("slot", "")) == "bag":
+		parts.append("가방 +%d줄 (%d칸)" % [bag_rows(it), bag_rows(it) * 5])
+	var sz := size(it)
+	parts.append("크기 %d×%d" % [sz.x, sz.y])
 	return "  ".join(parts)
 
 static func title(it: Dictionary) -> String:
@@ -83,7 +86,7 @@ static func color(it: Dictionary) -> Color:
 	return RARITY_COLORS[int(it["rarity"])]
 
 static func power(it: Dictionary) -> float:
-	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(it.get("slots", 0)) * 3.0
+	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(bag_rows(it)) * 14.0
 
 static func sell_price(it: Dictionary) -> int:
 	return int(4 + power(it) * (1.5 if int(it["rarity"]) >= 1 else 1.0))

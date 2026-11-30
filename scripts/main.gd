@@ -157,9 +157,9 @@ var full_msg_ms := 0
 
 # ───────── 시야 (덕코프식): 바라보는 쪽 부채꼴 + 몸 둘레만 보인다. 벽 뒤는 안 보인다. ─────────
 const VIEW_RAYS := 120
-const VIEW_HALF := 58.0     # 부채꼴 반각(도)
-const VIEW_RANGE := 13.5    # 부채꼴 거리(m)
-const VIEW_NEAR := 3.4      # 몸 둘레(m)
+const VIEW_HALF := 36.0     # 부채꼴 반각(도) → 앞쪽 약 70도만 보인다
+const VIEW_RANGE := 15.0    # 부채꼴 거리(m)
+const VIEW_NEAR := 1.3      # 내 몸 자리만 (등 뒤는 안 보인다)
 var view_on := false
 var view_ang := 0.0
 var view_d := PackedFloat32Array()
@@ -170,6 +170,8 @@ func _vision_tick(delta: float) -> void:
 	if not view_on:
 		for m0: Monster in zone.monsters:
 			m0.visible = true
+			if is_instance_valid(m0) and m0.vis is ModelActor:
+				(m0.vis as ModelActor).set_active(true)
 		return
 	# 보는 방향: PC는 마우스 쪽, 그 밖에는 캐릭터가 보는 쪽
 	var want := atan2(player.facing.x, player.facing.z)
@@ -198,6 +200,9 @@ func _vision_tick(delta: float) -> void:
 		if not is_instance_valid(m):
 			continue
 		m.visible = m.dead or can_see(m.position, m.radius + 0.5)
+		# 안 보이는 몬스터는 그림 그리기를 쉰다 (렉 줄이기)
+		if m.vis is ModelActor:
+			(m.vis as ModelActor).set_active(m.visible)
 	# 지나간 곳 기록 (미니맵)
 	seen_t -= delta
 	if seen_t <= 0.0:
@@ -234,16 +239,21 @@ func extract() -> void:
 	goto_zone("village")
 	hud.show_dialog("탈출 성공", "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n얻은 경험치  %d\n주운 장비  %d개 (가방에 있음)\n\n창고지기에게 맡기거나 상인에게 팔 수 있습니다." % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("exp", 0.0)), int(r.get("items", 0))], [["확인", Callable()]])
 
-func open_chest(pos: Vector3, gold: bool) -> void:
+## 상자 속 정하기: 골드·물약은 바로 챙기고, 장비는 상자 칸에 담아 돌려준다
+func roll_chest(pos: Vector3, gold: bool) -> Array:
 	sfx.play("item")
 	fx_ring(pos, 2.0, Color(1.0, 0.85, 0.4, 0.7), 0.4)
-	add_shake(0.15)
 	var lv := zone.floor_no + (2 if gold else 0)
-	spawn_drop("gold", pos, randi_range(10, 25) * (3 if gold else 1))
-	for i in (randi_range(2, 3) if gold else randi_range(0, 1)):
-		spawn_drop("item", pos, 0, ItemDB.random_drop(lv, 0.55 if gold else 0.25, Game.next_uid()))
-	if randf() < 0.5:
-		spawn_drop("potion", pos, 1)
+	var gd := randi_range(10, 25) * (3 if gold else 1)
+	Game.raid_gold(gd)
+	add_floater(pos + Vector3(0, 1.0, 0), "+%d 골드" % gd, Color(1.0, 0.85, 0.35), false)
+	if randf() < 0.45:
+		Game.p["potions"] = int(Game.p["potions"]) + 1
+		Game.message.emit("상자에서 생명 물약을 챙겼습니다.", Color(1.0, 0.6, 0.6))
+	var items: Array = []
+	for i in (randi_range(3, 4) if gold else randi_range(1, 3)):
+		Game.fill_loot(items, ItemDB.random_drop(lv, 0.6 if gold else 0.25, Game.next_uid()))
+	return items
 
 func _raid_tick(delta: float) -> void:
 	if not Game.in_raid() or player.dead or zone.zone_id == "village":
@@ -414,7 +424,7 @@ func on_monster_dead(m: Monster) -> void:
 	if m.elite:
 		var g2: Array = tt["gold"]
 		spawn_drop("gold", m.position, randi_range(int(g2[0]), int(g2[1])) * 4)
-		for i in (1 if randf() < 0.45 else 0):
+		for i in (1 if randf() < 0.2 else 0):
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.5, Game.next_uid()))
 		if randf() < 0.4:
 			spawn_drop("potion", m.position, 1)
@@ -437,10 +447,10 @@ func on_monster_dead(m: Monster) -> void:
 		return
 	if randf() < 0.75:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])) + zone.floor_no)
-	var item_chance := 0.035 + (0.015 if zone.is_dark else 0.0)   # 장비는 주로 상자·정예·보스에서
+	var item_chance := 0.012   # 장비는 주로 상자·정예·보스에서
 	if randf() < item_chance:
 		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, 0.22 if zone.is_dark else 0.12, Game.next_uid()))
-	if randf() < 0.04:
+	if randf() < 0.025:
 		spawn_drop("potion", m.position, 1)
 	if m.respawn:
 		respawns.append({"t": 40.0, "type": m.type_id, "level": m.level, "pos": m.home})
@@ -658,18 +668,16 @@ func _pickup(d: Drop) -> void:
 				eq[it["slot"]] = it
 				Game.changed.emit()
 				Game.message.emit("%s 획득 · 바로 장착했습니다." % ItemDB.title(it), ItemDB.color(it))
-			elif (Game.p["bag"] as Array).size() >= Game.bag_size():
-				# 가방이 가득 차면 바닥에 둔다 (알림은 가끔만)
+			elif not Game.has_room(it):
+				# 가방에 자리가 없으면 바닥에 둔다 (알림은 가끔만)
 				if Time.get_ticks_msec() - full_msg_ms > 2500:
 					full_msg_ms = Time.get_ticks_msec()
-					Game.message.emit("가방이 가득 찼습니다. (B: 가방에서 버리기)", Color(1, 0.6, 0.5))
+					Game.message.emit("가방에 자리가 없습니다. (B: 칸 정리·버리기)", Color(1, 0.6, 0.5))
 				return
 			elif Game.add_item(it):
 				Game.message.emit("%s 획득" % ItemDB.title(it), ItemDB.color(it))
 			else:
 				return
-			if Game.overweight():
-				Game.message.emit("짐이 너무 무겁다. 발이 느려진다.", Color(1.0, 0.7, 0.4))
 			sfx.play("item", -3.0)
 			if Game.in_raid():
 				Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
@@ -931,14 +939,24 @@ func _autotest() -> void:
 	await _shot("06_dungeon_start")
 	await _wait(6.0)
 	await _shot("07_dungeon_fight")
-	for i in 14:
+	for i in 4:
 		Game.add_item(ItemDB.random_drop(2, 0.3, Game.next_uid()))
 	hud.show_inventory()
 	await _wait(0.3)
-	await _shot("08_bag_full")
+	await _shot("08_bag_grid")
 	hud.close_modal()
-	await _wait(1.0)
-	await _shot("08b_overweight")
+	hud.show_loot(roll_chest(player.position, true))
+	await _wait(0.3)
+	await _shot("08b_loot")
+	hud.sel_uid = int(Game.loot[0]["uid"]) if Game.loot.size() > 0 else -1
+	hud.sel_src = "loot"
+	hud._show_inv()
+	await _wait(0.3)
+	await _shot("08c_loot_sel")
+	hud._take_all()
+	await _wait(0.3)
+	await _shot("08d_loot_taken")
+	hud.close_modal()
 	extract()
 	await _wait(0.5)
 	await _shot("09_extract")

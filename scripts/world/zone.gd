@@ -495,16 +495,15 @@ func add_chest(pos: Vector3, gold := false) -> void:
 		node = put(Art.box(Vector3(0.9, 0.6, 0.6), Color(0.5, 0.35, 0.2)), pos + Vector3(0, 0.3, 0))
 	set_block(int(pos.x), int(pos.z), true)
 	var it := add_interact(pos, 1.9, "상자 열기", Callable())
-	it["action"] = _open_chest.bind(it, node, pos, gold)
+	it["gold"] = gold
+	it["action"] = _open_chest.bind(it, pos)
 
-func _open_chest(it: Dictionary, node: Node3D, pos: Vector3, gold: bool) -> void:
-	interactables.erase(it)
-	if node and is_instance_valid(node):
-		var tw := node.create_tween()
-		tw.tween_property(node, "scale", node.scale * 0.01, 0.25)
-		tw.tween_callback(node.queue_free)
-	set_block(int(pos.x), int(pos.z), false)
-	main.open_chest(pos, gold)
+## 상자를 열면 속이 정해지고(처음 한 번), 상자 창이 뜬다. 남긴 물건은 상자에 그대로 있다.
+func _open_chest(it: Dictionary, pos: Vector3) -> void:
+	if not it.has("items"):
+		it["items"] = main.roll_chest(pos, bool(it["gold"]))
+		it["label"] = "상자 다시 보기"
+	main.hud.show_loot(it["items"])
 
 # ───────── 길 찾기 (마우스로 찍어 이동) ─────────
 func line_clear(a: Vector3, b: Vector3, r: float) -> bool:

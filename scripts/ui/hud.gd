@@ -187,23 +187,18 @@ func _draw_vision(p: Player) -> void:
 		return
 	var n: int = main.VIEW_RAYS
 	var far := 60.0
-	var col := Color(0.01, 0.015, 0.03, 0.6)
-	var soft := Color(0.01, 0.015, 0.03, 0.3)
+	var col := Color(0.01, 0.015, 0.03, 0.62)
 	var pp := p.position + Vector3(0, 0.05, 0)
 	var inner := PackedVector2Array()
-	var mid := PackedVector2Array()
 	var outer := PackedVector2Array()
 	for i in n:
 		var a := TAU * float(i) / float(n)
 		var dir := Vector3(sin(a), 0, cos(a))
-		var d: float = main.view_d[i]
-		inner.append(main.world_to_screen(pp + dir * d))
-		mid.append(main.world_to_screen(pp + dir * (d + 0.7)))
+		inner.append(main.world_to_screen(pp + dir * float(main.view_d[i])))
 		outer.append(main.world_to_screen(pp + dir * far))
 	for i in n:
 		var j := (i + 1) % n
-		draw_colored_polygon(PackedVector2Array([inner[i], inner[j], mid[j], mid[i]]), soft)
-		draw_colored_polygon(PackedVector2Array([mid[i], mid[j], outer[j], outer[i]]), col)
+		draw_colored_polygon(PackedVector2Array([inner[i], inner[j], outer[j], outer[i]]), col)
 
 # ───────── 미니맵 (반투명) ─────────
 var _mm_img: Image
@@ -511,7 +506,7 @@ func _draw() -> void:
 	_txt(Vector2(54, 46), "Lv", 13, C_DIM, 1)
 	_txt(Vector2(54, 76), str(Game.level()), 28, C_BLUE, 1, true)
 	_txt(Vector2(94, 42), String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅")), 19, C_TEXT, 0, true)
-	_txt(Vector2(322, 42), "%d/%dkg" % [int(ceil(Game.carry_weight())), int(Game.max_carry())], 13, Color(1.0, 0.6, 0.35) if Game.overweight() else C_DIM, 2)
+	_txt(Vector2(322, 42), "가방 %d/%d칸" % [Game.cells_used("bag"), Game.cells_total("bag")], 13, C_DIM, 2)
 	_bar(Rect2(94, 52, 228, 18), hpk, Color(0.82, 0.22, 0.22))
 	_txt(Vector2(208, 66), "%d / %d" % [int(Game.p["hp"]), int(Game.max_hp())], 13, Color(1, 1, 1), 1, true, 3)
 	_bar(Rect2(94, 76, 228, 7), float(Game.p["exp"]) / Game.exp_need(), C_BLUE)
@@ -776,7 +771,7 @@ func show_shop() -> void:
 	var b1 := _btn("생명 물약 구매  (%d 골드)" % Game.POTION_PRICE, _shop_buy.bind(true, upd))
 	_set_icon(b1, Art.tex("icons/potion_red"))
 	vb.add_child(b1)
-	vb.add_child(_btn("허리 주머니 구매  (%d 골드 · 가방 +4칸)" % Game.BAG_PRICE, _shop_bag.bind(upd)))
+	vb.add_child(_btn("허리 주머니 구매  (%d 골드 · 가방 +1줄)" % Game.BAG_PRICE, _shop_bag.bind(upd)))
 	vb.add_child(_btn("가방 열고 장비 팔기", _shop_sell))
 	vb.add_child(_btn("나가기", _shop_close))
 	_with_portrait(pv, "잡화점")
@@ -806,12 +801,12 @@ func show_keeper() -> void:
 	vb.add_child(l)
 	var info := Label.new()
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-	info.text = "골드 %d   ·   창고 %d칸   ·   가방 기본 %d칸" % [int(Game.p["gold"]), Game.stash_size(), Game.BAG_BASE + int(Game.p.get("bag_up", 0)) * 2]
+	info.text = "골드 %d   ·   창고 %d칸   ·   가방 %d칸" % [int(Game.p["gold"]), Game.cells_total("stash"), Game.cells_total("bag")]
 	vb.add_child(info)
 	if int(Game.p.get("stash_up", 0)) < Game.STASH_UP_MAX:
-		vb.add_child(_btn("창고 +10칸  (%d 골드)" % Game.stash_up_price(), _keeper_buy.bind(true)))
+		vb.add_child(_btn("창고 +2줄 (16칸)  (%d 골드)" % Game.stash_up_price(), _keeper_buy.bind(true)))
 	if int(Game.p.get("bag_up", 0)) < Game.BAG_UP_MAX:
-		vb.add_child(_btn("가방 기본 +2칸 · 무게 +2kg  (%d 골드)" % Game.bag_up_price(), _keeper_buy.bind(false)))
+		vb.add_child(_btn("가방 +1줄 (5칸)  (%d 골드)" % Game.bag_up_price(), _keeper_buy.bind(false)))
 	vb.add_child(_btn("창고 열기", _shop_sell))
 	vb.add_child(_btn("나가기", close_modal))
 	_with_portrait(pv, "창고지기")
@@ -891,10 +886,14 @@ func _box(bg: Color, radius := 12, border := Color(0, 0, 0, 0), pad := 12) -> St
 	return s
 
 ## 물건 한 칸. it가 비어 있으면 빈 칸(empty_text는 칸 이름)
-func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX) -> Button:
+func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := Vector2.ZERO) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(px, px)
+	if sz == Vector2.ZERO:
+		b.custom_minimum_size = Vector2(px, px)
+	else:
+		b.size = sz
+		px = sz.x
 	b.clip_contents = true
 	var has := not it.is_empty()
 	var on := has and int(it["uid"]) == sel_uid and sel_src == src
@@ -964,14 +963,20 @@ func _cat_header(parent: Control, text: String, right := "") -> void:
 	hb.add_child(pc)
 	parent.add_child(hb)
 
-## 종류별로 묶은 격자. free = 뒤에 그릴 빈 칸 수
-func _grid_panel(title: String, items: Array, src: String, cap: int, cols: int, h: float) -> PanelContainer:
+const CELL := 54.0
+var inv_mode := "char"      # char: 캐릭터+가방 / stash: 창고+가방 / loot: 상자+가방
+
+## 칸 격자 한 판: 빈 칸을 누르면 고른 물건이 그 자리로 옮겨진다
+func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra_fn := Callable()) -> PanelContainer:
+	var items: Array = Game._list(src)
+	var dims: Vector2i = Game._dims(src)
 	var pc := PanelContainer.new()
 	pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 12))
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	pc.add_child(vb)
 	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
 	vb.add_child(top)
 	var tl := Label.new()
 	tl.text = title
@@ -979,95 +984,123 @@ func _grid_panel(title: String, items: Array, src: String, cap: int, cols: int, 
 	tl.add_theme_font_size_override("font_size", 18)
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(tl)
+	if extra_btn != "":
+		var eb := _btn(extra_btn, extra_fn, 0)
+		eb.custom_minimum_size = Vector2(0, 30)
+		eb.add_theme_font_size_override("font_size", 14)
+		top.add_child(eb)
+	var sb2 := _btn("정리", _sort_grid.bind(src), 0)
+	sb2.custom_minimum_size = Vector2(0, 30)
+	sb2.add_theme_font_size_override("font_size", 14)
+	top.add_child(sb2)
+	var used: int = Game.cells_used(src)
 	var cnt := Label.new()
-	cnt.text = "%d / %d" % [items.size(), cap]
+	cnt.text = "%d / %d칸" % [used, dims.x * dims.y]
 	cnt.add_theme_font_override("font", font_b)
-	cnt.add_theme_font_size_override("font_size", 16)
-	cnt.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4) if items.size() >= cap else Color(0.85, 0.83, 0.78))
+	cnt.add_theme_font_size_override("font_size", 15)
+	cnt.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4) if used >= dims.x * dims.y else Color(0.85, 0.83, 0.78))
 	cnt.add_theme_stylebox_override("normal", _box(Color(0.2, 0.19, 0.18), 12, Color(0, 0, 0, 0), 5))
 	top.add_child(cnt)
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(cols * (SLOT_PX + 6.0) + 10.0, h)
+	sc.custom_minimum_size = Vector2(dims.x * CELL + 12.0, minf(max_h, dims.y * CELL + 4.0))
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(sc)
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 8)
-	sc.add_child(list)
-	for cat: String in CAT_ORDER:
-		var its: Array = []
-		for it: Dictionary in items:
-			if String(CAT_NAMES.get(String(it["slot"]), "방어구")) == cat:
-				its.append(it)
-		if its.is_empty():
-			continue
-		_cat_header(list, cat, str(its.size()))
-		var g := GridContainer.new()
-		g.columns = cols
-		g.add_theme_constant_override("h_separation", 6)
-		g.add_theme_constant_override("v_separation", 6)
-		list.add_child(g)
-		for it2: Dictionary in its:
-			g.add_child(_slot(it2, src))
-	var free := maxi(0, cap - items.size())
-	if free > 0:
-		_cat_header(list, "빈 칸", str(free))
-		var g2 := GridContainer.new()
-		g2.columns = cols
-		g2.add_theme_constant_override("h_separation", 6)
-		g2.add_theme_constant_override("v_separation", 6)
-		list.add_child(g2)
-		for i in mini(free, cols * 3):
-			g2.add_child(_slot({}, src))
+	var canvas := Control.new()
+	canvas.custom_minimum_size = Vector2(dims.x * CELL, dims.y * CELL)
+	sc.add_child(canvas)
+	var cell_sb := _box(C_SLOT_EMPTY, 6, Color(0.27, 0.26, 0.24), 0)
+	var cell_hv := _box(Color(0.22, 0.21, 0.19), 6, Color(0.6, 0.56, 0.45), 0)
+	for y in dims.y:
+		for x in dims.x:
+			var cb := Button.new()
+			cb.focus_mode = Control.FOCUS_NONE
+			cb.position = Vector2(x * CELL + 1.0, y * CELL + 1.0)
+			cb.size = Vector2(CELL - 2.0, CELL - 2.0)
+			cb.add_theme_stylebox_override("normal", cell_sb)
+			cb.add_theme_stylebox_override("hover", cell_hv)
+			cb.add_theme_stylebox_override("pressed", cell_hv)
+			cb.pressed.connect(_cell_click.bind(src, x, y))
+			canvas.add_child(cb)
+	for it: Dictionary in items:
+		var sz := ItemDB.size(it)
+		var ib := _slot(it, src, "", CELL, Vector2(sz.x * CELL - 2.0, sz.y * CELL - 2.0))
+		ib.position = Vector2(int(it.get("gx", 0)) * CELL + 1.0, int(it.get("gy", 0)) * CELL + 1.0)
+		canvas.add_child(ib)
 	return pc
+
+func _cell_click(src: String, x: int, y: int) -> void:
+	if sel_uid < 0 or not (sel_src in ["bag", "stash", "loot"]):
+		return
+	var from := sel_src
+	if Game.move_item(sel_uid, from, src, x, y):
+		if from == "loot" and src == "bag" and Game.in_raid():
+			Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
+		sel_src = src
+		main.sfx.play("item", -8.0)
+	else:
+		add_log("그 자리에는 들어가지 않습니다.", Color(1, 0.6, 0.5))
+	_show_inv()
+
+func _sort_grid(src: String) -> void:
+	Game.sort_grid(src)
+	_show_inv()
+
+func _take_all() -> void:
+	for it: Dictionary in Game.loot.duplicate():
+		if not Game.take_loot(int(it["uid"])):
+			break
+	_show_inv()
 
 func _find_sel() -> Dictionary:
 	var eq: Dictionary = Game.p["equip"]
-	match sel_src:
-		"bag":
-			for it: Dictionary in Game.p["bag"]:
-				if int(it["uid"]) == sel_uid:
-					return it
-		"stash":
-			for it: Dictionary in Game.p.get("stash", []):
-				if int(it["uid"]) == sel_uid:
-					return it
-		"safe":
-			var s: Dictionary = Game.p.get("safe", {})
-			if not s.is_empty() and int(s["uid"]) == sel_uid:
-				return s
-		"equip":
-			for k in eq:
-				if typeof(eq[k]) == TYPE_DICTIONARY and int(eq[k]["uid"]) == sel_uid:
-					return eq[k]
+	if sel_src in ["bag", "stash", "loot"]:
+		for it: Dictionary in Game._list(sel_src):
+			if int(it["uid"]) == sel_uid:
+				return it
+	elif sel_src == "safe":
+		var s: Dictionary = Game.p.get("safe", {})
+		if not s.is_empty() and int(s["uid"]) == sel_uid:
+			return s
+	elif sel_src == "equip":
+		for k in eq:
+			if typeof(eq[k]) == TYPE_DICTIONARY and int(eq[k]["uid"]) == sel_uid:
+				return eq[k]
 	return {}
 
-## 가방 (stash=true면 창고 앞: 왼쪽이 창고)
 func show_inventory(stash := false) -> void:
+	inv_mode = "stash" if stash else "char"
+	inv_stash = stash
+	_show_inv()
+
+## 상자를 열었을 때: 왼쪽 상자 속, 오른쪽 내 가방
+func show_loot(items: Array) -> void:
+	Game.loot = items
+	inv_mode = "loot"
+	inv_stash = false
+	sel_uid = -1
+	_show_inv()
+
+func _show_inv() -> void:
 	if main.player == null:
 		return
-	inv_stash = stash
 	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
-	var bag: Array = Game.p["bag"]
-	var st: Array = Game.p.get("stash", [])
 	var eq: Dictionary = Game.p["equip"]
 	var pc := PanelContainer.new()
 	pc.add_theme_stylebox_override("panel", _box(C_WIN, 16, Color(0.33, 0.31, 0.28), 18))
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 12)
 	pc.add_child(root)
-	# 머리줄: 레벨·영웅 / 전투력 / 무게 / 닫기
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	root.add_child(head)
 	var hname := String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"))
 	var t1 := Label.new()
-	t1.text = "레벨 %d  %s" % [Game.level(), hname] if not stash else "창고"
+	t1.text = "레벨 %d  %s" % [Game.level(), hname] if inv_mode == "char" else ("창고" if inv_mode == "stash" else "보물 상자")
 	t1.add_theme_font_override("font", font_b)
 	t1.add_theme_font_size_override("font_size", 24)
 	head.add_child(t1)
 	var powv := int(Game.atk() * 10.0 + Game.defense() * 8.0 + Game.max_hp())
-	var chips := [["전투력", str(powv), Color(1.0, 0.7, 0.3)], ["골드", str(int(Game.p["gold"])) + ("  +%d" % int(Game.raid.get("gold", 0)) if Game.in_raid() else ""), Color(1.0, 0.85, 0.4)], ["무게", "%d / %dkg" % [int(ceil(Game.carry_weight())), int(Game.max_carry())], Color(1.0, 0.55, 0.35) if Game.overweight() else Color(0.85, 0.83, 0.78)]]
+	var chips := [["전투력", str(powv), Color(1.0, 0.7, 0.3)], ["골드", str(int(Game.p["gold"])) + ("  +%d" % int(Game.raid.get("gold", 0)) if Game.in_raid() else ""), Color(1.0, 0.85, 0.4)], ["물약", str(int(Game.p["potions"])), Color(1.0, 0.6, 0.6)]]
 	var sp0 := Control.new()
 	sp0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp0)
@@ -1097,10 +1130,11 @@ func show_inventory(stash := false) -> void:
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)
 	root.add_child(body)
-	if stash:
-		body.add_child(_grid_panel("창고  (쓰러져도 안전)", st, "stash", Game.stash_size(), 6, 372.0))
+	if inv_mode == "stash":
+		body.add_child(_grid_view("창고  (쓰러져도 안전)", "stash", 330.0))
+	elif inv_mode == "loot":
+		body.add_child(_grid_view("상자 속", "loot", 330.0, "모두 담기", _take_all))
 	else:
-		# 왼쪽: 장비 칸 + 영웅 모습
 		var lp := PanelContainer.new()
 		lp.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 14))
 		var lv := VBoxContainer.new()
@@ -1116,7 +1150,6 @@ func show_inventory(stash := false) -> void:
 		erow.add_child(colL)
 		for sl: String in ["helm", "armor", "weapon"]:
 			colL.add_child(_slot(eq.get(sl, {}), "equip", String(ItemDB.SLOT_NAMES[sl]), 70.0))
-		# 가운데: 살아 있는 영웅 모습
 		var stage := Control.new()
 		stage.custom_minimum_size = Vector2(190, 226)
 		erow.add_child(stage)
@@ -1149,11 +1182,10 @@ func show_inventory(stash := false) -> void:
 		colR.add_child(_slot(eq.get("shield", {}), "equip", "방패", 70.0))
 		colR.add_child(_slot(eq.get("bag", {}), "equip", "가방", 70.0))
 		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0))
-		# 능력치 줄
 		var stats := HBoxContainer.new()
 		stats.add_theme_constant_override("separation", 8)
 		lv.add_child(stats)
-		for sv2: Array in [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())], ["물약", int(Game.p["potions"])]]:
+		for sv2: Array in [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())]]:
 			var sp := PanelContainer.new()
 			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			sp.add_theme_stylebox_override("panel", _box(Color(0.2, 0.19, 0.18), 8, Color(0, 0, 0, 0), 7))
@@ -1174,9 +1206,8 @@ func show_inventory(stash := false) -> void:
 			sl2.add_child(a2)
 			stats.add_child(sp)
 		body.add_child(lp)
-	body.add_child(_grid_panel("가방  (쓰러지면 잃음)" if Game.in_raid() else "가방  (출격 때 들고 감)", bag, "bag", Game.bag_size(), 6 if stash else 5, 372.0))
+	body.add_child(_grid_view("가방  (쓰러지면 잃음)" if Game.in_raid() else "가방  (출격 때 들고 감)", "bag", 330.0))
 
-	# 아래: 고른 물건 설명 + 할 일
 	var sel := _find_sel()
 	var foot := PanelContainer.new()
 	foot.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 12))
@@ -1191,10 +1222,10 @@ func show_inventory(stash := false) -> void:
 	detail.custom_minimum_size = Vector2(0, 44)
 	fr.add_child(detail)
 	if sel.is_empty():
-		detail.text = "칸을 누르면 물건 설명과 할 수 있는 일이 나옵니다."
+		detail.text = "물건을 고른 뒤 빈 칸을 누르면 그 자리로 옮겨집니다.\n칸에 맞게 잘 채워 넣을수록 더 많이 가져갈 수 있습니다."
 		detail.add_theme_color_override("font_color", C_DIM)
 	else:
-		var line2 := ""
+		var line2 := "빈 칸을 누르면 그 자리로 옮깁니다."
 		if sel_src != "equip" and eq.has(sel["slot"]):
 			var diff := ItemDB.power(sel) - ItemDB.power(eq[sel["slot"]])
 			line2 = "착용 중인 %s 보다 %s" % [String(eq[sel["slot"]]["name"]), "좋음 ▲" if diff > 0.0 else ("비슷함" if diff == 0.0 else "약함 ▼")]
@@ -1205,17 +1236,21 @@ func show_inventory(stash := false) -> void:
 		match sel_src:
 			"bag":
 				fr.add_child(_btn("장착", _equip_sel, 90))
-				if stash:
+				if inv_mode == "stash":
 					fr.add_child(_btn("창고로", _inv_act.bind("to_stash"), 100))
+				elif inv_mode == "loot":
+					fr.add_child(_btn("상자에 두기", _inv_act.bind("leave_loot"), 120))
 				else:
 					fr.add_child(_btn("안전 주머니", _inv_act.bind("to_safe"), 130))
 				if in_home:
 					fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _sell_sel, 120))
-				else:
+				elif inv_mode != "loot":
 					fr.add_child(_btn("버리기", _inv_act.bind("discard"), 90))
 			"stash":
 				fr.add_child(_btn("가방으로", _inv_act.bind("from_stash"), 110))
 				fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _inv_act.bind("sell_stash"), 120))
+			"loot":
+				fr.add_child(_btn("가방으로", _inv_act.bind("take_loot"), 110))
 			"safe":
 				fr.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_safe"), 160))
 			"equip":
@@ -1225,7 +1260,7 @@ func show_inventory(stash := false) -> void:
 func _select_item(uid: int, src := "bag") -> void:
 	sel_uid = uid
 	sel_src = src
-	show_inventory(inv_stash)
+	_show_inv()
 
 func _inv_act(what: String) -> void:
 	match what:
@@ -1235,19 +1270,21 @@ func _inv_act(what: String) -> void:
 		"from_safe": Game.from_safe()
 		"sell_stash": Game.sell_stash(sel_uid)
 		"discard": Game.discard(sel_uid)
+		"take_loot": Game.take_loot(sel_uid)
+		"leave_loot": Game.leave_loot(sel_uid)
 		"unequip": Game.unequip(sel_uid)
 	sel_uid = -1
-	show_inventory(inv_stash)
+	_show_inv()
 
 func _equip_sel() -> void:
 	Game.equip(sel_uid)
 	sel_uid = -1
-	show_inventory(inv_stash)
+	_show_inv()
 
 func _sell_sel() -> void:
 	Game.sell(sel_uid)
 	sel_uid = -1
-	show_inventory(inv_stash)
+	_show_inv()
 
 var _c_name: LineEdit
 var _c_gender := 0
@@ -1622,7 +1659,7 @@ func show_pick(map_id := "dungeon") -> void:
 	var eq: Dictionary = Game.p["equip"]
 	var safe: Dictionary = Game.p.get("safe", {})
 	var il := Label.new()
-	il.text = "%s\n\n들고 가는 것\n장비 %d개 · 가방 %d/%d칸 · 물약 %d개\n무게 %d / %dkg\n\n안전 주머니\n%s" % [info["desc"], eq.size(), (Game.p["bag"] as Array).size(), Game.bag_size(), int(Game.p["potions"]), int(ceil(Game.carry_weight())), int(Game.max_carry()), ItemDB.title(safe) if not safe.is_empty() else "(비어 있음)"]
+	il.text = "%s\n\n들고 가는 것\n장비 %d개 · 가방 %d/%d칸 · 물약 %d개\n\n안전 주머니\n%s" % [info["desc"], eq.size(), Game.cells_used("bag"), Game.cells_total("bag"), int(Game.p["potions"]), ItemDB.title(safe) if not safe.is_empty() else "(비어 있음)"]
 	il.add_theme_font_size_override("font_size", 15)
 	il.add_theme_constant_override("line_spacing", 4)
 	il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

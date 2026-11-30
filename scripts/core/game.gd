@@ -7,50 +7,178 @@ signal message(text: String, color: Color)
 signal level_up(level: int)
 
 const SAVE_VERSION := 1
-const BAG_BASE := 10        # 맨몸으로 들 수 있는 칸
-const CARRY_BASE := 30.0    # 맨몸으로 들 수 있는 무게(kg)
-const STASH_BASE := 30
-const BAG_UP_MAX := 5
-const STASH_UP_MAX := 7
+# ───────── 가방 격자 (다크 앤 다커·디아블로식): 물건마다 차지하는 칸 크기가 있고, 칸에 맞춰 넣는다 ─────────
+const GRID_W := 5           # 가방 가로 칸 (시작 5 x 2 = 10칸)
+const BAG_ROWS := 2
+const STASH_W := 8
+const STASH_ROWS := 5
+const BAG_UP_MAX := 3       # 은신처에서 늘리는 가방 줄
+const STASH_UP_MAX := 6
 const BAG_PRICE := 120      # 허리 주머니 값
 
 func _bag_item() -> Dictionary:
 	var eq: Dictionary = p.get("equip", {})
 	return eq["bag"] if eq.has("bag") and typeof(eq["bag"]) == TYPE_DICTIONARY else {}
 
-## 지금 가방 칸 수 = 기본 + 멘 가방 + 은신처에서 늘린 칸
-func bag_size() -> int:
-	return BAG_BASE + int(_bag_item().get("slots", 0)) + int(p.get("bag_up", 0)) * 2
+func bag_rows() -> int:
+	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0))
 
-func stash_size() -> int:
-	return STASH_BASE + int(p.get("stash_up", 0)) * 10
+func stash_rows() -> int:
+	return STASH_ROWS + int(p.get("stash_up", 0)) * 2
 
-func max_carry() -> float:
-	return CARRY_BASE + float(_bag_item().get("carry", 0.0)) + float(p.get("bag_up", 0)) * 2.0
+## 지금 열어 둔 상자 속 (출격 중 상자를 열면 여기에 연결된다)
+var loot: Array = []
+const LOOT_DIMS := Vector2i(5, 4)
 
-## 지금 든 무게: 착용 장비 + 가방 속 + 물약
-func carry_weight() -> float:
-	var w := float(p.get("potions", 0)) * ItemDB.POTION_WEIGHT
-	var eq: Dictionary = p.get("equip", {})
-	for slot in eq:
-		if typeof(eq[slot]) == TYPE_DICTIONARY:
-			w += ItemDB.weight(eq[slot])
-	for it: Dictionary in p.get("bag", []):
-		w += ItemDB.weight(it)
-	return w
+func _dims(src: String) -> Vector2i:
+	if src == "loot":
+		return LOOT_DIMS
+	return Vector2i(STASH_W, stash_rows()) if src == "stash" else Vector2i(GRID_W, bag_rows())
 
-func overweight() -> bool:
-	return carry_weight() > max_carry() + 0.01
+func _list(src: String) -> Array:
+	if src == "loot":
+		return loot
+	return p["stash"] if src == "stash" else p["bag"]
 
-## 이동 빠르기 배율: 큰 가방은 조금, 무게를 넘기면 많이 느려진다
-func move_mult() -> float:
-	var m := 1.0 - float(_bag_item().get("slow", 0.0))
-	if overweight():
-		m *= 0.68
-	return m
+## 상자에 물건을 채워 넣는다 (자리 없으면 버림)
+func fill_loot(list: Array, it: Dictionary) -> void:
+	var sp := find_spot(list, it, LOOT_DIMS)
+	if sp.x >= 0:
+		it["gx"] = sp.x
+		it["gy"] = sp.y
+		list.append(it)
+
+## 상자 → 가방 (빈자리 자동)
+func take_loot(uid: int) -> bool:
+	for i in loot.size():
+		if int(loot[i]["uid"]) == uid:
+			var it: Dictionary = loot[i]
+			var sp := find_spot(p["bag"], it, _dims("bag"))
+			if sp.x < 0:
+				message.emit("가방에 자리가 없습니다. 칸을 정리하거나 버리세요.", Color(1, 0.6, 0.5))
+				return false
+			loot.remove_at(i)
+			it["gx"] = sp.x
+			it["gy"] = sp.y
+			(p["bag"] as Array).append(it)
+			if in_raid():
+				raid["items"] = int(raid.get("items", 0)) + 1
+			changed.emit()
+			return true
+	return false
+
+## 가방 → 상자에 두고 가기
+func leave_loot(uid: int) -> bool:
+	var i := find_bag(uid)
+	if i < 0:
+		return false
+	var it: Dictionary = (p["bag"] as Array)[i]
+	var sp := find_spot(loot, it, LOOT_DIMS)
+	if sp.x < 0:
+		return false
+	(p["bag"] as Array).remove_at(i)
+	it["gx"] = sp.x
+	it["gy"] = sp.y
+	loot.append(it)
+	changed.emit()
+	return true
+
+func cells_used(src: String) -> int:
+	var n := 0
+	for it: Dictionary in _list(src):
+		var sz := ItemDB.size(it)
+		n += sz.x * sz.y
+	return n
+
+func cells_total(src: String) -> int:
+	var d := _dims(src)
+	return d.x * d.y
+
+## (x, y)에 it를 놓을 수 있나. ignore_uid = 자기 자신(옮길 때)
+func fits(list: Array, it: Dictionary, x: int, y: int, dims: Vector2i, ignore_uid := -1) -> bool:
+	var sz := ItemDB.size(it)
+	if x < 0 or y < 0 or x + sz.x > dims.x or y + sz.y > dims.y:
+		return false
+	for o: Dictionary in list:
+		if int(o["uid"]) == ignore_uid:
+			continue
+		var os := ItemDB.size(o)
+		var ox := int(o.get("gx", 0))
+		var oy := int(o.get("gy", 0))
+		if x < ox + os.x and ox < x + sz.x and y < oy + os.y and oy < y + sz.y:
+			return false
+	return true
+
+func find_spot(list: Array, it: Dictionary, dims: Vector2i) -> Vector2i:
+	for y in dims.y:
+		for x in dims.x:
+			if fits(list, it, x, y, dims):
+				return Vector2i(x, y)
+	return Vector2i(-1, -1)
+
+func _place(src: String, it: Dictionary) -> bool:
+	var list := _list(src)
+	var sp := find_spot(list, it, _dims(src))
+	if sp.x < 0:
+		return false
+	it["gx"] = sp.x
+	it["gy"] = sp.y
+	list.append(it)
+	return true
+
+func has_room(it: Dictionary) -> bool:
+	return find_spot(p["bag"], it, _dims("bag")).x >= 0
+
+## 칸을 눌러 옮기기 (가방 안에서, 또는 가방↔창고)
+func move_item(uid: int, from: String, to: String, x: int, y: int) -> bool:
+	var fl := _list(from)
+	var idx := -1
+	for i in fl.size():
+		if int(fl[i]["uid"]) == uid:
+			idx = i
+	if idx < 0:
+		return false
+	var it: Dictionary = fl[idx]
+	if not fits(_list(to), it, x, y, _dims(to), uid if from == to else -1):
+		return false
+	if from != to:
+		fl.remove_at(idx)
+		_list(to).append(it)
+	it["gx"] = x
+	it["gy"] = y
+	changed.emit()
+	return true
+
+## 큰 것부터 다시 채워 넣기. 안 들어가는 것은 돌려준다
+func _repack(src: String) -> Array:
+	var old: Array = _list(src).duplicate()
+	old.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var sa := ItemDB.size(a)
+		var sb := ItemDB.size(b)
+		return sa.x * sa.y * 10 + sa.y > sb.x * sb.y * 10 + sb.y)
+	_list(src).clear()
+	var left: Array = []
+	for it: Dictionary in old:
+		if not _place(src, it):
+			left.append(it)
+	return left
+
+func sort_grid(src: String) -> void:
+	var left := _repack(src)
+	for it: Dictionary in left:   # (일어나지 않아야 하지만) 남으면 그대로 둔다
+		_list(src).append(it)
+	changed.emit()
+
+func _all_inside(src: String) -> bool:
+	var d := _dims(src)
+	for it: Dictionary in _list(src):
+		var sz := ItemDB.size(it)
+		if int(it.get("gx", 0)) + sz.x > d.x or int(it.get("gy", 0)) + sz.y > d.y:
+			return false
+	return true
 
 func bag_up_price() -> int:
-	return 150 * (int(p.get("bag_up", 0)) + 1)
+	return 200 * (int(p.get("bag_up", 0)) + 1)
 
 func stash_up_price() -> int:
 	return 100 * (int(p.get("stash_up", 0)) + 1)
@@ -74,13 +202,16 @@ func buy_stash_up() -> bool:
 	return true
 
 func buy_bag() -> bool:
-	if int(p["gold"]) < BAG_PRICE or (p["bag"] as Array).size() >= bag_size():
+	var it := ItemDB.make("bag_pouch", 0, 1, int(p.get("uid", 100)) + 1)
+	if int(p["gold"]) < BAG_PRICE or not has_room(it):
 		return false
+	next_uid()
 	p["gold"] = int(p["gold"]) - BAG_PRICE
-	(p["bag"] as Array).append(ItemDB.make("bag_pouch", 0, 1, next_uid()))
+	_place("bag", it)
 	save()
 	changed.emit()
 	return true
+
 const POTION_PRICE := 20
 const SCROLL_PRICE := 40
 const HAIR_COLORS := [Color(0.3, 0.2, 0.14), Color(0.1, 0.1, 0.12), Color(0.72, 0.6, 0.32), Color(0.55, 0.2, 0.15), Color(0.75, 0.76, 0.8), Color(0.85, 0.5, 0.25), Color(0.45, 0.32, 0.5), Color(0.3, 0.4, 0.55), Color(0.36, 0.45, 0.3), Color(0.8, 0.55, 0.6)]
@@ -134,6 +265,22 @@ func _migrate() -> void:
 		p["stash"] = []
 	if not p.has("safe"):
 		p["safe"] = {}
+	p["bag_up"] = mini(int(p.get("bag_up", 0)), BAG_UP_MAX)
+	p["stash_up"] = mini(int(p.get("stash_up", 0)), STASH_UP_MAX)
+	# 격자 자리가 없는 예전 물건: 다시 채워 넣고, 넘치면 창고로, 그래도 넘치면 골드로
+	var need := false
+	for src: String in ["bag", "stash"]:
+		for it: Dictionary in _list(src):
+			if not it.has("gx"):
+				need = true
+		if not _all_inside(src):
+			need = true
+	if need:
+		var over := _repack("bag")
+		for it: Dictionary in over:
+			(p["stash"] as Array).append(it)
+		for it: Dictionary in _repack("stash"):
+			p["gold"] = int(p["gold"]) + ItemDB.sell_price(it)
 
 # ───────── 출격(탈출형) ─────────
 ## 이번 출격에서 얻은 것. 살아서 탈출해야 내 것이 된다.
@@ -194,14 +341,13 @@ func unequip(uid: int) -> void:
 	var eq: Dictionary = p["equip"]
 	for k in eq.keys():
 		if typeof(eq[k]) == TYPE_DICTIONARY and int(eq[k]["uid"]) == uid:
-			# 가방을 벗으면 칸이 줄어드니, 벗은 뒤에도 자리가 남는지 본다
-			var room := bag_size() - (int(eq[k].get("slots", 0)) if k == "bag" else 0)
-			if (p["bag"] as Array).size() >= room:
-				message.emit("가방에 자리가 없습니다.", Color(1, 0.6, 0.5))
-				return
 			var it: Dictionary = eq[k]
 			eq.erase(k)
-			(p["bag"] as Array).append(it)
+			# 가방을 벗으면 줄이 줄어든다: 남은 물건이 다 들어가고, 벗은 것도 넣을 자리가 있어야 한다
+			if not _all_inside("bag") or not _place("bag", it):
+				eq[k] = it
+				message.emit("가방에 자리가 없습니다. 먼저 칸을 비우세요.", Color(1, 0.6, 0.5))
+				return
 			p["hp"] = minf(float(p["hp"]), max_hp())
 			changed.emit()
 			save()
@@ -224,33 +370,39 @@ func find_stash(uid: int) -> int:
 
 func to_stash(uid: int) -> bool:
 	var i := find_bag(uid)
-	var st: Array = p["stash"]
 	if i < 0:
 		return false
-	if st.size() >= stash_size():
-		message.emit("창고가 가득 찼습니다.", Color(1, 0.6, 0.5))
+	var it: Dictionary = (p["bag"] as Array)[i]
+	var sp := find_spot(p["stash"], it, _dims("stash"))
+	if sp.x < 0:
+		message.emit("창고에 자리가 없습니다.", Color(1, 0.6, 0.5))
 		return false
-	st.append((p["bag"] as Array)[i])
 	(p["bag"] as Array).remove_at(i)
+	it["gx"] = sp.x
+	it["gy"] = sp.y
+	(p["stash"] as Array).append(it)
 	save()
 	changed.emit()
 	return true
 
 func from_stash(uid: int) -> bool:
 	var i := find_stash(uid)
-	var bag: Array = p["bag"]
 	if i < 0:
 		return false
-	if bag.size() >= bag_size():
-		message.emit("가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
+	var it: Dictionary = (p["stash"] as Array)[i]
+	var sp := find_spot(p["bag"], it, _dims("bag"))
+	if sp.x < 0:
+		message.emit("가방에 자리가 없습니다.", Color(1, 0.6, 0.5))
 		return false
-	bag.append((p["stash"] as Array)[i])
 	(p["stash"] as Array).remove_at(i)
+	it["gx"] = sp.x
+	it["gy"] = sp.y
+	(p["bag"] as Array).append(it)
 	save()
 	changed.emit()
 	return true
 
-## 안전 주머니: 한 칸. 죽어도 잃지 않는다.
+## 안전 주머니: 물건 하나(크기 상관없음). 죽어도 잃지 않는다.
 func to_safe(uid: int) -> void:
 	var i := find_bag(uid)
 	if i < 0:
@@ -259,8 +411,10 @@ func to_safe(uid: int) -> void:
 	var it: Dictionary = bag[i]
 	bag.remove_at(i)
 	var old: Dictionary = p.get("safe", {})
-	if not old.is_empty():
-		bag.append(old)
+	if not old.is_empty() and not _place("bag", old):
+		bag.append(it)
+		message.emit("가방에 자리가 없어 바꿀 수 없습니다.", Color(1, 0.6, 0.5))
+		return
 	p["safe"] = it
 	changed.emit()
 
@@ -268,10 +422,9 @@ func from_safe() -> void:
 	var old: Dictionary = p.get("safe", {})
 	if old.is_empty():
 		return
-	if (p["bag"] as Array).size() >= bag_size():
-		message.emit("가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
+	if not _place("bag", old):
+		message.emit("가방에 자리가 없습니다.", Color(1, 0.6, 0.5))
 		return
-	(p["bag"] as Array).append(old)
 	p["safe"] = {}
 	changed.emit()
 
@@ -363,11 +516,9 @@ func heal(n: float) -> void:
 	changed.emit()
 
 func add_item(it: Dictionary) -> bool:
-	var bag: Array = p["bag"]
-	if bag.size() >= bag_size():
-		message.emit("가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
+	if not _place("bag", it):
+		message.emit("가방에 자리가 없습니다.", Color(1, 0.6, 0.5))
 		return false
-	bag.append(it)
 	changed.emit()
 	return true
 
@@ -386,10 +537,19 @@ func equip(uid: int) -> void:
 	var it: Dictionary = bag[i]
 	var eq: Dictionary = p["equip"]
 	var slot: String = it["slot"]
+	var old: Dictionary = eq[slot] if eq.has(slot) and typeof(eq[slot]) == TYPE_DICTIONARY else {}
 	bag.remove_at(i)
-	if eq.has(slot) and typeof(eq[slot]) == TYPE_DICTIONARY:
-		bag.append(eq[slot])
 	eq[slot] = it
+	# 바꿔 낀 것을 가방에 넣을 자리가 있어야 한다 (가방을 바꾸면 줄 수도 달라진다)
+	var ok := _all_inside("bag") and (old.is_empty() or _place("bag", old))
+	if not ok:
+		if old.is_empty():
+			eq.erase(slot)
+		else:
+			eq[slot] = old
+		bag.append(it)
+		message.emit("가방에 자리가 없어 바꿔 낄 수 없습니다.", Color(1, 0.6, 0.5))
+		return
 	p["hp"] = minf(float(p["hp"]), max_hp())
 	changed.emit()
 	save()
