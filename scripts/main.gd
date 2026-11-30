@@ -157,7 +157,7 @@ var full_msg_ms := 0
 
 # ───────── 시야 (덕코프식): 바라보는 쪽 부채꼴 + 몸 둘레만 보인다. 벽 뒤는 안 보인다. ─────────
 const VIEW_RAYS := 120
-const VIEW_HALF := 36.0     # 부채꼴 반각(도) → 앞쪽 약 70도만 보인다
+const VIEW_HALF := 60.0     # 부채꼴 반각(도) → 앞쪽 약 120도만 보인다
 const VIEW_RANGE := 15.0    # 부채꼴 거리(m)
 const VIEW_NEAR := 1.3      # 내 몸 자리만 (등 뒤는 안 보인다)
 var view_on := false
