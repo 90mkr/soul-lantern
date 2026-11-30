@@ -62,7 +62,7 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 	is_boss = tid == "boss"
 	# 층이 깊어지면 표시 레벨은 오르지만, 강함은 「층 배율」로 따로 곱한다:
 	# 생명·공격에 각각 √층수 → 둘을 곱한 전투의 무게가 2층 2배, 3층 3배…
-	var dk: float = Game.depth_power()
+	var dk: float = Game.depth_power()   # = √(층수 × 출격 보상 배율)
 	var lvk := float(maxi(1, level - (Game.depth() - 1)) - 1)
 	max_hp = roundf((float(t["hp"]) * (1.0 + 0.28 * lvk) if not is_boss else float(t["hp"])) * dk)
 	hp = max_hp
@@ -112,6 +112,44 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 		add_child(l)
 		boss_light = l
 
+# ───────── 시야를 이용하는 몬스터 ─────────
+## 잠복꾼: 모퉁이 너머·문 옆 사각에 숨어 가만히 기다린다. 모퉁이를 돌아 마주치는 순간 덮친다.
+##   미리 고개를 돌려 모퉁이 너머를 보면(시야에 들어오면) 숨어 있는 게 보이므로 대비할 수 있다.
+## 그림자 추적자: 내가 안 보고 있을 때만 다가온다. 쳐다보면 그 자리에 멈춘다. 오래 쳐다보면 정체를 드러내고 덤빈다.
+const LURK_TRIGGER := 3.4
+var lurker := false
+var stalker := false
+var quick_first := false   # 덮칠 때 첫 공격은 예고가 짧다
+var stare_t := 0.0
+
+func make_lurker(look: Vector3) -> void:
+	lurker = true
+	state = "lurk"
+	if look.length() > 0.01:
+		facing = look.normalized()
+		rotation.y = atan2(facing.x, facing.z)
+
+func make_stalker() -> void:
+	stalker = true
+	state = "stalk"
+	if vis is ModelActor:
+		(vis as ModelActor).set_tint(Color(0.62, 0.58, 0.82))
+
+## 숨어 있다가 덮친다
+func spring_at(pl: Player) -> void:
+	state = "chase"
+	burst_t = 0.9
+	hunt_t = 10.0
+	cd = 0.0
+	quick_first = true
+	var d := pl.position - position
+	d.y = 0
+	if d.length() > 0.01:
+		facing = d.normalized()
+	main.add_floater(position + Vector3(0, 2.0, 0), "기습!", Color(1.0, 0.45, 0.35), true)
+	main.sfx.play("shout", -4.0, 1.2)
+	main.add_shake(0.25)
+
 ## 「?」 방의 성난 무덤지기: 보통 무덤지기보다 훨씬 세다
 var mega := false
 func make_mega() -> void:
@@ -122,6 +160,10 @@ func make_mega() -> void:
 	def += 2.0
 
 func display_name() -> String:
+	if stalker:
+		return "그림자 추적자"
+	if lurker and state == "lurk":
+		return "숨은 " + String(t["name"])
 	if mega:
 		return "성난 " + String(t["name"])
 	return ("정예 " if elite else "") + String(t["name"])
@@ -175,6 +217,36 @@ func _process(delta: float) -> void:
 		_clear_tele()
 	burst_t -= delta
 	hunt_t -= delta
+	if state == "lurk":
+		vis.moving = false
+		# 모퉁이를 돌아 사이에 벽이 없어지는 순간 덮친다 (바로 옆까지 오면 무조건)
+		if not pl.dead and (dist < 1.7 or (dist < LURK_TRIGGER and zone.line_clear(position, pl.position, 0.2))):
+			spring_at(pl)
+		return
+	if state == "stalk":
+		if pl.dead or dist > 40.0:
+			state = "idle"
+			return
+		if dist > 0.01:
+			facing = to_p / dist
+		if main.can_see(position, radius + 0.3):
+			# 쳐다보면 멈춘다. 오래 쳐다보거나 너무 가까우면 정체를 드러낸다
+			vis.moving = false
+			stare_t += delta
+			if stare_t > 2.6 or dist < 2.0:
+				stalker = false
+				state = "chase"
+				hunt_t = 8.0
+				main.add_floater(position + Vector3(0, 2.0, 0), "들켰다!", Color(0.8, 0.7, 1.0), false)
+		else:
+			stare_t = maxf(0.0, stare_t - delta)
+			if dist <= float(t["range"]) * 0.9 and cd <= 0.0:
+				_start_attack(pl)
+			else:
+				_move(facing, float(t["speed"]) * 1.1, delta)
+				vis.moving = true
+		rotation.y = lerp_angle(rotation.y, atan2(facing.x, facing.z), minf(1.0, delta * 12.0))
+		return
 	if state == "idle" and dist > 34.0:
 		vis.moving = false   # 아주 멀리 있으면 돌아다니지 않고 쉰다 (넓은 미궁 렉 줄이기)
 		return
@@ -245,6 +317,9 @@ func _start_attack(pl: Player) -> void:
 	state = "windup"
 	state_t = 0.0
 	cur_windup = float(t["windup"])
+	if quick_first:
+		quick_first = false
+		cur_windup *= 0.55   # 덮치는 첫 공격: 예고가 짧다 (그래도 완벽한 방어는 된다)
 	attack_kind = "swing"
 	if is_boss:
 		if not summoned and hp < max_hp * 0.5:
@@ -329,8 +404,10 @@ func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock
 			_clear_tele()
 			state = "chase"
 			cd = 0.8
-	if state == "idle":
+	if state == "idle" or state == "lurk" or state == "stalk":
 		state = "chase"
+		stalker = false
+		hunt_t = 8.0
 	if hp <= 0.0:
 		dead = true
 		_clear_tele()

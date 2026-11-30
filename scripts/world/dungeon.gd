@@ -151,6 +151,7 @@ func _build_rooms() -> void:
 		if can_stand(rp, 0.45):
 			_make_rift(rp)
 	_place_hazards(exit_rooms + [far])
+	_place_lurkers()
 	# 몬스터
 	for i in range(1, rooms.size()):
 		var r: Rect2i = rooms[i]
@@ -194,11 +195,82 @@ func _free_spot(p: Vector3) -> bool:
 			return false
 	return true
 
+## 잠복꾼 자리 찾기: 다가오는 쪽(back)에서는 벽에 가려 안 보이고, 모퉁이(corner)에 서면 바로 보이는 자리
+func _lurk_ok(spot: Vector3, corner: Vector3, back: Vector3) -> bool:
+	if not can_stand(spot, 0.45) or not can_stand(back, 0.3) or not can_stand(corner, 0.3):
+		return false
+	if spot.distance_to(spawn) < 14.0 or spot.distance_to(stairs_pos) < 4.0:
+		return false
+	for it: Dictionary in interactables:
+		if (it["pos"] as Vector3).distance_to(spot) < 4.0:
+			return false
+	for m in monsters:
+		if (m as Monster).position.distance_to(spot) < 2.5:
+			return false
+	return not line_clear(back, spot, 0.05) and line_clear(corner, spot, 0.2)
+
+func _cell(x: float, z: float) -> Vector3:
+	return Vector3(floorf(x) + 0.5, 0, floorf(z) + 0.5)
+
+## 모퉁이 잠복꾼 놓기: 복도가 꺾이는 곳 너머, 방 문 옆 사각
+func _place_lurkers() -> void:
+	var want := 8
+	if Game.has_mod("traps"):
+		want += 4
+	if Game.has_mod("quiet"):
+		want /= 2
+	var cands: Array = []   # [자리, 바라볼 쪽]
+	for tr: Array in turns:
+		var ax: int = tr[0]
+		var az: int = tr[1]
+		var bx: int = tr[2]
+		var bz: int = tr[3]
+		var sx := signi(bx - ax)
+		var sz := signi(bz - az)
+		var corner := _cell(bx + 0.5 + 0.5, az + 0.5 + 0.5)
+		# 가로로 오다가 꺾여 세로로 가는 길: 세로 쪽 2~3칸 안에 숨는다
+		cands.append([_cell(bx + 0.5 + 0.5 * float(randi() % 2), az + 1 + sz * randi_range(3, 4)), Vector3(0, 0, -sz), corner, _cell(bx + 1 - sx * 6, az + 1)])
+		# 반대로, 세로에서 와서 가로로 가는 쪽 (꺾이기 전 가로 복도 안쪽)
+		cands.append([_cell(bx + 1 - sx * randi_range(3, 4), az + 0.5 + 0.5 * float(randi() % 2)), Vector3(sx, 0, 0), corner, _cell(bx + 1, az + 1 + sz * 6)])
+	# 방 문 옆: 문(방 바로 바깥의 열린 칸)으로 들어오는 사람 옆 벽에 붙어 있다
+	for r in rooms:
+		for side in 4:
+			var door := Vector2i(-1, -1)
+			var cnt := 0
+			var side_len := r.size.x if side < 2 else r.size.y
+			for i in side_len:
+				var c := Vector2i(r.position.x + i, r.position.y - 1) if side == 0 else (Vector2i(r.position.x + i, r.end.y) if side == 1 else (Vector2i(r.position.x - 1, r.position.y + i) if side == 2 else Vector2i(r.end.x, r.position.y + i)))
+				if not is_blocked(c.x, c.y):
+					cnt += 1
+					door = c
+			if cnt == 0 or cnt > 3:
+				continue
+			var inward := [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0)][side] as Vector2i
+			var along := Vector2i(1, 0) if side < 2 else Vector2i(0, 1)
+			var sgn := 1 if randf() < 0.5 else -1
+			var sp := door + inward * 1 + along * sgn * (2 + cnt)
+			var dc := Vector3(door.x + 0.5, 0, door.y + 0.5)
+			cands.append([Vector3(sp.x + 0.5, 0, sp.y + 0.5), Vector3(-along.x * sgn, 0, -along.y * sgn), dc + Vector3(inward.x, 0, inward.y), dc - Vector3(inward.x, 0, inward.y) * 4.0])
+	cands.shuffle()
+	var made := 0
+	for c: Array in cands:
+		if made >= want:
+			break
+		if not _lurk_ok(c[0], c[2], c[3]):
+			continue
+		var types := ["skeleton", "thief"] if base_level() >= 2 else ["skeleton", "rat"]
+		var m: Monster = main.spawn_monster(types[randi() % types.size()], floor_no, c[0], false)
+		m.make_lurker(c[1])
+		made += 1
+	lurker_count = made
+
+var lurker_count := 0
+
 ## 함정과 매복 지점 놓기
 func _place_hazards(skip_rooms: Array) -> void:
 	var many := Game.has_mod("traps")
 	var trap_n := 52 if many else 26
-	var amb_n := (26 if many else 16) / (2 if Game.has_mod("quiet") else 1)
+	var amb_n := (12 if many else 7) / (2 if Game.has_mod("quiet") else 1)   # 매복(금 간 바닥)은 가끔만
 	# 독가스: 방 여러 곳에 가스 분출구
 	if Game.has_mod("gas"):
 		var gas_rooms: Array = range(1, rooms.size())
@@ -275,11 +347,15 @@ func _place_hazards(skip_rooms: Array) -> void:
 			add_trap("flame", p2, along if randf() < 0.5 else -along)
 		made += 1
 
+var turns: Array = []   # 복도 꺾이는 곳 {ax, az, bx, bz}
+
 func _corridor(a: Vector3, b: Vector3) -> void:
 	var ax := int(a.x)
 	var az := int(a.z)
 	var bx := int(b.x)
 	var bz := int(b.z)
+	if ax != bx and az != bz:
+		turns.append([ax, az, bx, bz])
 	for x in range(mini(ax, bx), maxi(ax, bx) + 2):
 		set_block(x, az, false)
 		set_block(x, az + 1, false)

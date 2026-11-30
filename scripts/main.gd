@@ -57,6 +57,8 @@ func _ready() -> void:
 	hud.show_title()
 	if OS.get_cmdline_user_args().has("--autotest"):
 		_autotest()
+	elif OS.get_cmdline_user_args().has("--updtest"):
+		_updtest()
 	elif OS.get_cmdline_user_args().has("--depthtest"):
 		_depthtest_alone()
 
@@ -168,10 +170,11 @@ var full_msg_ms := 0
 
 # ───────── 시야 (덕코프식): 바라보는 쪽 부채꼴 + 몸 둘레만 보인다. 벽 뒤는 안 보인다. ─────────
 const VIEW_RAYS := 120
-const VIEW_HALF := 75.0     # 부채꼴 반각(도) → 앞쪽 약 150도만 보인다
+const VIEW_HALF := 60.0     # 부채꼴 반각(도) → 앞쪽 120도만 보인다
 const VIEW_RANGE := 15.0    # 부채꼴 거리(m)
 const VIEW_NEAR := 2.2      # 몸 둘레 원 시야 (덕코프처럼 내 주변은 둥글게 보인다)
 var view_on := false
+var test_look := Vector3.ZERO   # 점검용: 바라보는 방향 고정
 var view_ang := 0.0
 var view_d := PackedFloat32Array()
 var seen_t := 0.0
@@ -187,7 +190,9 @@ func _vision_tick(delta: float) -> void:
 		return
 	# 보는 방향: PC는 마우스 쪽, 그 밖에는 캐릭터가 보는 쪽
 	var want := atan2(player.facing.x, player.facing.z)
-	if hud.pc_mode and not hud.has_modal() and not test_auto:
+	if test_look != Vector3.ZERO:
+		want = atan2(test_look.x, test_look.z)
+	elif hud.pc_mode and not hud.has_modal() and not test_auto:
 		var mg := mouse_ground() - player.position
 		if Vector2(mg.x, mg.z).length() > 0.6:
 			want = atan2(mg.x, mg.z)
@@ -295,6 +300,7 @@ func ask_raid(map_id: String) -> void:
 func start_raid(map_id: String) -> void:
 	var info: Dictionary = RAID_INFO[map_id]
 	player.rebuild_visual()
+	last_fight_ms = 0
 	Game.start_raid(map_id, float(info["oil"]))
 	dark_spawn_t = 0.0
 	goto_zone(map_id, floor_level())
@@ -376,7 +382,15 @@ func extract() -> void:
 	goto_zone("village")
 	var lvs := int(r.get("levels", 0))
 	var deep_txt := " (깊이 내려간 보너스 +%d 포함)" % int(r.get("deep_gain", 0)) if int(r.get("deep_gain", 0)) > 0 else ""
-	var txt := "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n내려간 층  %d층\n도달한 미궁 레벨  %d\n얻은 메인 경험치  +%d%s\n주운 장비  %d개 (가방에 있음)" % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("depth", 1)), int(r.get("rlv", 1)), int(r.get("gain_exp", 0)), deep_txt, int(r.get("items", 0))]
+	var txt := ("출격 배율  %s ×%s\n" % [String(r.get("risk_name", "보통")), str(r.get("risk", 1.0))] if float(r.get("risk", 1.0)) > 1.0 else "") + "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n내려간 층  %d층\n도달한 미궁 레벨  %d\n얻은 메인 경험치  +%d%s\n주운 장비  %d개 (가방에 있음)" % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("depth", 1)), int(r.get("rlv", 1)), int(r.get("gain_exp", 0)), deep_txt, int(r.get("items", 0))]
+	var vals := 0
+	var vgold := 0
+	for vb: Dictionary in Game.p["bag"]:
+		if ItemDB.is_valuable(vb):
+			vals += 1
+			vgold += ItemDB.sell_price(vb)
+	if vals > 0:
+		txt += "\n가져온 귀중품  %d개 (상인에게 팔면 %d 골드)" % [vals, vgold]
 	if lvs > 0:
 		txt += "\n\n메인 레벨이 %d 올랐습니다! 능력 포인트 %d개를 쓸 수 있습니다." % [lvs, Game.skill_points()]
 	var opts: Array = [["확인", Callable()]]
@@ -400,6 +414,9 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	var cnt: int = [randi_range(1, 2), randi_range(2, 3), randi_range(3, 4)][tier]
 	# 좋은 물건이 나올 확률은 층수만큼 곱한다 (2층 2배, 3층 3배…)
 	var dm: float = Game.depth_mult()
+	# 귀중품: 상자 등급이 좋을수록 잘 들어 있다
+	if randf() < minf(0.9, [0.1, 0.2, 0.4][tier] * sqrt(dm)):
+		Game.fill_loot(items, ItemDB.random_valuable(Game.next_uid(), dm * (1.0 + float(tier))))
 	for i in cnt:
 		Game.fill_loot(items, ItemDB.random_drop(lv, clampf([0.12, 0.5, 0.6][tier] * dm, 0.0, 0.95), Game.next_uid(), clampf([0.0, 0.04, 0.35][tier] * dm, 0.0, 0.8)))
 	return items
@@ -484,7 +501,25 @@ func nearest_monster(pos: Vector3, max_d: float) -> Monster:
 			best = m
 	return best
 
+## 마지막으로 싸운 시각: 싸우는 중에는 능력 고르기 창을 자동으로 띄우지 않는다 (막 누르다 잘못 고르는 일 방지)
+var last_fight_ms := 0
+
+func in_combat() -> bool:
+	if Time.get_ticks_msec() - last_fight_ms < 1800:
+		return true
+	if hud.attack_held or Input.is_physical_key_pressed(KEY_A) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		return true
+	for m: Monster in zone.monsters:
+		if m.dead or m.state == "idle" or m.state == "lurk" or m.state == "stalk":
+			continue
+		# 보이는 곳에서 덤비는 놈, 또는 아주 가까이 붙은 놈만 친다 (벽 너머에서 길을 못 찾는 놈 때문에 창이 영영 안 뜨는 일 방지)
+		var md := m.position.distance_to(player.position)
+		if md < 4.5 or (md < 14.0 and m.visible):
+			return true
+	return false
+
 func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) -> void:
+	last_fight_ms = Time.get_ticks_msec()
 	var r := Game.roll(Game.atk() * player.atk_mult(), mult, m.def, 0.1 + 0.08 * float(Game.perk("crit")))
 	var crit := bool(r["crit"])
 	var hit_pos := m.position + Vector3(0, 0.95 * m.vis.base_s, 0)
@@ -534,6 +569,7 @@ func hitstop(sec: float) -> void:
 	hitstop_until = maxi(hitstop_until, Time.get_ticks_msec() + int(sec * 1000.0))
 
 func on_player_hurt(ratio: float) -> void:
+	last_fight_ms = Time.get_ticks_msec()
 	hurt_flash = clampf(0.45 + ratio * 3.0, 0.45, 1.0)
 	add_shake(0.16 + minf(0.25, ratio * 1.2))
 	hitstop(0.06)
@@ -627,6 +663,8 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.5, Game.next_uid()))
 		if randf() < 0.4:
 			spawn_drop("potion", m.position, 1)
+		if randf() < minf(0.45, 0.12 * sqrt(Game.depth_mult())):
+			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
 		add_shake(0.2)
 		return
 	var g: Array = tt["gold"]
@@ -638,6 +676,8 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.6, Game.next_uid(), clampf((0.3 if m.mega else 0.1) * Game.depth_mult(), 0.0, 0.8)))
 		for i in 2:
 			spawn_drop("potion", m.position, 1)
+		for i in (2 if m.mega else 1):
+			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 2.0))
 		add_shake(0.5)
 		Game.message.emit("%s를 쓰러뜨렸습니다!" % m.display_name(), Color(1.0, 0.85, 0.4))
 		if zone is DungeonZone:
@@ -646,6 +686,9 @@ func on_monster_dead(m: Monster) -> void:
 		return
 	if randf() < 0.75:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])) + zone.floor_no)
+	# 귀중품: 드물게 (좋은 물건 배율만큼 조금씩 더)
+	if randf() < minf(0.1, 0.015 * sqrt(Game.depth_mult())):
+		spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
 	var item_chance := 0.012 * Game.depth_mult()   # 장비는 주로 상자·정예·보스에서 (깊은 층일수록 조금 더)
 	if randf() < item_chance:
 		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, clampf((0.22 if zone.is_dark else 0.12) * Game.depth_mult(), 0.0, 0.9), Game.next_uid()))
@@ -662,6 +705,7 @@ func open_rift(pos: Vector3) -> void:
 	for i in randi_range(2, 3):
 		spawn_drop("item", pos, 0, ItemDB.random_drop(zone.floor_no + 1, 0.5, Game.next_uid()))
 	spawn_drop("potion", pos, 1)
+	spawn_drop("item", pos, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 1.5))
 
 func on_player_dead() -> void:
 	if hud.modal_kind == "inventory":
@@ -749,8 +793,13 @@ func _ambush_tick(delta: float) -> void:
 				var sp2 := hidden_spot(7.0, 11.0)
 				if sp2 != Vector3.INF:
 					var types := ["skeleton", "thief", "archer"] if zone.floor_no >= 2 else ["rat", "skeleton"]
-					var m2 := spawn_monster(types[randi() % types.size()], zone.floor_no, sp2, false)
-					_pounce(m2, 0.0)
+					if randf() < 0.5:
+						# 그림자 추적자: 내가 안 보고 있을 때만 다가온다. 쳐다보면 멈춘다
+						var st := spawn_monster("thief", zone.floor_no, sp2, false)
+						st.make_stalker()
+					else:
+						var m2 := spawn_monster(types[randi() % types.size()], zone.floor_no, sp2, false)
+						_pounce(m2, 0.0)
 var hunt_spawn_t := 30.0
 
 ## 경보 문양: 주변 몬스터가 전부 몰려온다
@@ -962,7 +1011,7 @@ func _pickup(d: Drop) -> void:
 		"item":
 			var it: Dictionary = d.item
 			var eq: Dictionary = Game.p["equip"]
-			if not eq.has(it["slot"]):
+			if ItemDB.SLOTS.has(String(it["slot"])) and not eq.has(it["slot"]):
 				eq[it["slot"]] = it
 				Game.changed.emit()
 				Game.message.emit("%s 획득 · 바로 장착했습니다." % ItemDB.title(it), ItemDB.color(it))
@@ -979,6 +1028,8 @@ func _pickup(d: Drop) -> void:
 			sfx.play("item", -3.0)
 			if Game.in_raid():
 				Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
+				if ItemDB.is_valuable(it):
+					Game.raid["valuables"] = int(Game.raid.get("valuables", 0)) + 1
 	drops.erase(d)
 	d.queue_free()
 
@@ -1070,7 +1121,7 @@ func _update_intent() -> void:
 	var pc: bool = hud.pc_mode
 	var mv: Vector2 = hud.touch_move
 	var attack: bool = hud.attack_held or Input.is_physical_key_pressed(KEY_J)
-	var block: bool = hud.block_held or Input.is_physical_key_pressed(KEY_K) or Input.is_physical_key_pressed(KEY_SPACE)
+	var block: bool = hud.block_held or Input.is_physical_key_pressed(KEY_SPACE)
 	var manual := false
 	var now := Time.get_ticks_msec()
 	# 방향키 이동(찍어 둔 이동은 취소)
@@ -1182,6 +1233,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			pending_interact = {}
 		KEY_B, KEY_I, KEY_TAB: hud.show_inventory()
 		KEY_F1: hud.show_guide = not hud.show_guide
+		KEY_K: hud.show_job_skills()
+		KEY_C: hud.open_perk_choice()
 		KEY_ESCAPE: hud.show_menu()
 
 # ───────── 자동 점검(개발용): 화면을 찍어 확인한다 ─────────
@@ -1197,6 +1250,232 @@ func _shot(shot_name: String) -> void:
 
 func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec, true).timeout
+
+func _key(kc: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = kc
+	ev.keycode = kc
+	ev.pressed = true
+	hud._input(ev)
+
+## 이번 보완(능력 선택창·시야·잠복꾼·추적자·복리 능력·K 설명·보상 배율·귀중품) 점검
+func _updtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.5)
+	# ── 복리 능력
+	var line := ""
+	for n in [1, 3, 5, 10]:
+		line += " atk%d=%.1f%% hp%d=%.0f def%d=%.1f" % [n, Game.skill_value_at("atk", n), n, Game.skill_value_at("hp", n), n, Game.skill_value_at("def", n)]
+	print("T skills", line, " | oil5=", Game.skill_value_at("oil", 5), " bag3=", Game.skill_value_at("bag", 3))
+	Game.p["level"] = 12
+	for i in 5:
+		Game.skill_up("atk")
+	print("T skills atk rank=", Game.skill("atk"), " atk=", snappedf(Game.atk(), 0.01), " (8+4)*(1+", Game.skill_val("atk") / 100.0, ")")
+	hud.show_skills()
+	await _wait(0.3)
+	await _shot("u1_skills")
+	Game.skill_reset()
+	Game.p["level"] = 1
+	hud.close_modal()
+	# ── 보상 배율 고르기 화면
+	Game.p["risk_i"] = 2
+	ask_raid("dungeon")
+	await _wait(0.5)
+	await _shot("u2_pick_risk")
+	hud.close_modal()
+	# ── 배율별 몬스터 세기·상자 등급·귀중품
+	for ri in [0, 3]:
+		Game.p["risk_i"] = ri
+		start_raid("dungeon")
+		hud.close_modal()
+		Game.raid["mods"] = []
+		var dz := zone as DungeonZone
+		var vc := 0
+		var vv := 0
+		var tot := 0
+		for k in 300:
+			for it: Dictionary in roll_chest(Vector3(1, 0, 1), k % 3):
+				tot += 1
+				if ItemDB.is_valuable(it):
+					vc += 1
+					vv += ItemDB.sell_price(it)
+		print("T risk ", Game.raid["risk_name"], " x", Game.risk(), " power=", snappedf(Game.depth_power(), 0.01), " ", _mon_stats(), " tier ", _tier_stats(dz), " chest_valuables=", vc, "/300 avg_value=", vv / maxi(1, vc), " lurkers=", dz.lurker_count)
+		Game.raid["gold"] = 0
+		Game.p["potions"] = 3
+		extract()
+		hud.close_modal()
+	Game.p["risk_i"] = 0
+	# ── 귀중품: 가방에 넣고 팔기
+	for sb: Dictionary in (Game.p["bag"] as Array).duplicate():
+		Game.discard(int(sb["uid"]))
+	for i in 5:
+		Game.add_item(ItemDB.random_valuable(Game.next_uid(), 3.0))
+	var eqok := true
+	for vb: Dictionary in Game.p["bag"]:
+		eqok = eqok and not Game.equip(int(vb["uid"]))
+	hud.show_inventory()
+	await _wait(0.3)
+	if (Game.p["bag"] as Array).size() > 0:
+		hud._select_item(int(Game.p["bag"][0]["uid"]), "bag")
+		await _wait(0.2)
+	await _shot("u3_bag_valuables")
+	hud.close_modal()
+	var g0 := int(Game.p["gold"])
+	var expect := 0
+	hud._shop_sell_open()
+	for vb2: Dictionary in (Game.p["bag"] as Array).duplicate():
+		expect += ItemDB.sell_price(vb2)
+		hud._quick(int(vb2["uid"]), "bag")
+	await _wait(0.2)
+	await _shot("u4_sell_valuables")
+	hud._sell_all()
+	print("T valuables cannot_equip=", eqok, " sold +", int(Game.p["gold"]) - g0, " expect=", expect, " bag=", (Game.p["bag"] as Array).size())
+	hud.close_modal()
+	# ── 출격: 시야·잠복꾼·추적자·능력 선택창
+	start_raid("dungeon")
+	hud.close_modal()
+	Game.raid["mods"] = []
+	player.invuln = 99.0
+	var dz2 := zone as DungeonZone
+	var lurkers: Array = []
+	for m: Monster in zone.monsters:
+		if m.lurker:
+			lurkers.append(m)
+	var amb := zone.ambushes.size()
+	print("T lurkers=", lurkers.size(), " ambush_spots=", amb, " turns=", dz2.turns.size())
+	# K 설명창
+	_key_unhandled(KEY_K)
+	await _wait(0.3)
+	await _shot("u5_job_skills")
+	print("T K modal=", hud.modal_kind)
+	_key_unhandled(KEY_K)
+	print("T K again modal=", hud.modal_kind)
+	# 시야 화면
+	test_look = Vector3(1, 0, 0)
+	await _wait(0.8)
+	await _shot("u6_vision120")
+	# 잠복꾼: 모퉁이 뒤에서 걸어 들어가 본다
+	var sprung := 0
+	var tried := 0
+	for lm: Monster in lurkers:
+		if tried >= 4 or not is_instance_valid(lm):
+			break
+		# 잠복꾼에게서 6~9칸 떨어져 있고 벽에 가려 안 보이지만 걸어서 갈 수 있는 자리
+		var start := Vector3.INF
+		for a in 64:
+			var ang := TAU * float(a) / 64.0
+			for rr: float in [7.0, 8.0, 6.0, 9.0]:
+				var c := lm.position + Vector3(sin(ang), 0, cos(ang)) * rr
+				c = Vector3(floorf(c.x) + 0.5, 0, floorf(c.z) + 0.5)
+				if zone.can_stand(c, 0.45) and not zone.line_clear(c, lm.position, 0.05):
+					var pth := zone.find_path(c, lm.position, Player.RADIUS)
+					if pth.size() > 0 and pth.size() < 6:
+						start = c
+						break
+			if start != Vector3.INF:
+				break
+		if start == Vector3.INF:
+			continue
+		tried += 1
+		player.position = start
+		cam_target = start
+		await _wait(0.4)
+		var seen_far := lm.visible
+		move_path = zone.find_path(player.position, lm.position, Player.RADIUS)
+		var t0 := 0.0
+		var spring_d := -1.0
+		while t0 < 6.0:
+			test_look = (lm.position - player.position).normalized() if (lm.position - player.position).length() > 0.1 else test_look
+			await _wait(0.05)
+			t0 += 0.05
+			if lm.state != "lurk":
+				spring_d = lm.position.distance_to(player.position)
+				break
+		if spring_d >= 0.0:
+			sprung += 1
+			move_path.clear()
+			if sprung == 1:
+				await _wait(0.12)
+				await _shot("u7_lurker_spring")
+		print("T lurker ", tried, " hidden_from_start=", not seen_far, " sprung_at=", snappedf(spring_d, 0.1), " state=", lm.state, " quick=", lm.quick_first, " end_dist=", snappedf(lm.position.distance_to(player.position), 0.1), " los=", zone.line_clear(lm.position, player.position, 0.2), " path_left=", move_path.size())
+	# 추적자: 등 뒤에 두고 안 보면 다가오고, 쳐다보면 멈춘다
+	for m3: Monster in zone.monsters:
+		if m3.position.distance_to(player.position) < 14.0:
+			m3.queue_free()
+			zone.monsters.erase(m3)
+	test_look = Vector3(1, 0, 0)
+	await _wait(0.3)
+	var sp := player.position - Vector3(1, 0, 0) * 7.0
+	sp = Vector3(floorf(sp.x) + 0.5, 0, floorf(sp.z) + 0.5)
+	if not zone.can_stand(sp, 0.45) or not zone.line_clear(sp, player.position, 0.3):
+		sp = hidden_spot(6.0, 9.0)
+	if sp != Vector3.INF:
+		var st := spawn_monster("thief", zone.floor_no, sp, false)
+		st.make_stalker()
+		test_look = (player.position - sp).normalized()   # 추적자 반대쪽(앞)을 본다 → 등 뒤
+		test_look.y = 0
+		await _wait(0.3)
+		var d0 := st.position.distance_to(player.position)
+		await _wait(1.0)
+		var d1 := st.position.distance_to(player.position)
+		test_look = (st.position - player.position).normalized()
+		await _wait(0.4)
+		var d2 := st.position.distance_to(player.position)
+		await _wait(1.0)
+		var d3 := st.position.distance_to(player.position)
+		await _shot("u8_stalker_seen")
+		print("T stalker unseen ", snappedf(d0, 0.1), "->", snappedf(d1, 0.1), " | seen ", snappedf(d2, 0.1), "->", snappedf(d3, 0.1), " state=", st.state, " visible=", st.visible)
+		await _wait(2.0)
+		print("T stalker after stare state=", st.state)
+	# 능력 선택창: 싸우는 중에는 안 뜨고, 조용해지면 뜨고, 뜬 직후에는 눌러도 안 고른다
+	test_look = Vector3.ZERO
+	for m4: Monster in zone.monsters.duplicate():
+		if m4.position.distance_to(player.position) < 20.0:
+			m4.queue_free()
+			zone.monsters.erase(m4)
+	Game.raid["pending"] = 0
+	Game.add_run_exp(Game.run_exp_need() + 1.0)
+	for i in 8:
+		last_fight_ms = Time.get_ticks_msec()
+		await _wait(0.15)
+	print("T perk during fight modal=", hud.modal_kind, " button=", hud.btn_perk.visible)
+	await _shot("u9_perk_button")
+	last_fight_ms = 0
+	var tw := 0
+	while hud.modal_kind != "perk" and tw < 200:
+		await get_tree().process_frame
+		tw += 1
+	print("T perk after calm modal=", hud.modal_kind)
+	var pk0 := str(Game.raid["perks"])
+	print("T perk lock left ms=", hud.perk_lock_ms - Time.get_ticks_msec())
+	_key(KEY_1)
+	print("T perk locked press -> taken=", str(Game.raid["perks"]) != pk0, " modal=", hud.modal_kind)
+	await _shot("u10_perk_locked")
+	await _wait(0.8)
+	_key(KEY_1)
+	print("T perk after lock press -> taken=", str(Game.raid["perks"]) != pk0, " modal=", hud.modal_kind)
+	# 단추로 직접 열기 (싸우는 중에도)
+	Game.add_run_exp(Game.run_exp_need() + 1.0)
+	last_fight_ms = Time.get_ticks_msec()
+	hud.open_perk_choice()
+	print("T perk manual open modal=", hud.modal_kind)
+	hud.close_modal()
+	Game.raid["pending"] = 0
+	print("UPDTEST DONE")
+	get_tree().quit()
+
+func _key_unhandled(kc: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = kc
+	ev.keycode = kc
+	ev.pressed = true
+	if hud.modal != null:
+		hud._input(ev)
+	else:
+		_unhandled_key_input(ev)
 
 ## 층 이동 점검만 따로 돌리기
 func _depthtest_alone() -> void:
@@ -1524,7 +1803,8 @@ func _autotest() -> void:
 	hud.close_modal()
 	Game.raid["pending"] = 0
 	Game.add_run_exp(Game.run_exp_need() + 1.0)
-	await _wait(0.4)
+	hud.open_perk_choice()   # 싸우는 중에는 저절로 안 뜨므로 단추를 누른 것처럼 연다
+	await _wait(0.9)
 	await _shot("07a_perk_choice")
 	print("T perk modal=", hud.modal_kind, " offer=", Game.raid.get("offer"), " rlv=", Game.run_level())
 	hud._reroll_perk()

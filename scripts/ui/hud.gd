@@ -27,6 +27,9 @@ var btn_bag: Button
 var btn_auto: Button
 var btn_return: Button
 var btn_prompt: Button
+var btn_perk: Button
+var calm_t := 0.0
+var perk_lock_ms := 0
 var cur_interact: Dictionary = {}
 var zone_title := ""
 var title_t := 99.0
@@ -63,6 +66,25 @@ func _ready() -> void:
 	btn_prompt.pressed.connect(do_interact)
 	btn_prompt.visible = false
 	add_child(btn_prompt)
+	btn_perk = Button.new()
+	btn_perk.focus_mode = Control.FOCUS_NONE
+	btn_perk.add_theme_font_override("font", font_b)
+	btn_perk.add_theme_font_size_override("font_size", 15)
+	btn_perk.add_theme_color_override("font_color", Color(1.0, 0.9, 0.5))
+	var pst := StyleBoxFlat.new()
+	pst.bg_color = Color(0.32, 0.24, 0.06, 0.92)
+	pst.border_color = Color(1.0, 0.85, 0.4)
+	pst.set_border_width_all(1)
+	pst.set_corner_radius_all(4)
+	pst.content_margin_left = 16
+	pst.content_margin_right = 16
+	pst.content_margin_top = 3
+	pst.content_margin_bottom = 3
+	for stn: String in ["normal", "hover", "pressed"]:
+		btn_perk.add_theme_stylebox_override(stn, pst)
+	btn_perk.pressed.connect(open_perk_choice)
+	btn_perk.visible = false
+	add_child(btn_perk)
 	Game.message.connect(add_log)
 	intro = Control.new()
 	intro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -194,9 +216,9 @@ func _draw_vision(p: Player) -> void:
 	var pp := p.position + Vector3(0, 0.05, 0)
 	var uvs := PackedVector2Array()
 	var half := deg_to_rad(main.VIEW_HALF)
-	var feather_a := deg_to_rad(11.0)       # 부채꼴 가장자리가 번지는 각도
-	var r0: float = main.VIEW_NEAR * 0.55    # 원: 여기까지는 완전히 밝다
-	var r1: float = main.VIEW_NEAR * 1.5     # 여기부터 완전히 어둡다
+	var feather_a := deg_to_rad(7.0)        # 부채꼴 가장자리가 번지는 각도
+	var r0: float = main.VIEW_NEAR * 0.82    # 원: 여기까지는 완전히 밝다
+	var r1: float = main.VIEW_NEAR * 1.18    # 여기부터 완전히 어둡다 (번지는 폭을 좁게)
 	var arc := TAU - half * 2.0
 	var steps := 72
 	var p0 := PackedVector2Array()
@@ -329,12 +351,19 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = (event as InputEventKey).physical_keycode
 		if modal != null and modal_kind == "perk":
+			if Time.get_ticks_msec() < perk_lock_ms:
+				get_viewport().set_input_as_handled()   # 막 뜬 창: 잠깐은 눌러도 안 고른다
+				return
 			var offer: Array = Game.raid.get("offer", [])
 			var pi := [KEY_1, KEY_2, KEY_3].find(kc)
 			if pi >= 0 and pi < offer.size():
 				_take_perk(String(offer[pi]))
 			elif kc == KEY_R:
 				_reroll_perk()
+			get_viewport().set_input_as_handled()
+			return
+		if modal != null and modal_kind == "jobskills" and kc == KEY_K:
+			close_modal()
 			get_viewport().set_input_as_handled()
 			return
 		if modal != null and kc == KEY_ESCAPE and modal_kind != "create" and modal_kind != "title":
@@ -373,7 +402,7 @@ func _input(event: InputEvent) -> void:
 					btn_touch[e.index] = bname
 					_press(bname)
 					return
-			for rb: Button in [btn_menu, btn_bag, btn_auto, btn_return, btn_prompt]:
+			for rb: Button in [btn_menu, btn_bag, btn_auto, btn_return, btn_prompt, btn_perk]:
 				if rb.visible and rb.get_global_rect().grow(6).has_point(e.position):
 					return
 			if pc_mode:
@@ -446,8 +475,22 @@ func _process(delta: float) -> void:
 		if float(l["t"]) > 5.5:
 			logs.erase(l)
 	var playing: bool = main.player != null and main.zone != null
-	if playing and modal == null and Game.in_raid() and int(Game.raid.get("pending", 0)) > 0 and not main.player.dead and not main.chan_on:
-		show_perk_choice()
+	# 미궁 레벨업: 싸우는 중에는 창을 띄우지 않고(막 누르다 잘못 고르는 일 방지) 「능력 고르기」 단추만 깜빡인다.
+	# 주변이 조용해지면 저절로 뜬다. 단추를 누르거나 C 를 눌러 바로 열 수도 있다.
+	var perk_wait: bool = playing and Game.in_raid() and int(Game.raid.get("pending", 0)) > 0 and not main.player.dead
+	if perk_wait and modal == null and not main.chan_on and not main.in_combat():
+		calm_t += delta
+		if calm_t > 0.6:
+			show_perk_choice()
+	else:
+		calm_t = 0.0
+	btn_perk.visible = perk_wait and modal == null
+	if btn_perk.visible:
+		btn_perk.text = "능력 고르기 %d%s" % [int(Game.raid.get("pending", 0)), "   [C]" if pc_mode else ""]
+		btn_perk.size = btn_perk.get_minimum_size()
+		btn_perk.position = Vector2(344, 104 + (30.0 - btn_perk.size.y) * 0.5)   # 미궁 레벨 줄 바로 오른쪽
+		var pk2 := 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.008)
+		btn_perk.modulate = Color(1, 1, 1, pk2)
 	btn_bag.visible = playing and modal == null
 	btn_menu.visible = playing and modal == null
 	btn_auto.visible = false   # 탈출형으로 바뀌며 자동 사냥은 뺐다
@@ -605,9 +648,10 @@ func _draw() -> void:
 		var info_line := ""
 		if mt != "":
 			info_line = "이번 미궁  ·  " + mt + ("   (보상 +%d%%)" % int(roundf((Game.reward_mult() - 1.0) * 100.0)) if Game.reward_mult() > 1.001 else "")
-		if Game.depth() > 1:
-			# 깊은 층: 위험과 좋은 물건 확률이 층수 배
-			info_line = "%d층  ·  위험 · 좋은 물건 ×%d" % [Game.depth(), Game.depth()] + ("      " + info_line if info_line != "" else "")
+		if Game.depth() > 1 or Game.risk() > 1.0:
+			# 깊은 층·보상 배율: 위험과 좋은 물건 확률이 (층수 × 배율) 배
+			var dm: float = Game.depth_mult()
+			info_line = "%d층%s  ·  위험 · 좋은 물건 ×%s" % [Game.depth(), "  ·  %s ×%s" % [String(Game.raid.get("risk_name", "")), str(Game.risk())] if Game.risk() > 1.0 else "", str(snappedf(dm, 0.1))] + ("      " + info_line if info_line != "" else "")
 		if info_line != "":
 			_txt(Vector2(size.x * 0.5, 104), info_line, 14, Color(0.75, 1.0, 0.6) if Game.has_mod("creep") or Game.has_mod("gas") else Color(0.86, 0.9, 1.0), 1, true, 4)
 		if main.in_creep(main.player.position):
@@ -697,7 +741,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["방어", "스페이스"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["방어", "스페이스"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["기술 설명", "K"], ["능력 고르기", "C"]]
 
 func _draw_guide(h: float) -> void:
 	if not show_guide:
@@ -870,7 +914,12 @@ func _pick(fn: Callable) -> void:
 		fn.call()
 
 # ───────── 미궁 레벨업: 능력 3개 중 하나 고르기 ─────────
-func show_perk_choice() -> void:
+## 「능력 고르기」 단추·C: 싸우는 중이어도 직접 열 수 있다
+func open_perk_choice() -> void:
+	if modal == null and Game.in_raid() and int(Game.raid.get("pending", 0)) > 0 and not main.player.dead:
+		show_perk_choice()
+
+func show_perk_choice(lock_sec := 0.7) -> void:
 	var offer: Array = Game.raid.get("offer", [])
 	if offer.is_empty():
 		offer = Game.roll_offer()
@@ -879,6 +928,7 @@ func show_perk_choice() -> void:
 		return
 	var pv := _panel("미궁 레벨 %d  ·  능력을 하나 고르세요" % Game.run_level(), 760)
 	var vb: VBoxContainer = pv[1]
+	var lock_btns: Array = []
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	vb.add_child(row)
@@ -890,6 +940,7 @@ func show_perk_choice() -> void:
 		b.custom_minimum_size = Vector2(240, 190)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(_take_perk.bind(id))
+		lock_btns.append(b)
 		var cv := VBoxContainer.new()
 		cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
 		cv.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -922,6 +973,15 @@ func show_perk_choice() -> void:
 	var rb := _btn("다시 뽑기 (%d번 남음)%s" % [left, "   [R]" if pc_mode else ""], _reroll_perk)
 	rb.disabled = left <= 0
 	vb.add_child(rb)
+	if left > 0:
+		lock_btns.append(rb)
+	# 창이 뜬 직후 잠깐은 눌러도 고르지 않는다: 몬스터를 누르던 손이 그대로 능력을 고르는 일 방지
+	perk_lock_ms = Time.get_ticks_msec() + int(lock_sec * 1000.0)
+	if lock_sec > 0.0:
+		for lb: Button in lock_btns:
+			lb.disabled = true
+			lb.modulate = Color(1, 1, 1, 0.55)
+		get_tree().create_timer(lock_sec, true, false, true).timeout.connect(_perk_unlock.bind(lock_btns))
 	var more := int(Game.raid.get("pending", 0)) - 1
 	if more > 0:
 		var ml := Label.new()
@@ -930,6 +990,12 @@ func show_perk_choice() -> void:
 		ml.add_theme_color_override("font_color", C_DIM)
 		vb.add_child(ml)
 	_open_modal(pv[0], "perk")
+
+func _perk_unlock(btns: Array) -> void:
+	for b in btns:
+		if is_instance_valid(b):
+			(b as Button).disabled = false
+			(b as Button).modulate = Color(1, 1, 1, 1)
 
 func _take_perk(id: String) -> void:
 	Game.take_perk(id)
@@ -942,7 +1008,7 @@ func _reroll_perk() -> void:
 		return
 	Game.raid["reroll"] = int(Game.raid["reroll"]) - 1
 	Game.roll_offer()
-	show_perk_choice()
+	show_perk_choice(0.25)
 
 # ───────── 메인 능력 (은신처에서 포인트로 올린다) ─────────
 func show_skills() -> void:
@@ -950,7 +1016,7 @@ func show_skills() -> void:
 	var vb: VBoxContainer = pv[1]
 	var can: bool = not Game.in_raid()
 	var info := Label.new()
-	info.text = "남은 포인트 %d      (메인 레벨이 오를 때마다 1포인트 · 미궁을 탈출해야 경험치를 얻습니다)" % Game.skill_points() if can else "능력은 은신처에서만 바꿀 수 있습니다."
+	info.text = "남은 포인트 %d      (복리: 같은 능력을 찍을수록 한 단계 효과가 15%%씩 커집니다)" % Game.skill_points() if can else "능력은 은신처에서만 바꿀 수 있습니다."
 	info.add_theme_font_size_override("font_size", 14)
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	vb.add_child(info)
@@ -985,7 +1051,10 @@ func show_skills() -> void:
 		a.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45) if rank > 0 else C_TEXT)
 		tv.add_child(a)
 		var d := Label.new()
-		d.text = "단계마다 " + String(sk["desc"])
+		var fmt := String(sk["fmt"])
+		var now_t := (fmt % Game.skill_value_at(id, rank)) if rank > 0 else "없음"
+		var nxt := (fmt % (Game.skill_value_at(id, rank + 1) - Game.skill_value_at(id, rank))) if rank < mx else "다 올림"
+		d.text = "%s  지금 %s  ·  다음 단계 %s%s" % [String(sk["desc"]), now_t, nxt, "  (복리)" if bool(sk.get("grow", false)) else ""]
 		d.add_theme_font_size_override("font_size", 13)
 		d.add_theme_color_override("font_color", C_DIM)
 		tv.add_child(d)
@@ -1419,6 +1488,8 @@ var drag := {}
 var _drag_root: Control
 
 func _is_upgrade(it: Dictionary) -> bool:
+	if ItemDB.is_valuable(it):
+		return false
 	var eq: Dictionary = Game.p["equip"]
 	var slot := String(it.get("slot", ""))
 	if not eq.has(slot) or typeof(eq[slot]) != TYPE_DICTIONARY:
@@ -1462,8 +1533,10 @@ func _quick(uid: int, src: String) -> void:
 				Game.to_sell(uid, "bag")
 			elif inv_mode == "stash":
 				Game.to_stash(uid)
-			else:
+			elif not ItemDB.is_valuable(_find_any(uid, "bag")):
 				Game.equip(uid)
+			else:
+				add_log("귀중품은 낄 수 없습니다. 은신처 상인에게 팔면 골드가 됩니다.", Color(1.0, 0.85, 0.4))
 	main.sfx.play("item", -8.0)
 	sel_uid = -1
 	_show_inv()
@@ -1786,7 +1859,9 @@ func _show_inv() -> void:
 		detail.add_theme_color_override("font_color", C_DIM)
 	else:
 		var line2 := "빈 칸을 누르면 그 자리로 옮깁니다."
-		if sel_src != "equip" and eq.has(sel["slot"]):
+		if ItemDB.is_valuable(sel):
+			line2 = "상인에게 팔아 골드로 바꾸는 물건입니다."
+		elif sel_src != "equip" and eq.has(sel["slot"]):
 			var diff := ItemDB.power(sel) - ItemDB.power(eq[sel["slot"]])
 			line2 = "착용 중인 %s 보다 %s" % [String(eq[sel["slot"]]["name"]), "좋음 ▲" if diff > 0.0 else ("비슷함" if diff == 0.0 else "약함 ▼")]
 		elif sel_src == "equip":
@@ -1800,7 +1875,8 @@ func _show_inv() -> void:
 				fr.add_child(_btn("회전 ▶", _rotate_sel.bind(1), 84))
 		match sel_src:
 			"bag":
-				fr.add_child(_btn("장착", _equip_sel, 90))
+				if not ItemDB.is_valuable(sel):
+					fr.add_child(_btn("장착", _equip_sel, 90))
 				if inv_mode == "sell":
 					fr.add_child(_btn("판매 칸으로", _inv_act.bind("to_sell"), 120))
 				if inv_mode == "stash" or inv_mode == "sell":
@@ -1847,6 +1923,12 @@ func _inv_act(what: String) -> void:
 	sel_uid = -1
 	_show_inv()
 
+func _find_any(uid: int, src: String) -> Dictionary:
+	for o: Dictionary in Game._list(src):
+		if int(o["uid"]) == uid:
+			return o
+	return {}
+
 func _equip_sel() -> void:
 	Game.equip(sel_uid)
 	sel_uid = -1
@@ -1874,6 +1956,7 @@ func show_menu() -> void:
 	vb.add_child(_btn("계속하기", close_modal))
 	vb.add_child(_btn("가방", show_inventory))
 	vb.add_child(_btn("능력 (포인트 %d)" % Game.skill_points(), show_skills))
+	vb.add_child(_btn("직업 기술 설명%s" % ("   K" if pc_mode else ""), show_job_skills))
 	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
 	vb.add_child(_btn("타이틀 화면으로", _to_title))
 	var info := Label.new()
@@ -1883,6 +1966,91 @@ func show_menu() -> void:
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(info)
 	_open_modal(pv[0], "menu")
+
+# ───────── 직업 기술 설명 (K) ─────────
+func show_job_skills() -> void:
+	if main.player == null:
+		return
+	if modal_kind == "jobskills":
+		close_modal()
+		return
+	if modal != null:
+		return
+	var p: Player = main.player
+	var hero := String(Game.p.get("hero", "knight"))
+	var pv := _panel("직업 기술  ·  %s" % String(ModelActor.HERO_NAMES.get(hero, "영웅")), 1000)
+	var vb: VBoxContainer = pv[1]
+	vb.add_theme_constant_override("separation", 8)
+	var sub := Label.new()
+	sub.text = "칼과 방패의 검사 기술 (지금은 모든 영웅이 같은 기술을 씁니다)"
+	sub.add_theme_font_size_override("font_size", 13)
+	sub.add_theme_color_override("font_color", C_DIM)
+	vb.add_child(sub)
+	var haste := maxf(0.5, 1.0 - 0.08 * float(Game.perk("haste")))
+	var rows: Array = [
+		["", "A · 클릭", "기본 공격", "", "3번 이어 치는 연속 베기. 세 번째는 크게 내려쳐 1.7배 피해를 주고 잠깐 기절시킨다.\n맞힐 때마다 검기 구슬이 조금씩 찬다."],
+	]
+	var keys := ["Q", "W", "E", "R"]
+	var long := [
+		"앞쪽을 크게 베어 2배 피해. 맞은 적은 잠깐 기절한다.",
+		"앞으로 돌진하며 부딪친 적을 기절시킨다. 돌진하는 동안은 맞지 않는다.",
+		"제자리에서 한 바퀴 베어 주변 모든 적에게 1.5배 피해.",
+		"6초 동안 공격력 +30%. 외치는 순간 주변 적을 밀쳐 낸다.",
+	]
+	for i in 4:
+		rows.append(["icons/skill_%d" % i, keys[i], String(Player.SKILLS[i]["name"]), "재사용 %.1f초" % (float(Player.SKILLS[i]["cd"]) * haste), long[i]])
+	rows.append(["", "스페이스", "방어", "", "누르고 있는 동안 앞에서 오는 공격의 피해를 70% 줄인다.\n맞기 직전에 막으면 「완벽한 방어」: 피해 없음, 상대 기절, 검기 구슬이 크게 찬다."])
+	rows.append(["icons/skill_awaken", "D", "검기 구슬 · 검신 각성", "구슬 %d / 3" % int(p.orbs), "구슬 1개: 다음 기술 하나가 1.5배로 강해진다.\n구슬 3개: 「검신 각성」 10초 — 공격력 +30%, 모든 공격이 검기를 날리고, 끝날 때 크게 폭발한다."])
+	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다." % int(roundf(45.0 + Game.skill_val("herb")))])
+	var grid := GridContainer.new()   # 두 줄로 놓아 한 화면에 다 들어오게
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	vb.add_child(grid)
+	for r: Array in rows:
+		var pc := PanelContainer.new()
+		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.09, 0.11), 6, Color(0.24, 0.27, 0.32), 10))
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 12)
+		pc.add_child(hb)
+		var ic := TextureRect.new()
+		ic.custom_minimum_size = Vector2(44, 44)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ic.texture = Art.tex(String(r[0])) if String(r[0]) != "" else null
+		hb.add_child(ic)
+		var kl := Label.new()
+		kl.text = String(r[1])
+		kl.custom_minimum_size = Vector2(64, 0)
+		kl.add_theme_font_override("font", font_b)
+		kl.add_theme_font_size_override("font_size", 15)
+		kl.add_theme_color_override("font_color", C_BLUE)
+		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		hb.add_child(kl)
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_theme_constant_override("separation", 1)
+		hb.add_child(tv)
+		var nl := Label.new()
+		nl.text = String(r[2]) + ("      " + String(r[3]) if String(r[3]) != "" else "")
+		nl.add_theme_font_override("font", font_b)
+		nl.add_theme_font_size_override("font_size", 16)
+		tv.add_child(nl)
+		var dl := Label.new()
+		dl.text = String(r[4])
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.custom_minimum_size = Vector2(330, 0)
+		dl.add_theme_font_size_override("font_size", 13)
+		dl.add_theme_constant_override("line_spacing", 2)
+		dl.add_theme_color_override("font_color", Color(0.78, 0.82, 0.9))
+		tv.add_child(dl)
+		grid.add_child(pc)
+	var cl := _btn("닫기%s" % ("   K" if pc_mode else ""), close_modal)
+	cl.custom_minimum_size = Vector2(0, 42)
+	vb.add_child(cl)
+	_open_modal(pv[0], "jobskills")
 
 func _to_title() -> void:
 	Game.save()
@@ -2237,6 +2405,28 @@ func show_pick(map_id := "dungeon") -> void:
 	il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	il.custom_minimum_size = Vector2(260, 0)
 	rvb.add_child(il)
+	# 출격 보상 배율
+	_section(rvb, "보상 배율")
+	var rrow := HBoxContainer.new()
+	rrow.add_theme_constant_override("separation", 6)
+	rvb.add_child(rrow)
+	var ri: int = Game.risk_i()
+	for i in Game.RISKS.size():
+		var rk: Dictionary = Game.RISKS[i]
+		var kk := float(rk["k"])
+		var rbn := _btn("×%s" % (str(int(kk)) if is_equal_approx(kk, roundf(kk)) else str(kk)), _set_risk.bind(i), 0)
+		rbn.custom_minimum_size = Vector2(62, 38)
+		rbn.add_theme_font_size_override("font_size", 15)
+		_pill(rbn, i == ri, 8)
+		rrow.add_child(rbn)
+	var rl := Label.new()
+	var rsel: Dictionary = Game.RISKS[ri]
+	var rk2 := float(rsel["k"])
+	rl.text = "%s  ·  %s" % [String(rsel["name"]), String(rsel["desc"])] + ("\n골드 · 경험치 %d%%  ·  귀중품 · 희귀 장비 더 잘 나옴" % int(roundf((1.0 + 0.5 * (rk2 - 1.0)) * 100.0)) if rk2 > 1.0 else "\n배율을 올리면 몬스터가 세지는 대신\n좋은 물건·귀중품이 더 잘 나옵니다.")
+	rl.add_theme_font_size_override("font_size", 14)
+	rl.add_theme_constant_override("line_spacing", 3)
+	rl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.45) if rk2 > 1.0 else Color(0.8, 0.84, 0.92))
+	rvb.add_child(rl)
 	var warn := Label.new()
 	warn.text = "쓰러지면 들고 간 것과\n이번 경험치를 잃습니다."
 	warn.add_theme_font_size_override("font_size", 14)
@@ -2283,6 +2473,11 @@ func show_pick(map_id := "dungeon") -> void:
 	backb.position += Vector2(-30, 30)
 	root.add_child(backb)
 	_open_modal(root, "create")
+
+func _set_risk(i: int) -> void:
+	Game.p["risk_i"] = i
+	Game.save()
+	show_pick(_pick_map)
 
 func _next_pose() -> void:
 	if _c_preview == null or not is_instance_valid(_c_preview):

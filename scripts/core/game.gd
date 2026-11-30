@@ -26,21 +26,34 @@ func bag_rows() -> int:
 
 # ───────── 메인 능력: 메인 레벨이 오르면 포인트를 받고, 은신처에서 마음대로 찍는다 ─────────
 const SKILL_ORDER := ["atk", "hp", "def", "bag", "oil", "herb", "potion", "hands", "luck", "learn"]
+## base: 첫 단계 효과 / fmt: 보여 줄 꼴 / grow: 복리 — 단계를 찍을수록 한 단계 효과가 이만큼씩 커진다 (없으면 단계마다 같은 효과)
+const SKILL_GROW := 0.15
 const SKILLS := {
-	"atk": {"name": "무기 숙련", "desc": "공격력 +5%", "max": 10},
-	"hp": {"name": "체력 단련", "desc": "최대 생명 +10", "max": 10},
-	"def": {"name": "단단한 몸", "desc": "방어 +1", "max": 10},
-	"bag": {"name": "넉넉한 가방", "desc": "가방 +1줄 (5칸)", "max": 3},
-	"oil": {"name": "기름통", "desc": "랜턴 기름 +40초", "max": 5},
-	"herb": {"name": "약초 지식", "desc": "물약 회복량 +5%", "max": 5},
-	"potion": {"name": "비상 물약", "desc": "출격할 때 물약 +1개 지급", "max": 3},
-	"hands": {"name": "빠른 손", "desc": "상자 여는 시간 -0.3초", "max": 5},
-	"luck": {"name": "행운", "desc": "미궁에서 줍는 골드 +8%", "max": 5},
-	"learn": {"name": "배움", "desc": "탈출 때 얻는 경험치 +8%", "max": 5},
+	"atk": {"name": "무기 숙련", "desc": "공격력", "base": 5.0, "fmt": "+%.0f%%", "grow": true, "max": 10},
+	"hp": {"name": "체력 단련", "desc": "최대 생명", "base": 10.0, "fmt": "+%.0f", "grow": true, "max": 10},
+	"def": {"name": "단단한 몸", "desc": "방어", "base": 1.0, "fmt": "+%.1f", "grow": true, "max": 10},
+	"bag": {"name": "넉넉한 가방", "desc": "가방 줄 (한 줄 5칸)", "base": 1.0, "fmt": "+%.0f줄", "max": 3},
+	"oil": {"name": "기름통", "desc": "랜턴 기름", "base": 40.0, "fmt": "+%.0f초", "grow": true, "max": 5},
+	"herb": {"name": "약초 지식", "desc": "물약 회복량", "base": 5.0, "fmt": "+%.0f%%", "grow": true, "max": 5},
+	"potion": {"name": "비상 물약", "desc": "출격할 때 받는 물약", "base": 1.0, "fmt": "+%.0f개", "max": 3},
+	"hands": {"name": "빠른 손", "desc": "상자 여는 시간", "base": 0.3, "fmt": "-%.1f초", "max": 5},
+	"luck": {"name": "행운", "desc": "미궁에서 줍는 골드", "base": 8.0, "fmt": "+%.0f%%", "grow": true, "max": 5},
+	"learn": {"name": "배움", "desc": "탈출 때 얻는 경험치", "base": 8.0, "fmt": "+%.0f%%", "grow": true, "max": 5},
 }
 
 func skill(id: String) -> int:
 	return int((p.get("skills", {}) as Dictionary).get(id, 0))
+
+## n단계까지 찍었을 때의 총 효과. 복리 능력은 k번째 단계가 base × 1.15^(k-1) 만큼 더해진다
+func skill_value_at(id: String, n: int) -> float:
+	var sk: Dictionary = SKILLS[id]
+	var b := float(sk["base"])
+	if not bool(sk.get("grow", false)):
+		return b * float(n)
+	return b * (pow(1.0 + SKILL_GROW, float(n)) - 1.0) / SKILL_GROW
+
+func skill_val(id: String) -> float:
+	return skill_value_at(id, skill(id))
 
 func skill_points() -> int:
 	var used := 0
@@ -54,7 +67,9 @@ func skill_up(id: String) -> bool:
 	if not p.has("skills"):
 		p["skills"] = {}
 	p["skills"][id] = skill(id) + 1
-	p["hp"] = minf(float(p["hp"]) + (10.0 if id == "hp" else 0.0), max_hp())
+	if id == "hp":
+		p["hp"] = float(p["hp"]) + roundf(skill_value_at("hp", skill("hp"))) - roundf(skill_value_at("hp", skill("hp") - 1))
+	p["hp"] = minf(float(p["hp"]), max_hp())
 	save()
 	changed.emit()
 	return true
@@ -149,12 +164,30 @@ const SPECIALS := {
 	"spring": {"name": "등불 샘", "weight": 15},
 }
 
+# ───────── 출격 보상 배율: 미궁에 들어갈 때 고른다. 높을수록 몬스터가 세지고, 좋은 물건·귀중품이 더 잘 나온다 ─────────
+const RISKS := [
+	{"name": "보통", "k": 1.0, "desc": "기본 미궁"},
+	{"name": "험난", "k": 1.5, "desc": "몬스터 1.2배 · 좋은 물건 1.5배"},
+	{"name": "위험", "k": 2.0, "desc": "몬스터 1.4배 · 좋은 물건 2배"},
+	{"name": "지옥", "k": 3.0, "desc": "몬스터 1.7배 · 좋은 물건 3배"},
+]
+
+func risk_i() -> int:
+	return clampi(int(p.get("risk_i", 0)), 0, RISKS.size() - 1)
+
+func risk() -> float:
+	return float(raid.get("risk", 1.0)) if in_raid() else 1.0
+
+## 골드·경험치는 배율의 절반만큼 오른다 (×2 → 1.5배, ×3 → 2배)
+func risk_reward() -> float:
+	return 1.0 + 0.5 * (risk() - 1.0)
+
 func depth() -> int:
 	return maxi(1, int(raid.get("depth", 1))) if in_raid() else 1
 
-## 좋은 물건이 나올 확률 배율: 층수 그대로 (2층 2배, 3층 3배…)
+## 좋은 물건이 나올 확률 배율: 층수 그대로 (2층 2배, 3층 3배…) × 출격 보상 배율
 func depth_mult() -> float:
-	return float(depth())
+	return float(depth()) * risk()
 
 ## 몬스터 생명·공격에 각각 곱하는 값. 둘을 곱하면 층수 배가 된다 (전투의 무게가 2층 2배, 3층 3배…)
 func depth_power() -> float:
@@ -229,7 +262,7 @@ func run_exp_need() -> float:
 func add_run_exp(n: float) -> void:
 	if not in_raid():
 		return
-	n *= reward_mult()
+	n *= reward_mult() * risk_reward()
 	raid["exp"] = float(raid.get("exp", 0.0)) + n
 	raid["rexp"] = float(raid.get("rexp", 0.0)) + n
 	while float(raid["rexp"]) >= run_exp_need():
@@ -685,11 +718,12 @@ func _migrate() -> void:
 var raid := {"active": false}
 
 func start_raid(map_id: String, oil_sec: float) -> void:
-	oil_sec += 40.0 * float(skill("oil"))
+	oil_sec += skill_val("oil")
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
 		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1, "mods": _roll_mods(),
-		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true}
+		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true,
+		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0}
 	p["potions"] = int(p["potions"]) + skill("potion")
 	changed.emit()
 
@@ -701,9 +735,9 @@ func finish_raid() -> Dictionary:
 	var r := raid.duplicate()
 	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
 	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스 + (2층부터) 깊이 내려간 보너스
-	var deep := roundf(deep_exp() * (1.0 + 0.08 * float(skill("learn"))) * reward_mult())
+	var deep := roundf(deep_exp() * (1.0 + 0.01 * skill_val("learn")) * reward_mult() * risk_reward())
 	r["deep_gain"] = deep
-	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.08 * float(skill("learn"))) * reward_mult()) + deep
+	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.01 * skill_val("learn")) * reward_mult() * risk_reward()) + deep
 	var lv0 := level()
 	raid = {"active": false}
 	p["hp"] = minf(float(p["hp"]), max_hp())
@@ -744,7 +778,7 @@ func _give_basic_gear() -> void:
 		eq["weapon"] = ItemDB.make("sword_worn", 0, 1, next_uid())
 
 func raid_gold(n: int) -> void:
-	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.08 * float(skill("luck")) + 0.2 * float(perk("gold"))) * reward_mult() * depth_gold()))
+	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.01 * skill_val("luck") + 0.2 * float(perk("gold"))) * reward_mult() * depth_gold() * risk_reward()))
 	changed.emit()
 
 ## 착용 장비를 벗어 가방에 넣기
@@ -911,13 +945,13 @@ func _equip_sum(key: String) -> float:
 	return s
 
 func max_hp() -> float:
-	return 100.0 + _equip_sum("hp") + 10.0 * float(skill("hp")) + 20.0 * float(perk("vital"))
+	return 100.0 + _equip_sum("hp") + roundf(skill_val("hp")) + 20.0 * float(perk("vital"))
 
 func atk() -> float:
-	return (8.0 + _equip_sum("atk")) * (1.0 + 0.05 * float(skill("atk")) + 0.12 * float(perk("blade")))
+	return (8.0 + _equip_sum("atk")) * (1.0 + 0.01 * skill_val("atk") + 0.12 * float(perk("blade")))
 
 func defense() -> float:
-	return _equip_sum("def") + float(skill("def")) + 2.0 * float(perk("skin"))
+	return _equip_sum("def") + skill_val("def") + 2.0 * float(perk("skin"))
 
 func exp_need() -> float:
 	return roundf(70.0 * pow(float(level()), 1.6))
@@ -975,6 +1009,9 @@ func equip(uid: int, src := "bag") -> bool:
 	var it: Dictionary = list[i]
 	var eq: Dictionary = p["equip"]
 	var slot: String = it["slot"]
+	if not ItemDB.SLOTS.has(slot):
+		message.emit("%s은(는) 낄 수 없습니다. 상인에게 팔면 골드가 됩니다." % String(it["name"]), Color(1.0, 0.85, 0.4))
+		return false
 	var old: Dictionary = eq[slot] if eq.has(slot) and typeof(eq[slot]) == TYPE_DICTIONARY else {}
 	list.remove_at(i)
 	eq[slot] = it
@@ -1033,5 +1070,5 @@ func use_potion() -> bool:
 	if int(p["potions"]) <= 0 or float(p["hp"]) >= max_hp():
 		return false
 	p["potions"] = int(p["potions"]) - 1
-	heal(max_hp() * (0.45 + 0.05 * float(skill("herb"))))
+	heal(max_hp() * (0.45 + 0.01 * skill_val("herb")))
 	return true
