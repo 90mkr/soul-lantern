@@ -104,6 +104,7 @@ func _apply_env(c: Dictionary) -> void:
 	sun.light_color = c["sun"]
 	sun.light_energy = float(c["sun_energy"])
 	sun.shadow_enabled = bool(c.get("shadow", false))
+	sun.rotation_degrees = c.get("sun_rot", Vector3(-55, -35, 0))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 70.0
 	sun.shadow_opacity = 0.55

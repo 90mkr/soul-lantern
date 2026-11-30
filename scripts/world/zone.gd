@@ -81,22 +81,31 @@ func put(mi: Node3D, pos: Vector3) -> Node3D:
 	return mi
 
 func ground(c: Color, tex_name := "grass") -> void:
+	if Art.tex("tex/earth"):
+		tex_name = "earth"
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(gw + 60, gh + 60)
 	mi.mesh = pm
-	mi.material_override = Art.tex_mat(tex_name, Color(0.8, 0.9, 0.78), 4.0) if Art.tex("tex/" + tex_name) else Art.mat(c)
+	mi.material_override = Art.tex_mat(tex_name, Color(0.86, 0.84, 0.84) if tex_name == "earth" else Color(0.8, 0.9, 0.78), 6.0 if tex_name == "earth" else 4.0) if Art.tex("tex/" + tex_name) else Art.mat(c)
 	put(mi, Vector3(gw * 0.5, 0, gh * 0.5))
 
 ## 길·광장. 가장자리에 얇은 테두리를 둘러 깔끔하게 보이게 한다.
 func patch(x0: float, z0: float, x1: float, z1: float, c: Color, tex_name := "dirt") -> void:
 	var b := Art.box(Vector3(x1 - x0, 0.04, z1 - z0), c)
+	if Art.tex("tex/flag"):
+		b.material_override = Art.tex_mat("flag", Color(1, 1, 1), 6.0)
+		put(b, Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5))
+		return
 	if Art.tex("tex/" + tex_name):
 		b.material_override = Art.tex_mat(tex_name, Color(0.92, 0.9, 0.88), 4.0)
 	put(b, Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5))
 	put(Art.box(Vector3(x1 - x0 + 0.24, 0.03, z1 - z0 + 0.24), c.darkened(0.25)), Vector3((x0 + x1) * 0.5, -0.004, (z0 + z1) * 0.5))
 
 func lamp(pos: Vector3, with_light := false) -> void:
+	if prop("lantern", pos, 2.3, 0.3):
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	put(Art.box(Vector3(0.3, 0.16, 0.3), Color(0.5, 0.5, 0.54)), pos + Vector3(0, 0.08, 0))
 	put(Art.box(Vector3(0.1, 1.6, 0.1), Color(0.28, 0.26, 0.26)), pos + Vector3(0, 0.8, 0))
 	put(Art.box(Vector3(0.34, 0.06, 0.34), Color(0.28, 0.26, 0.26)), pos + Vector3(0, 1.62, 0))
@@ -110,8 +119,34 @@ func lamp(pos: Vector3, with_light := false) -> void:
 		l.omni_range = 6.0
 		put(l, pos + Vector3(0, 1.8, 0))
 
+## 그림 소품(세워 놓는 그림). 그림이 없으면 false를 돌려주고, 부르는 쪽이 상자 모형으로 대신 그린다.
+func prop(pname: String, pos: Vector3, height: float, shadow_r := 0.6, flip := false) -> bool:
+	var t := Art.tex("props/" + pname)
+	if t == null:
+		return false
+	if shadow_r > 0.0:
+		var sh := Art.fan(shadow_r, 360.0, Color(0.05, 0.04, 0.08, 0.26))
+		sh.scale = Vector3(1.0, 1.0, 2.4)
+		sh.rotation.y = deg_to_rad(-35.0)
+		put(sh, pos + Vector3(-shadow_r * 0.75, 0.035, -shadow_r * 1.05))
+	var sp := Sprite3D.new()
+	sp.texture = t
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	sp.shaded = false
+	sp.flip_h = flip
+	sp.pixel_size = height / float(t.get_height())
+	sp.offset = Vector2(0, t.get_height() * 0.5)
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	put(sp, pos)
+	return true
+
 ## 둥근 잎의 나무
 func tree(pos: Vector3, h := 3.0, tone := 0.0) -> void:
+	if prop("tree", pos, h * 1.5, h * 0.3, tone > 0.5):
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	var g := Color(0.36, 0.62, 0.3).lerp(Color(0.25, 0.5, 0.33), tone)
 	put(Art.cyl(0.16, h * 0.5, Color(0.5, 0.36, 0.24), 0.0, 0.12), pos + Vector3(0, h * 0.25, 0))
 	put(Art.ball(h * 0.36, g.darkened(0.12), 0.85), pos + Vector3(0, h * 0.55, 0))
@@ -131,10 +166,15 @@ func dead_tree(pos: Vector3, h := 3.0) -> void:
 	set_block(int(pos.x), int(pos.z), true)
 
 func bush(pos: Vector3, s := 1.0) -> void:
+	if prop("bush", pos, 1.1 * s, 0.35 * s, s > 1.0):
+		return
 	put(Art.ball(0.42 * s, Color(0.33, 0.58, 0.3), 0.75), pos + Vector3(0, 0.26 * s, 0))
 	put(Art.ball(0.3 * s, Color(0.42, 0.68, 0.34), 0.75), pos + Vector3(0.3 * s, 0.2 * s, 0.12))
 
 func flowers(pos: Vector3, c: Color, n := 5) -> void:
+	if Art.tex("props/bush"):
+		prop("bush", pos, 0.7, 0.25, int(pos.x) % 2 == 0)
+		return
 	for i in n:
 		var o := Vector3(sin(i * 2.4) * 0.45, 0, cos(i * 1.7) * 0.4)
 		put(Art.box(Vector3(0.04, 0.2, 0.04), Color(0.3, 0.55, 0.28)), pos + o + Vector3(0, 0.1, 0))
@@ -173,6 +213,9 @@ func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.
 	var d := float(z1 - z0)
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
+	if prop("house", Vector3(cx, 0, z1 - 0.6), maxf(w, d) * 1.25, w * 0.42, (x0 + z0) % 2 == 1):
+		block_rect(x0, z0, x1, z1)
+		return
 	var wood := Color(0.42, 0.29, 0.2)
 	var bw := w - 0.6
 	var bd := d - 0.6

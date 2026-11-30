@@ -13,8 +13,8 @@ func build() -> void:
 	init_grid(40, 38, false)
 	spawn = Vector3(20.5, 0, 20.5)
 	env_cfg = {
-		"bg": Color(0.55, 0.78, 0.5), "ambient": Color(1.0, 0.98, 0.95), "ambient_energy": 0.34,
-		"sun": Color(1.0, 0.98, 0.94), "sun_energy": 0.4, "fog_density": 0.0, "shadow": true,
+		"bg": Color(0.3, 0.3, 0.3), "ambient": Color(0.86, 0.9, 1.0), "ambient_energy": 0.36,
+		"sun": Color(1.0, 0.9, 0.76), "sun_energy": 0.42, "fog_density": 0.0, "shadow": true, "sun_rot": Vector3(-34, -35, 0),
 	}
 	ground(Color(0.55, 0.78, 0.4))
 	# 흙길과 광장
@@ -160,6 +160,11 @@ func build() -> void:
 	barrel(Vector3(33.6, 0, 9.5))
 	fence(3, 28.2, 8, 28.2)
 	fence(31, 28.2, 36, 28.2)
+	if prop("tower", Vector3(27.5, 0, 22.5), 7.0, 1.2):
+		block_rect(26, 21, 29, 23)
+	for rp: Vector3 in [Vector3(14.3, 0, 22.6), Vector3(24.6, 0, 13.4), Vector3(9.5, 0, 19.6), Vector3(27.0, 0, 28.5)]:
+		if prop("rock", rp, 1.5, 0.7, int(rp.x) % 2 == 0):
+			set_block(int(rp.x), int(rp.z), true)
 	# 가로등
 	lamp(Vector3(15.5, 0, 19.5), true)
 	lamp(Vector3(25.5, 0, 19.5), true)
