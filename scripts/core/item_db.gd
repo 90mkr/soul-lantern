@@ -9,11 +9,17 @@ const SLOTS := ["weapon", "shield", "armor", "helm", "bag"]
 const SLOT_SIZE := {"weapon": Vector2i(1, 2), "shield": Vector2i(2, 2), "armor": Vector2i(2, 2), "helm": Vector2i(1, 1), "bag": Vector2i(1, 1)}
 const BASE_SIZE := {"bag_satchel": Vector2i(2, 1), "bag_raider": Vector2i(2, 2)}
 
-static func size(it: Dictionary) -> Vector2i:
+## 돌리지 않았을 때의 크기
+static func base_size(it: Dictionary) -> Vector2i:
 	var b := String(it.get("base", ""))
 	if BASE_SIZE.has(b):
 		return BASE_SIZE[b]
 	return SLOT_SIZE.get(String(it.get("slot", "")), Vector2i(1, 1))
+
+## 가방에서 차지하는 칸. rot(0~3, 90도씩)이 홀수면 가로·세로가 바뀐다.
+static func size(it: Dictionary) -> Vector2i:
+	var sz := base_size(it)
+	return Vector2i(sz.y, sz.x) if int(it.get("rot", 0)) % 2 == 1 else sz
 
 ## 가방을 메면 늘어나는 줄 수 (한 줄 = 5칸)
 static func bag_rows(it: Dictionary) -> int:

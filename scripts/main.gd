@@ -157,9 +157,11 @@ var full_msg_ms := 0
 
 # ───────── 시야 (덕코프식): 바라보는 쪽 부채꼴 + 몸 둘레만 보인다. 벽 뒤는 안 보인다. ─────────
 const VIEW_RAYS := 120
-const VIEW_HALF := 60.0     # 부채꼴 반각(도) → 앞쪽 약 120도만 보인다
+const VIEW_HALF := 75.0     # 부채꼴 반각(도) → 앞쪽 약 150도만 보인다
 const VIEW_RANGE := 15.0    # 부채꼴 거리(m)
-const VIEW_NEAR := 1.3      # 내 몸 자리만 (등 뒤는 안 보인다)
+const VIEW_NEAR := 0.55     # 몸 둘레 원 시야는 없앴다. 내 캐릭터가 어둠에 덮이지 않을 만큼만 남긴다
+const FADE_IN := 0.45       # 몬스터가 시야에 들어와 서서히 드러나는 시간(초)
+const FADE_OUT := 0.2
 var view_on := false
 var view_ang := 0.0
 var view_d := PackedFloat32Array()
@@ -170,6 +172,9 @@ func _vision_tick(delta: float) -> void:
 	if not view_on:
 		for m0: Monster in zone.monsters:
 			m0.visible = true
+			m0.see_k = 1.0
+			if is_instance_valid(m0):
+				m0.vis.set_fade(1.0)
 			if is_instance_valid(m0) and m0.vis is ModelActor:
 				(m0.vis as ModelActor).set_active(true)
 		_show_props(true)
@@ -200,7 +205,11 @@ func _vision_tick(delta: float) -> void:
 	for m: Monster in zone.monsters:
 		if not is_instance_valid(m):
 			continue
-		m.visible = m.dead or can_see(m.position, m.radius + 0.5)
+		# 시야에 들어오면 서서히 드러나고, 벗어나면 빠르게 사라진다
+		var seen_now := can_see(m.position, m.radius + 0.5)
+		m.see_k = clampf(m.see_k + (delta / FADE_IN if seen_now else -delta / FADE_OUT), 0.0, 1.0)
+		m.visible = m.see_k > 0.01
+		m.vis.set_fade(m.see_k)
 		# 안 보이는 몬스터는 그림 그리기를 쉰다 (렉 줄이기)
 		if m.vis is ModelActor:
 			(m.vis as ModelActor).set_active(m.visible)
@@ -228,7 +237,7 @@ func can_see(pos: Vector3, pad := 0.5) -> bool:
 	var dx := pos.x - player.position.x
 	var dz := pos.z - player.position.z
 	var dist := sqrt(dx * dx + dz * dz)
-	if dist < 1.2:
+	if dist < VIEW_NEAR + 0.25:
 		return true
 	var idx := int(round(fposmod(atan2(dx, dz), TAU) / TAU * VIEW_RAYS)) % VIEW_RAYS
 	return dist <= maxf(view_d[idx], maxf(view_d[(idx + 1) % VIEW_RAYS], view_d[(idx + VIEW_RAYS - 1) % VIEW_RAYS])) + pad
@@ -426,10 +435,12 @@ func spawn_drop(kind: String, pos: Vector3, amount := 0, item := {}) -> void:
 	d.setup(kind, p, amount, item)
 	drops.append(d)
 
+const EXP_RATE := 0.3
 func on_monster_dead(m: Monster) -> void:
 	var tt: Dictionary = m.t
 	var xk := 4.0 if m.elite else 1.0
-	Game.add_exp(roundf(float(tt["exp"]) * (1.0 + 0.2 * float(m.level - 1)) * xk))
+	# 메인 레벨은 천천히 오른다 (경험치 획득량 대폭 축소)
+	Game.add_exp(maxf(1.0, roundf(float(tt["exp"]) * EXP_RATE * (1.0 + 0.2 * float(m.level - 1)) * xk)))
 	if Game.in_raid():
 		Game.raid["kills"] = int(Game.raid.get("kills", 0)) + 1
 		if m.elite:
@@ -895,7 +906,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			move_path.clear()
 			attack_target = null
 			pending_interact = {}
-		KEY_B, KEY_I: hud.show_inventory()
+		KEY_B, KEY_I, KEY_TAB: hud.show_inventory()
 		KEY_F1: hud.show_guide = not hud.show_guide
 		KEY_ESCAPE: hud.show_menu()
 
@@ -957,6 +968,45 @@ func _autotest() -> void:
 	hud.show_inventory()
 	await _wait(0.3)
 	await _shot("08_bag_grid")
+	# 가방 조작 점검: 돌리기 · 끌어다 놓기(칸/장비 칸/안전 주머니) · 빠른 동작
+	var bag0: Array = Game.p["bag"]
+	var tw: Dictionary = {}
+	for bi: Dictionary in bag0:
+		if String(bi["slot"]) == "weapon":
+			tw = bi
+	if not tw.is_empty():
+		var tu := int(tw["uid"])
+		hud.sel_uid = tu
+		hud.sel_src = "bag"
+		hud._rotate_sel(1)
+		print("T rotate rot=", tw.get("rot", 0), " size=", ItemDB.size(tw))
+		await _wait(0.3)
+		await _shot("08e_rotated")
+		hud.drag = {"uid": tu, "src": "bag", "rot0": int(tw.get("rot", 0)), "grab": Vector2i.ZERO}
+		hud._drag_rotate(1)
+		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "equip", "slot": "helm"})
+		print("T wrong-slot keeps rot=", tw.get("rot", 0), " inbag=", Game.find_bag(tu) >= 0)
+		hud.sel_uid = tu
+		hud.sel_src = "bag"
+		hud.drag = {"uid": tu, "src": "bag", "rot0": int(tw.get("rot", 0)), "grab": Vector2i.ZERO}
+		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "equip", "slot": "weapon"})
+		print("T drag-equip weapon=", int((Game.p["equip"]["weapon"] as Dictionary)["uid"]) == tu, " bag=", bag0.size())
+		hud.sel_uid = tu
+		hud.sel_src = "equip"
+		hud.drag = {"uid": tu, "src": "equip", "rot0": 0, "grab": Vector2i.ZERO}
+		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "grid", "src": "bag", "gx": 4, "gy": 0})
+		print("T drag-unequip inbag=", Game.find_bag(tu) >= 0, " at=", tw.get("gx"), ",", tw.get("gy"), " weapon_slot=", Game.p["equip"].has("weapon"))
+		hud._quick(tu, "bag")
+		print("T quick-equip=", Game.p["equip"].has("weapon") and int((Game.p["equip"]["weapon"] as Dictionary)["uid"]) == tu)
+		if bag0.size() > 0:
+			var su := int(bag0[0]["uid"])
+			hud.sel_uid = su
+			hud.sel_src = "bag"
+			hud.drag = {"uid": su, "src": "bag", "rot0": int(bag0[0].get("rot", 0)), "grab": Vector2i.ZERO}
+			hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "safe"})
+			print("T drag-safe=", int((Game.p.get("safe", {}) as Dictionary).get("uid", -1)) == su)
+		await _wait(0.3)
+		await _shot("08f_after_drag")
 	hud.close_modal()
 	hud.show_loot(roll_chest(player.position, true))
 	await _wait(0.3)

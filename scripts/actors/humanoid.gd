@@ -250,3 +250,7 @@ func _process(delta: float) -> void:
 	if flame:
 		var f := 1.0 + sin(Time.get_ticks_msec() * 0.012) * 0.08
 		flame.scale.y = flame.scale.x * f
+
+## 시야에 서서히 드러나기 (모형 캐릭터만 실제로 흐려진다)
+func set_fade(_a: float) -> void:
+	pass

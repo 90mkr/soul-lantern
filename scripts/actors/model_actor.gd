@@ -241,6 +241,15 @@ func set_active(on: bool) -> void:
 	if anim:
 		anim.active = on
 
+var _fade := 1.0
+func set_fade(a: float) -> void:
+	if qmat == null or is_equal_approx(a, _fade):
+		return
+	_fade = a
+	qmat.set_shader_parameter("fade", a)
+	if shadow:
+		shadow.visible = a > 0.5
+
 func set_tint(c: Color) -> void:
 	if qmat:
 		qmat.set_shader_parameter("tint", c)

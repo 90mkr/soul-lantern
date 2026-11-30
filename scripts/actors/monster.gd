@@ -25,6 +25,7 @@ var atk := 1.0
 var def := 0.0
 var radius := 0.35
 var vis: Humanoid
+var see_k := 0.0   # 시야에 드러난 정도 (0 안 보임 ~ 1 다 보임)
 var home := Vector3.ZERO
 var state := "idle"
 var state_t := 0.0

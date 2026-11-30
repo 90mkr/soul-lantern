@@ -191,14 +191,33 @@ func _draw_vision(p: Player) -> void:
 	var pp := p.position + Vector3(0, 0.05, 0)
 	var inner := PackedVector2Array()
 	var outer := PackedVector2Array()
+	var cols := PackedColorArray([col, col, col])
+	var uvs := PackedVector2Array()
+	# 등 뒤쪽은 원 시야 없이 바로 어둡다. 다만 내 캐릭터 몸만은 어둠에 덮이지 않게 몸 모양만큼 비워 둔다
+	var foot: Vector2 = main.world_to_screen(pp)
+	var head: Vector2 = main.world_to_screen(pp + Vector3(0, 1.9, 0))
+	var bh := foot.distance_to(head)
+	var rx := bh * 0.32
+	var ry := bh * 0.62
+	var cy := -bh * 0.5   # 몸 가운데 (발 기준, 위쪽이 -)
 	for i in n:
 		var a := TAU * float(i) / float(n)
 		var dir := Vector3(sin(a), 0, cos(a))
-		inner.append(main.world_to_screen(pp + dir * float(main.view_d[i])))
+		var d := float(main.view_d[i])
+		if d <= main.VIEW_NEAR + 0.01:
+			var v: Vector2 = (main.world_to_screen(pp + dir) - foot).normalized()
+			# 발에서 그 방향으로 몸 모양(타원) 가장자리까지의 거리
+			var qa := (v.x / rx) * (v.x / rx) + (v.y / ry) * (v.y / ry)
+			var qb := -2.0 * v.y * cy / (ry * ry)
+			var qc := (cy / ry) * (cy / ry) - 1.0
+			inner.append(foot + v * ((-qb + sqrt(maxf(0.0, qb * qb - 4.0 * qa * qc))) / (2.0 * qa)))
+		else:
+			inner.append(main.world_to_screen(pp + dir * d))
 		outer.append(main.world_to_screen(pp + dir * far))
 	for i in n:
 		var j := (i + 1) % n
-		draw_colored_polygon(PackedVector2Array([inner[i], inner[j], outer[j], outer[i]]), col)
+		draw_primitive(PackedVector2Array([inner[i], inner[j], outer[j]]), cols, uvs)
+		draw_primitive(PackedVector2Array([inner[i], outer[j], outer[i]]), cols, uvs)
 
 # ───────── 미니맵 (반투명) ─────────
 var _mm_img: Image
@@ -282,8 +301,20 @@ func _input(event: InputEvent) -> void:
 			close_modal()
 			get_viewport().set_input_as_handled()
 			return
-		if modal != null and modal_kind == "inventory" and (kc == KEY_B or kc == KEY_I):
+		if modal != null and modal_kind == "inventory" and (kc == KEY_B or kc == KEY_I or kc == KEY_TAB):
 			close_modal()
+			get_viewport().set_input_as_handled()
+			return
+		if modal != null and modal_kind == "inventory" and (kc == KEY_R or kc == KEY_E or kc == KEY_Q):
+			var rdir := -1 if kc == KEY_Q else 1
+			if get_viewport().gui_is_dragging() and not drag.is_empty():
+				_drag_rotate(rdir)
+			else:
+				_rotate_sel(rdir)
+			get_viewport().set_input_as_handled()
+			return
+		if modal != null and modal_kind == "inventory" and inv_mode == "loot" and kc == KEY_F:
+			_take_all()
 			get_viewport().set_input_as_handled()
 			return
 	if main.player == null:
@@ -886,7 +917,7 @@ func _box(bg: Color, radius := 12, border := Color(0, 0, 0, 0), pad := 12) -> St
 	return s
 
 ## 물건 한 칸. it가 비어 있으면 빈 칸(empty_text는 칸 이름)
-func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := Vector2.ZERO) -> Button:
+func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := Vector2.ZERO, drop := {}) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	if sz == Vector2.ZERO:
@@ -912,7 +943,15 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			ic.texture = tex
 			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
+			if sz == Vector2.ZERO:
+				ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
+			else:
+				# 칸 격자 안: 돌린 만큼 그림도 돌려서 보여 준다
+				var bs := ItemDB.base_size(it)
+				ic.size = Vector2(bs.x * CELL - 16.0, bs.y * CELL - 16.0)
+				ic.position = (sz - ic.size) * 0.5
+				ic.pivot_offset = ic.size * 0.5
+				ic.rotation = float(int(it.get("rot", 0))) * PI * 0.5
 			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(ic)
 		else:
@@ -933,8 +972,24 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			tg.position = Vector2(px - 19, 3)
 			tg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(tg)
+		# 지금 낀 것보다 좋으면 초록 화살표
+		if src != "equip" and src != "safe" and _is_upgrade(it):
+			var up := Label.new()
+			up.text = "▲"
+			up.add_theme_font_size_override("font_size", 12)
+			up.add_theme_color_override("font_color", Color(0.45, 0.95, 0.5))
+			up.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+			up.add_theme_constant_override("outline_size", 4)
+			up.position = Vector2(4, (sz.y if sz != Vector2.ZERO else px) - 20.0)
+			up.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(up)
+		b.tooltip_text = _item_tip(it, src)
 		b.pressed.connect(_select_item.bind(int(it["uid"]), src))
+		b.gui_input.connect(_slot_input.bind(int(it["uid"]), src))
+		b.set_drag_forwarding(_drag_get.bind(b, it, src), _drag_can, _drag_drop.bind(drop))
 	else:
+		if not drop.is_empty():
+			b.set_drag_forwarding(Callable(), _drag_can, _drag_drop.bind(drop))
 		b.disabled = true
 		b.text = empty_text
 		b.add_theme_font_size_override("font_size", 12)
@@ -1020,10 +1075,11 @@ func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra
 			cb.add_theme_stylebox_override("hover", cell_hv)
 			cb.add_theme_stylebox_override("pressed", cell_hv)
 			cb.pressed.connect(_cell_click.bind(src, x, y))
+			cb.set_drag_forwarding(Callable(), _drag_can, _drag_drop.bind({"kind": "grid", "src": src, "gx": x, "gy": y}))
 			canvas.add_child(cb)
 	for it: Dictionary in items:
 		var sz := ItemDB.size(it)
-		var ib := _slot(it, src, "", CELL, Vector2(sz.x * CELL - 2.0, sz.y * CELL - 2.0))
+		var ib := _slot(it, src, "", CELL, Vector2(sz.x * CELL - 2.0, sz.y * CELL - 2.0), {"kind": "grid", "src": src, "gx": int(it.get("gx", 0)), "gy": int(it.get("gy", 0))})
 		ib.position = Vector2(int(it.get("gx", 0)) * CELL + 1.0, int(it.get("gy", 0)) * CELL + 1.0)
 		canvas.add_child(ib)
 	return pc
@@ -1047,9 +1103,190 @@ func _sort_grid(src: String) -> void:
 
 func _take_all() -> void:
 	for it: Dictionary in Game.loot.duplicate():
-		if not Game.take_loot(int(it["uid"])):
-			break
+		Game.take_loot(int(it["uid"]))   # 큰 것이 안 들어가도 작은 것은 마저 담는다
+	if Game.loot.is_empty():
+		close_modal()   # 다 담았으면 창을 닫아 바로 움직일 수 있게
+		return
 	_show_inv()
+
+# ───────── 끌어다 놓기 · 회전 · 빠른 동작 ─────────
+var drag := {}
+var _drag_root: Control
+
+func _is_upgrade(it: Dictionary) -> bool:
+	var eq: Dictionary = Game.p["equip"]
+	var slot := String(it.get("slot", ""))
+	if not eq.has(slot) or typeof(eq[slot]) != TYPE_DICTIONARY:
+		return true
+	return ItemDB.power(it) > ItemDB.power(eq[slot])
+
+func _item_tip(it: Dictionary, src: String) -> String:
+	var t := "%s\n%s" % [ItemDB.title(it), ItemDB.stat_text(it)]
+	var eq: Dictionary = Game.p["equip"]
+	var slot := String(it.get("slot", ""))
+	if src == "equip":
+		t += "\n착용 중"
+	elif eq.has(slot) and typeof(eq[slot]) == TYPE_DICTIONARY:
+		var diff := ItemDB.power(it) - ItemDB.power(eq[slot])
+		t += "\n착용 중인 %s 보다 %s" % [String(eq[slot]["name"]), "좋음 ▲" if diff > 0.0 else ("비슷함" if diff == 0.0 else "약함 ▼")]
+	t += "\n판매가 %d 골드" % ItemDB.sell_price(it)
+	return t
+
+func _slot_input(ev: InputEvent, uid: int, src: String) -> void:
+	var mb := ev as InputEventMouseButton
+	if mb == null or not mb.pressed:
+		return
+	if mb.button_index == MOUSE_BUTTON_RIGHT or (mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click):
+		get_viewport().set_input_as_handled()
+		_quick(uid, src)
+
+## 우클릭·두 번 누르기: 그 자리에서 가장 흔히 하는 일을 바로 한다
+func _quick(uid: int, src: String) -> void:
+	match src:
+		"loot": Game.take_loot(uid)
+		"stash": Game.from_stash(uid)
+		"equip": Game.unequip(uid)
+		"safe": Game.from_safe()
+		"bag":
+			if inv_mode == "stash":
+				Game.to_stash(uid)
+			else:
+				Game.equip(uid)
+	main.sfx.play("item", -8.0)
+	sel_uid = -1
+	_show_inv()
+
+func _rotate_sel(dir: int) -> void:
+	if sel_uid < 0 or not (sel_src in ["bag", "stash", "loot"]):
+		return
+	if not Game.rotate_item(sel_src, sel_uid, dir):
+		add_log("돌릴 자리가 없습니다.", Color(1, 0.6, 0.5))
+	_show_inv()
+
+func _drag_fill(it: Dictionary, off: Vector2) -> void:
+	if not is_instance_valid(_drag_root):
+		return
+	for c in _drag_root.get_children():
+		c.queue_free()
+	var sz := ItemDB.size(it)
+	var px := Vector2(sz.x * CELL - 2.0, sz.y * CELL - 2.0)
+	var pn := Panel.new()
+	pn.add_theme_stylebox_override("panel", _box(Color(0.24, 0.23, 0.2, 0.8), 9, Color(1.0, 0.92, 0.7), 0))
+	pn.size = px
+	pn.position = -off
+	pn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_root.add_child(pn)
+	var tex := Art.tex("icons/" + ItemDB.icon(it))
+	if tex:
+		var ic := TextureRect.new()
+		ic.texture = tex
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		var bs := ItemDB.base_size(it)
+		ic.size = Vector2(bs.x * CELL - 16.0, bs.y * CELL - 16.0)
+		ic.position = (px - ic.size) * 0.5
+		ic.pivot_offset = ic.size * 0.5
+		ic.rotation = float(int(it.get("rot", 0))) * PI * 0.5
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pn.add_child(ic)
+
+func _drag_get(at: Vector2, b: Button, it: Dictionary, src: String) -> Variant:
+	if it.is_empty():
+		return null
+	sel_uid = int(it["uid"])
+	sel_src = src
+	var in_grid := src in ["bag", "stash", "loot"]
+	var off := at if in_grid else Vector2(CELL, CELL) * 0.5
+	drag = {"uid": sel_uid, "src": src, "rot0": int(it.get("rot", 0)), "grab": Vector2i(int(off.x / CELL), int(off.y / CELL))}
+	_drag_root = Control.new()
+	_drag_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_root.z_index = 50
+	_drag_fill(it, off)
+	b.set_drag_preview(_drag_root)
+	return drag
+
+func _drag_can(_at: Vector2, data: Variant) -> bool:
+	return data is Dictionary and (data as Dictionary).has("uid")
+
+func _drag_revert() -> void:
+	if drag.has("rot0") and String(drag.get("src", "")) in ["bag", "stash", "loot"]:
+		var it := _find_sel()
+		if not it.is_empty():
+			it["rot"] = int(drag["rot0"])
+	drag = {}
+
+## 끄는 중에 R: 들고 있는 물건을 돌린다 (놓을 때 그 방향으로 들어간다)
+func _drag_rotate(dir: int) -> void:
+	if not (String(drag.get("src", "")) in ["bag", "stash", "loot"]):
+		return
+	var it := _find_sel()
+	if it.is_empty():
+		return
+	it["rot"] = posmod(int(it.get("rot", 0)) + dir, 4)
+	drag["grab"] = Vector2i.ZERO
+	_drag_fill(it, Vector2(CELL, CELL) * 0.5)
+
+func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
+	if target.is_empty() or not _drag_can(at, data):
+		return
+	var d: Dictionary = data
+	var uid := int(d["uid"])
+	var src := String(d["src"])
+	var it := _find_sel()
+	if it.is_empty():
+		drag = {}
+		return
+	var ok := false
+	match String(target["kind"]):
+		"grid":
+			var dst := String(target["src"])
+			var grab: Vector2i = drag.get("grab", Vector2i.ZERO)
+			var dims: Vector2i = Game._dims(dst)
+			var sz := ItemDB.size(it)
+			var x := clampi(int(target["gx"]) + int(at.x / CELL) - grab.x, 0, maxi(0, dims.x - sz.x))
+			var y := clampi(int(target["gy"]) + int(at.y / CELL) - grab.y, 0, maxi(0, dims.y - sz.y))
+			if src in ["bag", "stash", "loot"]:
+				ok = Game.move_item(uid, src, dst, x, y)
+				if not ok and src != dst:
+					# 놓은 칸이 막혀 있으면 빈자리를 찾아 넣는다
+					var sp := Game.find_spot(Game._list(dst), it, dims)
+					ok = sp.x >= 0 and Game.move_item(uid, src, dst, sp.x, sp.y)
+				if ok and src == "loot" and dst == "bag" and Game.in_raid():
+					Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
+			elif src == "equip":
+				ok = Game.unequip_to(uid, dst, x, y)
+			elif src == "safe":
+				ok = Game.from_safe_to(dst, x, y)
+			if ok:
+				sel_src = dst
+			elif src in ["bag", "stash", "loot"]:
+				add_log("그 자리에는 들어가지 않습니다.", Color(1, 0.6, 0.5))
+		"equip":
+			if src in ["bag", "stash", "loot"]:
+				if String(it.get("slot", "")) == String(target["slot"]):
+					ok = Game.equip(uid, src)
+					if ok:
+						sel_uid = -1
+				else:
+					add_log("그 칸에는 낄 수 없는 물건입니다. (%s 칸에 놓으세요)" % String(ItemDB.SLOT_NAMES.get(String(it.get("slot", "")), "")), Color(1, 0.6, 0.5))
+		"safe":
+			if src in ["bag", "stash", "loot"]:
+				ok = Game.to_safe(uid, src)
+				if ok:
+					sel_src = "safe"
+	if ok:
+		drag = {}
+		main.sfx.play("item", -8.0)
+	else:
+		_drag_revert()
+	_show_inv()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END and not drag.is_empty():
+		# 놓을 곳이 아닌 데서 놓았다: 돌려 둔 것을 되돌린다
+		_drag_revert()
+		if modal_kind == "inventory":
+			_show_inv.call_deferred()
 
 func _find_sel() -> Dictionary:
 	var eq: Dictionary = Game.p["equip"]
@@ -1133,7 +1370,7 @@ func _show_inv() -> void:
 	if inv_mode == "stash":
 		body.add_child(_grid_view("창고  (쓰러져도 안전)", "stash", 330.0))
 	elif inv_mode == "loot":
-		body.add_child(_grid_view("상자 속", "loot", 330.0, "모두 담기", _take_all))
+		body.add_child(_grid_view("상자 속", "loot", 330.0, "모두 담기 [F]" if pc_mode else "모두 담기", _take_all))
 	else:
 		var lp := PanelContainer.new()
 		lp.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 14))
@@ -1149,7 +1386,7 @@ func _show_inv() -> void:
 		colL.add_theme_constant_override("separation", 8)
 		erow.add_child(colL)
 		for sl: String in ["helm", "armor", "weapon"]:
-			colL.add_child(_slot(eq.get(sl, {}), "equip", String(ItemDB.SLOT_NAMES[sl]), 70.0))
+			colL.add_child(_slot(eq.get(sl, {}), "equip", String(ItemDB.SLOT_NAMES[sl]), 70.0, Vector2.ZERO, {"kind": "equip", "slot": sl}))
 		var stage := Control.new()
 		stage.custom_minimum_size = Vector2(190, 226)
 		erow.add_child(stage)
@@ -1179,9 +1416,9 @@ func _show_inv() -> void:
 		var colR := VBoxContainer.new()
 		colR.add_theme_constant_override("separation", 8)
 		erow.add_child(colR)
-		colR.add_child(_slot(eq.get("shield", {}), "equip", "방패", 70.0))
-		colR.add_child(_slot(eq.get("bag", {}), "equip", "가방", 70.0))
-		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0))
+		colR.add_child(_slot(eq.get("shield", {}), "equip", "방패", 70.0, Vector2.ZERO, {"kind": "equip", "slot": "shield"}))
+		colR.add_child(_slot(eq.get("bag", {}), "equip", "가방", 70.0, Vector2.ZERO, {"kind": "equip", "slot": "bag"}))
+		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0, Vector2.ZERO, {"kind": "safe"}))
 		var stats := HBoxContainer.new()
 		stats.add_theme_constant_override("separation", 8)
 		lv.add_child(stats)
@@ -1222,7 +1459,7 @@ func _show_inv() -> void:
 	detail.custom_minimum_size = Vector2(0, 44)
 	fr.add_child(detail)
 	if sel.is_empty():
-		detail.text = "물건을 고른 뒤 빈 칸을 누르면 그 자리로 옮겨집니다.\n칸에 맞게 잘 채워 넣을수록 더 많이 가져갈 수 있습니다."
+		detail.text = ("끌어서 옮기기 · 장비 칸에 놓으면 장착 · 우클릭: 바로 장착/옮기기\nR: 돌리기 (끄는 중에도 됨) · 초록 ▲ 는 지금 낀 것보다 좋은 물건" if pc_mode else "끌어서 옮기기 · 장비 칸에 놓으면 장착 · 두 번 누르기: 바로 장착/옮기기\n고른 뒤 「회전」으로 돌리기 · 초록 ▲ 는 지금 낀 것보다 좋은 물건")
 		detail.add_theme_color_override("font_color", C_DIM)
 	else:
 		var line2 := "빈 칸을 누르면 그 자리로 옮깁니다."
@@ -1233,6 +1470,11 @@ func _show_inv() -> void:
 			line2 = "착용 중"
 		detail.text = "%s    %s\n%s" % [ItemDB.title(sel), ItemDB.stat_text(sel), line2]
 		detail.add_theme_color_override("font_color", ItemDB.color(sel))
+		if sel_src in ["bag", "stash", "loot"]:
+			var bs0 := ItemDB.base_size(sel)
+			if bs0.x != bs0.y:
+				fr.add_child(_btn("◀ 회전", _rotate_sel.bind(-1), 84))
+				fr.add_child(_btn("회전 ▶", _rotate_sel.bind(1), 84))
 		match sel_src:
 			"bag":
 				fr.add_child(_btn("장착", _equip_sel, 90))
