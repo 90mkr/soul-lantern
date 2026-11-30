@@ -169,3 +169,14 @@ static func tex_mat(name: String, tint: Color, tile_m := 2.0, vcol := false) -> 
 		m.uv1_scale = Vector3.ONE / tile_m
 	m.vertex_color_use_as_albedo = vcol
 	return m
+
+static func ball(radius: float, c: Color, squash := 1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0 * squash
+	sm.radial_segments = 8
+	sm.rings = 4
+	mi.mesh = sm
+	mi.material_override = mat(c)
+	return mi

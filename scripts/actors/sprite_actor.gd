@@ -45,12 +45,17 @@ func setup_sprite(set_name: String) -> void:
 	spr.shaded = true
 	spr.double_sided = true
 	spr.centered = true
+	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(spr)
 	_set_frame("idle")
 	shadow = Art.fan(float(s.get("shadow", 0.42)), 360.0, Color(0, 0, 0, 0.38))
 	shadow.scale = Vector3(1.0, 1.0, 0.6)
 	shadow.position.y = 0.03
 	add_child(shadow)
+
+func set_lit(dark: bool) -> void:
+	if spr:
+		spr.shaded = dark
 
 func _set_frame(k: String) -> void:
 	var t: Texture2D = frames.get(k, frames.get("idle"))

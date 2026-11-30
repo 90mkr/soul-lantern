@@ -67,6 +67,7 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 		var sa := SpriteActor.new()
 		sa.setup_sprite(tid)
 		vis = sa
+		sa.set_lit(zone.is_dark)
 	else:
 		vis = Humanoid.new()
 		vis.setup(t["vis"])

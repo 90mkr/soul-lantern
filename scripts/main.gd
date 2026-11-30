@@ -103,6 +103,11 @@ func _apply_env(c: Dictionary) -> void:
 	env.ambient_light_energy = float(c["ambient_energy"])
 	sun.light_color = c["sun"]
 	sun.light_energy = float(c["sun_energy"])
+	sun.shadow_enabled = bool(c.get("shadow", false))
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 70.0
+	sun.shadow_opacity = 0.55
+	sun.shadow_blur = 0.6
 	env.fog_enabled = float(c.get("fog_density", 0.0)) > 0.0
 	if env.fog_enabled:
 		env.fog_light_color = c["fog"]

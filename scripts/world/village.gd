@@ -2,10 +2,10 @@ class_name VillageZone
 extends Zone
 ## 시작의 마을 「등불 마을」
 
-const WALL := Color(0.36, 0.34, 0.33)
-const WALL2 := Color(0.42, 0.37, 0.31)
-const ROOF := Color(0.36, 0.2, 0.16)
-const ROOF2 := Color(0.22, 0.23, 0.27)
+const WALL := Color(0.95, 0.9, 0.8)
+const WALL2 := Color(0.9, 0.84, 0.72)
+const ROOF := Color(0.86, 0.42, 0.3)
+const ROOF2 := Color(0.3, 0.5, 0.66)
 
 func build() -> void:
 	zone_id = "village"
@@ -13,14 +13,14 @@ func build() -> void:
 	init_grid(40, 38, false)
 	spawn = Vector3(20.5, 0, 20.5)
 	env_cfg = {
-		"bg": Color(0.05, 0.06, 0.09), "ambient": Color(0.5, 0.55, 0.7), "ambient_energy": 1.0,
-		"sun": Color(0.85, 0.75, 0.7), "sun_energy": 0.8, "fog": Color(0.12, 0.14, 0.19), "fog_density": 0.004,
+		"bg": Color(0.55, 0.78, 0.5), "ambient": Color(1.0, 0.98, 0.95), "ambient_energy": 0.42,
+		"sun": Color(1.0, 0.98, 0.94), "sun_energy": 0.52, "fog_density": 0.0, "shadow": true,
 	}
-	ground(Color(0.17, 0.2, 0.17))
+	ground(Color(0.55, 0.78, 0.4))
 	# 흙길과 광장
-	patch(18, 6, 23, 36, Color(0.3, 0.25, 0.2))
-	patch(8, 15.5, 33, 19, Color(0.3, 0.25, 0.2))
-	patch(15, 15, 26, 24, Color(0.33, 0.33, 0.36))
+	patch(18, 6, 23, 36, Color(0.78, 0.6, 0.4), "dirt")
+	patch(8, 15.5, 33, 19, Color(0.78, 0.6, 0.4), "dirt")
+	patch(15, 14, 26, 24, Color(0.85, 0.8, 0.72), "paving")
 	# 외곽
 	block_rect(0, 0, 40, 1)
 	block_rect(0, 37, 40, 38)
@@ -37,17 +37,17 @@ func build() -> void:
 		elif side == 3: pos = Vector3(38.5, 0, t)
 		if absf(pos.x - 20.5) < 3.0 and (side == 0 or side == 1):
 			continue
-		dead_tree(pos, rng.randf_range(2.4, 3.6))
+		tree(pos, rng.randf_range(2.6, 3.8), rng.randf())
 
 	# 등불 신전 (가운데 큰 영혼 불꽃)
-	put(Art.box(Vector3(3.0, 0.3, 3.0), Color(0.4, 0.41, 0.45)), Vector3(20.5, 0.15, 16.5))
-	put(Art.box(Vector3(1.6, 0.8, 1.6), Color(0.33, 0.34, 0.38)), Vector3(20.5, 0.6, 16.5))
+	put(Art.box(Vector3(3.0, 0.3, 3.0), Color(0.66, 0.67, 0.72)), Vector3(20.5, 0.15, 16.5))
+	put(Art.box(Vector3(1.6, 0.8, 1.6), Color(0.56, 0.58, 0.64)), Vector3(20.5, 0.6, 16.5))
 	put(Art.box(Vector3(0.9, 1.3, 0.9), Color(0.5, 0.82, 1.0, 0.9), 3.5), Vector3(20.5, 1.6, 16.5))
 	block_rect(19, 15, 22, 18)
 	var sl := OmniLight3D.new()
 	sl.light_color = Color(0.5, 0.78, 1.0)
-	sl.light_energy = 2.4
-	sl.omni_range = 11.0
+	sl.light_energy = 0.45
+	sl.omni_range = 5.0
 	put(sl, Vector3(20.5, 2.6, 17.0))
 	npc(Vector3(22.8, 0, 18.5), "사제", {"body": Color(0.5, 0.5, 0.52), "robe": Color(0.5, 0.5, 0.52), "hair": Color(0.85, 0.85, 0.85), "beard": Color(0.85, 0.85, 0.85), "weapon": "staff", "lantern": "lit"}, -0.5)
 	add_interact(Vector3(22.8, 0, 18.5), 2.0, "사제와 대화", _talk_priest)
@@ -58,7 +58,7 @@ func build() -> void:
 	set_block(13, 12, true)
 	var fl := OmniLight3D.new()
 	fl.light_color = Color(1.0, 0.55, 0.25)
-	fl.light_energy = 1.8
+	fl.light_energy = 0.5
 	fl.omni_range = 6.0
 	put(fl, Vector3(13.8, 1.4, 13.2))
 	npc(Vector3(12.5, 0, 15.0), "대장장이", {"body": Color(0.3, 0.22, 0.16), "skin": Color(0.75, 0.56, 0.44), "hair": Color(0.15, 0.12, 0.1), "beard": Color(0.15, 0.12, 0.1), "weapon": "hammer"})
@@ -74,7 +74,7 @@ func build() -> void:
 	add_interact(Vector3(31.5, 0, 15.2), 2.0, "상인과 거래", _talk_merchant)
 
 	# 서고 탑
-	put(Art.box(Vector3(3.4, 5.0, 3.4), Color(0.33, 0.34, 0.38)), Vector3(32, 2.5, 22))
+	put(Art.box(Vector3(3.4, 5.0, 3.4), Color(0.84, 0.82, 0.78)), Vector3(32, 2.5, 22))
 	put(Art.cyl(2.6, 2.2, ROOF2, 0.0, 0.1), Vector3(32, 6.1, 22))
 	put(Art.box(Vector3(0.9, 1.5, 0.1), Color(0.22, 0.15, 0.1)), Vector3(32, 0.75, 23.75))
 	put(Art.box(Vector3(0.5, 0.6, 0.1), Color(0.5, 0.82, 1.0), 2.0), Vector3(32, 3.4, 23.75))
@@ -91,7 +91,9 @@ func build() -> void:
 	add_interact(Vector3(11.8, 0, 24.5), 2.0, "창고지기와 대화", _talk_storage)
 
 	# 훈련터
-	patch(12, 27, 19, 32, Color(0.36, 0.31, 0.24))
+	patch(12, 27, 19, 32, Color(0.78, 0.6, 0.4), "dirt")
+	fence(12, 32.2, 19, 32.2)
+	fence(11.8, 27, 11.8, 32.2)
 	for i in 3:
 		var dp := Vector3(13.5 + i * 2.0, 0, 30.5)
 		put(Art.box(Vector3(0.14, 1.4, 0.14), Color(0.36, 0.26, 0.18)), dp + Vector3(0, 0.7, 0))
@@ -118,11 +120,11 @@ func build() -> void:
 	house(32, 3, 37, 7, WALL, ROOF)
 
 	# 폐성당 (미궁 입구)
-	put(Art.box(Vector3(4.5, 5.5, 4.0), Color(0.26, 0.27, 0.31)), Vector3(15.0, 2.75, 3.5))
-	put(Art.box(Vector3(4.5, 4.0, 4.0), Color(0.26, 0.27, 0.31)), Vector3(26.0, 2.0, 3.5))
-	put(Art.box(Vector3(6.6, 1.2, 4.0), Color(0.26, 0.27, 0.31)), Vector3(20.5, 4.6, 3.5))
-	put(Art.prism(Vector3(5.0, 2.4, 4.4), Color(0.2, 0.21, 0.25)), Vector3(15.0, 6.7, 3.5))
-	put(Art.box(Vector3(4.2, 4.0, 0.3), Color(0.02, 0.02, 0.04)), Vector3(20.5, 2.0, 2.2))
+	put(Art.box(Vector3(4.5, 5.5, 4.0), Color(0.6, 0.61, 0.67)), Vector3(15.0, 2.75, 3.5))
+	put(Art.box(Vector3(4.5, 4.0, 4.0), Color(0.6, 0.61, 0.67)), Vector3(26.0, 2.0, 3.5))
+	put(Art.box(Vector3(6.6, 1.2, 4.0), Color(0.6, 0.61, 0.67)), Vector3(20.5, 4.6, 3.5))
+	put(Art.prism(Vector3(5.0, 2.4, 4.4), Color(0.36, 0.44, 0.6)), Vector3(15.0, 6.7, 3.5))
+	put(Art.box(Vector3(4.2, 4.0, 0.3), Color(0.12, 0.14, 0.24)), Vector3(20.5, 2.0, 2.2))
 	block_rect(12, 1, 18, 6)
 	block_rect(23, 1, 29, 6)
 	block_rect(18, 1, 23, 4)
@@ -135,9 +137,9 @@ func build() -> void:
 	add_interact(Vector3(22.8, 0, 8.5), 1.6, "문지기와 대화", _talk_gate)
 
 	# 남문 → 묘지 들판
-	put(Art.box(Vector3(0.6, 3.0, 0.6), Color(0.3, 0.3, 0.34)), Vector3(18.0, 1.5, 35.5))
-	put(Art.box(Vector3(0.6, 3.0, 0.6), Color(0.3, 0.3, 0.34)), Vector3(23.0, 1.5, 35.5))
-	put(Art.box(Vector3(5.6, 0.5, 0.6), Color(0.3, 0.3, 0.34)), Vector3(20.5, 3.2, 35.5))
+	put(Art.box(Vector3(0.6, 3.0, 0.6), Color(0.62, 0.63, 0.68)), Vector3(18.0, 1.5, 35.5))
+	put(Art.box(Vector3(0.6, 3.0, 0.6), Color(0.62, 0.63, 0.68)), Vector3(23.0, 1.5, 35.5))
+	put(Art.box(Vector3(5.6, 0.5, 0.6), Color(0.62, 0.63, 0.68)), Vector3(20.5, 3.2, 35.5))
 	block_rect(17, 35, 19, 36)
 	block_rect(22, 35, 24, 36)
 	block_rect(19, 37, 22, 38, false)
@@ -145,6 +147,19 @@ func build() -> void:
 	add_label(Vector3(20.5, 3.9, 35.5), "남문 · 묘지 들판", Color(0.75, 0.9, 0.75))
 	add_interact(Vector3(20.5, 0, 35.6), 2.2, "묘지 들판으로 나가기", _go_field)
 
+	# 꾸밈: 덤불·꽃·통
+	for bp: Vector3 in [Vector3(6.6, 0, 14.6), Vector3(13.4, 0, 9.4), Vector3(26.5, 0, 14.5), Vector3(33.5, 0, 14.4), Vector3(4.6, 0, 25.6), Vector3(2.6, 0, 34.5), Vector3(8.6, 0, 34.4), Vector3(30.5, 0, 34.5), Vector3(36.6, 0, 34.4), Vector3(8.5, 0, 7.5), Vector3(31.5, 0, 7.5), Vector3(29.6, 0, 19.6), Vector3(34.5, 0, 24.6)]:
+		bush(bp, 1.0 + 0.2 * sin(bp.x))
+	var fcols := [Color(0.95, 0.45, 0.5), Color(0.98, 0.85, 0.35), Color(0.75, 0.6, 0.95), Color(0.95, 0.95, 0.95)]
+	var fi := 0
+	for fp: Vector3 in [Vector3(14.2, 0, 13.2), Vector3(26.8, 0, 13.0), Vector3(14.0, 0, 25.0), Vector3(27.2, 0, 24.8), Vector3(9.5, 0, 28.0), Vector3(28.0, 0, 31.0), Vector3(5.5, 0, 16.5), Vector3(35.0, 0, 18.0), Vector3(16.5, 0, 34.0), Vector3(24.5, 0, 34.0), Vector3(16.8, 0, 9.5), Vector3(24.4, 0, 10.5), Vector3(36.0, 0, 26.5), Vector3(4.0, 0, 11.0)]:
+		flowers(fp, fcols[fi % 4])
+		fi += 1
+	barrel(Vector3(26.5, 0, 9.5))
+	barrel(Vector3(13.5, 0, 9.6))
+	barrel(Vector3(33.6, 0, 9.5))
+	fence(3, 28.2, 8, 28.2)
+	fence(31, 28.2, 36, 28.2)
 	# 가로등
 	lamp(Vector3(15.5, 0, 19.5), true)
 	lamp(Vector3(25.5, 0, 19.5), true)

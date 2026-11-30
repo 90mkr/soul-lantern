@@ -80,63 +80,124 @@ func put(mi: Node3D, pos: Vector3) -> Node3D:
 	add_child(mi)
 	return mi
 
-func ground(c: Color) -> void:
+func ground(c: Color, tex_name := "grass") -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(gw + 60, gh + 60)
 	mi.mesh = pm
-	mi.material_override = Art.tex_mat("grass", Color(1.25, 1.3, 1.25), 3.0) if Art.tex("tex/grass") else Art.mat(c)
+	mi.material_override = Art.tex_mat(tex_name, Color(0.8, 0.9, 0.78), 4.0) if Art.tex("tex/" + tex_name) else Art.mat(c)
 	put(mi, Vector3(gw * 0.5, 0, gh * 0.5))
 
-func patch(x0: float, z0: float, x1: float, z1: float, c: Color) -> void:
+## 길·광장. 가장자리에 얇은 테두리를 둘러 깔끔하게 보이게 한다.
+func patch(x0: float, z0: float, x1: float, z1: float, c: Color, tex_name := "dirt") -> void:
 	var b := Art.box(Vector3(x1 - x0, 0.04, z1 - z0), c)
-	if Art.tex("tex/cobble"):
-		var k := 2.4 / maxf(0.2, (c.r + c.g + c.b) / 3.0) * 0.36
-		b.material_override = Art.tex_mat("cobble", Color(c.r * k * 2.0, c.g * k * 2.0, c.b * k * 2.0), 2.0)
+	if Art.tex("tex/" + tex_name):
+		b.material_override = Art.tex_mat(tex_name, Color(1, 1, 1), 4.0)
 	put(b, Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5))
+	put(Art.box(Vector3(x1 - x0 + 0.24, 0.03, z1 - z0 + 0.24), c.darkened(0.25)), Vector3((x0 + x1) * 0.5, -0.004, (z0 + z1) * 0.5))
 
 func lamp(pos: Vector3, with_light := false) -> void:
-	put(Art.box(Vector3(0.12, 1.5, 0.12), Color(0.16, 0.16, 0.18)), pos + Vector3(0, 0.75, 0))
-	put(Art.box(Vector3(0.26, 0.3, 0.26), Color(0.5, 0.82, 1.0), 3.0), pos + Vector3(0, 1.6, 0))
+	put(Art.box(Vector3(0.3, 0.16, 0.3), Color(0.5, 0.5, 0.54)), pos + Vector3(0, 0.08, 0))
+	put(Art.box(Vector3(0.1, 1.6, 0.1), Color(0.28, 0.26, 0.26)), pos + Vector3(0, 0.8, 0))
+	put(Art.box(Vector3(0.34, 0.06, 0.34), Color(0.28, 0.26, 0.26)), pos + Vector3(0, 1.62, 0))
+	put(Art.box(Vector3(0.24, 0.3, 0.24), Color(0.55, 0.85, 1.0), 3.0), pos + Vector3(0, 1.8, 0))
+	put(Art.box(Vector3(0.34, 0.08, 0.34), Color(0.28, 0.26, 0.26)), pos + Vector3(0, 1.98, 0))
 	set_block(int(pos.x), int(pos.z), true)
-	if with_light:
+	if with_light and is_dark:
 		var l := OmniLight3D.new()
 		l.light_color = Color(0.55, 0.8, 1.0)
 		l.light_energy = 1.4
 		l.omni_range = 6.0
 		put(l, pos + Vector3(0, 1.8, 0))
 
+## 둥근 잎의 나무
+func tree(pos: Vector3, h := 3.0, tone := 0.0) -> void:
+	var g := Color(0.36, 0.62, 0.3).lerp(Color(0.25, 0.5, 0.33), tone)
+	put(Art.cyl(0.16, h * 0.5, Color(0.5, 0.36, 0.24), 0.0, 0.12), pos + Vector3(0, h * 0.25, 0))
+	put(Art.ball(h * 0.36, g.darkened(0.12), 0.85), pos + Vector3(0, h * 0.55, 0))
+	put(Art.ball(h * 0.28, g, 0.9), pos + Vector3(h * 0.12, h * 0.78, 0.05))
+	put(Art.ball(h * 0.2, g.lightened(0.14), 0.9), pos + Vector3(-h * 0.1, h * 0.92, 0.1))
+	set_block(int(pos.x), int(pos.z), true)
+
 func dead_tree(pos: Vector3, h := 3.0) -> void:
-	var c := Color(0.16, 0.14, 0.14)
-	put(Art.box(Vector3(0.3, h, 0.3), c), pos + Vector3(0, h * 0.5, 0))
-	var b1 := Art.box(Vector3(1.3, 0.14, 0.14), c)
+	var c := Color(0.45, 0.36, 0.3)
+	put(Art.box(Vector3(0.26, h, 0.26), c), pos + Vector3(0, h * 0.5, 0))
+	var b1 := Art.box(Vector3(1.2, 0.13, 0.13), c)
 	b1.rotation.z = 0.5
 	put(b1, pos + Vector3(0.5, h * 0.75, 0))
-	var b2 := Art.box(Vector3(1.0, 0.12, 0.12), c)
+	var b2 := Art.box(Vector3(0.9, 0.11, 0.11), c)
 	b2.rotation.z = -0.6
 	put(b2, pos + Vector3(-0.4, h * 0.6, 0.05))
-	var b3 := Art.box(Vector3(0.12, 0.12, 0.9), c)
-	b3.rotation.x = 0.5
-	put(b3, pos + Vector3(0, h * 0.9, 0.3))
+	set_block(int(pos.x), int(pos.z), true)
+
+func bush(pos: Vector3, s := 1.0) -> void:
+	put(Art.ball(0.42 * s, Color(0.33, 0.58, 0.3), 0.75), pos + Vector3(0, 0.26 * s, 0))
+	put(Art.ball(0.3 * s, Color(0.42, 0.68, 0.34), 0.75), pos + Vector3(0.3 * s, 0.2 * s, 0.12))
+
+func flowers(pos: Vector3, c: Color, n := 5) -> void:
+	for i in n:
+		var o := Vector3(sin(i * 2.4) * 0.45, 0, cos(i * 1.7) * 0.4)
+		put(Art.box(Vector3(0.04, 0.2, 0.04), Color(0.3, 0.55, 0.28)), pos + o + Vector3(0, 0.1, 0))
+		put(Art.box(Vector3(0.13, 0.1, 0.13), c.lightened(0.15 * (i % 2))), pos + o + Vector3(0, 0.24, 0))
+
+func fence(x0: float, z0: float, x1: float, z1: float) -> void:
+	var wood := Color(0.62, 0.46, 0.3)
+	var a := Vector3(x0, 0, z0)
+	var b := Vector3(x1, 0, z1)
+	var n := maxi(1, int(a.distance_to(b) / 1.0))
+	for i in n + 1:
+		put(Art.box(Vector3(0.12, 0.7, 0.12), wood.darkened(0.1)), a.lerp(b, float(i) / n) + Vector3(0, 0.35, 0))
+	var mid := (a + b) * 0.5
+	var horizontal := absf(x1 - x0) > absf(z1 - z0)
+	for y: float in [0.28, 0.54]:
+		var size := Vector3(a.distance_to(b), 0.07, 0.06) if horizontal else Vector3(0.06, 0.07, a.distance_to(b))
+		put(Art.box(size, wood), mid + Vector3(0, y, 0))
+
+func barrel(pos: Vector3) -> void:
+	put(Art.cyl(0.3, 0.7, Color(0.6, 0.42, 0.26)), pos + Vector3(0, 0.35, 0))
+	put(Art.cyl(0.31, 0.06, Color(0.35, 0.35, 0.38)), pos + Vector3(0, 0.56, 0))
+	put(Art.cyl(0.31, 0.06, Color(0.35, 0.35, 0.38)), pos + Vector3(0, 0.16, 0))
 	set_block(int(pos.x), int(pos.z), true)
 
 func tombstone(pos: Vector3) -> void:
-	var c := Color(0.4, 0.42, 0.45).darkened(randf() * 0.25)
-	var t := Art.box(Vector3(0.5, 0.8, 0.16), c)
-	t.rotation.z = randf_range(-0.15, 0.15)
-	put(t, pos + Vector3(0, 0.38, 0))
+	var c := Color(0.72, 0.73, 0.76).darkened(randf() * 0.12)
+	var t := Art.box(Vector3(0.5, 0.75, 0.16), c)
+	t.rotation.z = randf_range(-0.08, 0.08)
+	put(t, pos + Vector3(0, 0.36, 0))
+	put(Art.box(Vector3(0.64, 0.12, 0.3), c.darkened(0.15)), pos + Vector3(0, 0.06, 0))
 	set_block(int(pos.x), int(pos.z), true)
 
+## 집: 돌 기단 + 회벽 + 나무 기둥 + 색 지붕
 func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.4) -> void:
 	var w := float(x1 - x0)
 	var d := float(z1 - z0)
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
-	put(Art.box(Vector3(w - 0.3, h, d - 0.3), wall), Vector3(cx, h * 0.5, cz))
-	put(Art.prism(Vector3(w + 0.3, 1.6, d + 0.3), roof), Vector3(cx, h + 0.8, cz))
+	var wood := Color(0.42, 0.29, 0.2)
+	var bw := w - 0.6
+	var bd := d - 0.6
+	put(Art.box(Vector3(bw + 0.16, 0.4, bd + 0.16), Color(0.62, 0.62, 0.66)), Vector3(cx, 0.2, cz))
+	put(Art.box(Vector3(bw, h, bd), wall), Vector3(cx, 0.4 + h * 0.5, cz))
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			put(Art.box(Vector3(0.16, h, 0.16), wood), Vector3(cx + sx * bw * 0.5, 0.4 + h * 0.5, cz + sz * bd * 0.5))
+	put(Art.box(Vector3(bw + 0.1, 0.14, bd + 0.1), wood), Vector3(cx, 0.4 + h, cz))
+	put(Art.prism(Vector3(w + 0.2, 1.7, d + 0.2), roof), Vector3(cx, 0.4 + h + 0.92, cz))
+	put(Art.box(Vector3(0.22, 0.16, d + 0.3), roof.darkened(0.25)), Vector3(cx, 0.4 + h + 1.78, cz))
+	put(Art.box(Vector3(0.5, 1.0, 0.5), Color(0.66, 0.6, 0.56)), Vector3(cx + w * 0.25, 0.4 + h + 1.3, cz - d * 0.2))
 	# 문과 창 (남쪽 면)
-	put(Art.box(Vector3(0.9, 1.5, 0.1), Color(0.22, 0.15, 0.1)), Vector3(cx, 0.75, z1 - 0.12))
-	put(Art.box(Vector3(0.6, 0.5, 0.1), Color(1.0, 0.72, 0.35), 1.6), Vector3(cx - w * 0.28, 1.4, z1 - 0.12))
+	var fz := cz + bd * 0.5
+	put(Art.box(Vector3(1.1, 1.7, 0.1), wood), Vector3(cx, 0.4 + 0.85, fz + 0.03))
+	put(Art.box(Vector3(0.84, 1.5, 0.1), Color(0.6, 0.42, 0.26)), Vector3(cx, 0.4 + 0.75, fz + 0.07))
+	put(Art.box(Vector3(0.1, 0.1, 0.06), Color(0.9, 0.78, 0.35)), Vector3(cx + 0.28, 1.15, fz + 0.13))
+	for sx2: float in [-1.0, 1.0]:
+		if bw < 4.0 and sx2 > 0.0:
+			continue
+		put(Art.box(Vector3(0.86, 0.8, 0.08), wood), Vector3(cx + sx2 * bw * 0.31, 0.4 + h * 0.6, fz + 0.03))
+		put(Art.box(Vector3(0.66, 0.6, 0.08), Color(0.62, 0.82, 0.95)), Vector3(cx + sx2 * bw * 0.31, 0.4 + h * 0.6, fz + 0.06))
+		put(Art.box(Vector3(0.9, 0.16, 0.26), Color(0.5, 0.36, 0.24)), Vector3(cx + sx2 * bw * 0.31, 0.4 + h * 0.6 - 0.48, fz + 0.14))
+		put(Art.box(Vector3(0.7, 0.14, 0.16), Color(0.9, 0.4, 0.45)), Vector3(cx + sx2 * bw * 0.31, 0.4 + h * 0.6 - 0.36, fz + 0.14))
+	put(Art.box(Vector3(1.4, 0.12, 0.6), Color(0.7, 0.7, 0.73)), Vector3(cx, 0.06, fz + 0.35))
 	block_rect(x0, z0, x1, z1)
 
 const NPC_SPRITES := {"사제": "npc_priest", "대장장이": "npc_smith", "상인": "npc_merchant", "학자": "npc_scholar", "창고지기": "npc_keeper", "교관": "npc_instructor", "문지기": "npc_gatekeeper"}
@@ -153,6 +214,8 @@ func npc(pos: Vector3, npc_name: String, cfg: Dictionary, face := 0.0) -> Humano
 	else:
 		h = Humanoid.new()
 		h.setup(cfg)
+	if h is SpriteActor:
+		(h as SpriteActor).set_lit(is_dark)
 	h.rotation.y = face
 	put(h, pos)
 	add_label(pos + Vector3(0, 1.75, 0), npc_name, Color(0.98, 0.9, 0.62))

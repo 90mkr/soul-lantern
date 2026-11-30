@@ -157,7 +157,7 @@ func on_zone(z: Zone) -> void:
 		bg = "bg_field"
 	elif z.zone_id == "dungeon":
 		bg = "bg_boss" if z.floor_no % 5 == 0 else "bg_dungeon"
-	var t := Art.tex("ui/" + bg)
+	var t: Texture2D = null   # 지역 소개 그림은 새 분위기에 맞는 그림이 준비되면 다시 켠다 (예: Art.tex("ui/" + bg))
 	if t:
 		title_t = 99.0
 		intro_img.texture = t

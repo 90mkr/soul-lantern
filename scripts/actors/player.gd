@@ -77,6 +77,9 @@ func refresh_light() -> void:
 	light.omni_range = (10.5 + lv * 0.35) * k if dark else 6.0
 	light.light_energy = (3.4 + lv * 0.05) * k if dark else 0.9
 	vis.set_flame_scale(minf(1.8, 1.0 + lv * 0.05) * k)
+	if vis is SpriteActor:
+		(vis as SpriteActor).set_lit(dark)
+	light.visible = dark
 
 func atk_mult() -> float:
 	var m := 1.0

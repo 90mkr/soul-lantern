@@ -12,8 +12,8 @@ func build() -> void:
 	is_dark = true
 	title = "미궁 %d층" % floor_no
 	env_cfg = {
-		"bg": Color(0.012, 0.014, 0.024), "ambient": Color(0.32, 0.4, 0.62), "ambient_energy": 0.42,
-		"sun": Color(0.4, 0.5, 0.8), "sun_energy": 0.12, "fog_density": 0.0,
+		"bg": Color(0.1, 0.12, 0.17), "ambient": Color(0.8, 0.85, 1.0), "ambient_energy": 0.55,
+		"sun": Color(0.8, 0.85, 1.0), "sun_energy": 0.3, "fog_density": 0.0,
 	}
 	if floor_no % 5 == 0:
 		title = "미궁 %d층 · 무덤지기의 방" % floor_no
@@ -197,8 +197,8 @@ func _build_meshes() -> void:
 				elif near:
 					open_cells.append(Vector2i(x, z))
 	var textured := Art.tex("tex/dfloor") != null
-	_multi(open_cells, Vector3(1, 0.1, 1), -0.05, Color(1.15, 1.15, 1.2) if textured else Color(0.34, 0.35, 0.42), 0.14, "dfloor")
-	_multi(wall_cells, Vector3(1, 0.55, 1), 0.275, Color(1.3, 1.3, 1.35) if textured else Color(0.5, 0.52, 0.62), 0.12, "dwall")
+	_multi(open_cells, Vector3(1, 0.1, 1), -0.05, Color(1.0, 1.0, 1.0) if textured else Color(0.34, 0.35, 0.42), 0.05 if textured else 0.14, "dfloor")
+	_multi(wall_cells, Vector3(1, 0.55, 1), 0.275, Color(1.0, 1.0, 1.0) if textured else Color(0.5, 0.52, 0.62), 0.04 if textured else 0.12, "dwall")
 
 func _is_wall_cell(x: int, z: int) -> bool:
 	# 사방이 모두 열려 있으면 방 안의 장식물(기둥 등)
@@ -225,6 +225,6 @@ func _multi(cells: Array[Vector2i], size: Vector3, y: float, base: Color, vary: 
 		mm.set_instance_color(i, base.darkened(h * vary).lightened(float((c.x + c.y) % 2) * 0.02))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	var m := Art.tex_mat(tex_name, Color(1, 1, 1), 2.0, true)
+	var m := Art.tex_mat(tex_name, Color(1, 1, 1), 4.0, true)
 	mi.material_override = m
 	add_child(mi)

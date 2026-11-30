@@ -9,12 +9,12 @@ func build() -> void:
 	init_grid(60, 50, false)
 	spawn = Vector3(30.5, 0, 5.5)
 	env_cfg = {
-		"bg": Color(0.13, 0.15, 0.18), "ambient": Color(0.55, 0.6, 0.66), "ambient_energy": 0.95,
-		"sun": Color(0.7, 0.74, 0.8), "sun_energy": 0.7, "fog": Color(0.2, 0.23, 0.27), "fog_density": 0.009,
+		"bg": Color(0.55, 0.78, 0.5), "ambient": Color(0.95, 0.98, 1.0), "ambient_energy": 0.42,
+		"sun": Color(0.98, 0.97, 0.92), "sun_energy": 0.5, "fog": Color(0.86, 0.92, 0.95), "fog_density": 0.0025, "shadow": true,
 	}
-	ground(Color(0.17, 0.2, 0.15))
-	patch(28.5, 0, 32.5, 30, Color(0.27, 0.23, 0.19))
-	patch(14, 26, 46, 29.5, Color(0.27, 0.23, 0.19))
+	ground(Color(0.55, 0.78, 0.4))
+	patch(28.5, 0, 32.5, 30, Color(0.78, 0.6, 0.4), "dirt")
+	patch(14, 26, 46, 29.5, Color(0.78, 0.6, 0.4), "dirt")
 	block_rect(0, 0, 60, 1)
 	block_rect(0, 49, 60, 50)
 	block_rect(0, 0, 1, 50)
@@ -31,7 +31,7 @@ func build() -> void:
 		elif side == 3: pos = Vector3(58.5, 0, minf(t, 48.0))
 		if absf(pos.x - 30.5) < 3.0 and side == 0:
 			continue
-		dead_tree(pos, rng.randf_range(2.4, 3.8))
+		tree(pos, rng.randf_range(2.6, 4.0), rng.randf())
 	# 묘비 무리
 	for c in 9:
 		var cx := rng.randi_range(6, 53)
@@ -48,17 +48,20 @@ func build() -> void:
 		var z := rng.randi_range(10, 46)
 		if absf(x - 30.5) < 3.0 or is_blocked(x, z):
 			continue
-		dead_tree(Vector3(x + 0.5, 0, z + 0.5), rng.randf_range(2.2, 3.4))
+		if i % 3 == 0:
+			dead_tree(Vector3(x + 0.5, 0, z + 0.5), rng.randf_range(2.2, 3.0))
+		else:
+			tree(Vector3(x + 0.5, 0, z + 0.5), rng.randf_range(2.4, 3.4), rng.randf())
 	randomize()
 	# 폐예배당
-	put(Art.box(Vector3(5.0, 3.2, 6.0), Color(0.3, 0.31, 0.35)), Vector3(47.5, 1.6, 34))
-	put(Art.prism(Vector3(5.4, 2.0, 6.4), Color(0.2, 0.21, 0.25)), Vector3(47.5, 4.2, 34))
-	put(Art.box(Vector3(1.0, 1.8, 0.1), Color(0.03, 0.03, 0.05)), Vector3(47.5, 0.9, 37.05))
+	put(Art.box(Vector3(5.0, 3.2, 6.0), Color(0.76, 0.76, 0.8)), Vector3(47.5, 1.6, 34))
+	put(Art.prism(Vector3(5.4, 2.0, 6.4), Color(0.36, 0.44, 0.6)), Vector3(47.5, 4.2, 34))
+	put(Art.box(Vector3(1.0, 1.8, 0.1), Color(0.15, 0.16, 0.26)), Vector3(47.5, 0.9, 37.05))
 	block_rect(45, 31, 50, 37)
 	# 빛나는 버섯
 	for i in 24:
 		var mp := Vector3(rng.randf_range(3, 57), 0.1, rng.randf_range(8, 47))
-		put(Art.box(Vector3(0.16, 0.2, 0.16), Color(0.4, 0.95, 0.8), 2.2), mp)
+		put(Art.box(Vector3(0.16, 0.2, 0.16), Color(0.5, 0.9, 0.95)), mp)
 	# 마을로 돌아가는 문
 	portal_visual(Vector3(30.5, 0, 2.6), Color(0.5, 0.75, 1.0))
 	add_label(Vector3(30.5, 3.0, 2.6), "등불 마을", Color(0.7, 0.85, 1.0))
