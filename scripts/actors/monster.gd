@@ -60,10 +60,13 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 	t = TYPES[tid]
 	level = maxi(1, lv)
 	is_boss = tid == "boss"
-	var lvk := float(level - 1)
-	max_hp = roundf(float(t["hp"]) * (1.0 + 0.28 * lvk)) if not is_boss else float(t["hp"])
+	# 층이 깊어지면 표시 레벨은 오르지만, 강함은 「층 배율」로 따로 곱한다:
+	# 생명·공격에 각각 √층수 → 둘을 곱한 전투의 무게가 2층 2배, 3층 3배…
+	var dk: float = Game.depth_power()
+	var lvk := float(maxi(1, level - (Game.depth() - 1)) - 1)
+	max_hp = roundf((float(t["hp"]) * (1.0 + 0.28 * lvk) if not is_boss else float(t["hp"])) * dk)
 	hp = max_hp
-	atk = float(t["atk"]) * (1.0 + 0.16 * lvk) if not is_boss else float(t["atk"])
+	atk = (float(t["atk"]) * (1.0 + 0.16 * lvk) if not is_boss else float(t["atk"])) * dk
 	def = float(t["def"])
 	radius = float(t["radius"])
 	elite = is_elite and not is_boss
@@ -109,7 +112,18 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 		add_child(l)
 		boss_light = l
 
+## 「?」 방의 성난 무덤지기: 보통 무덤지기보다 훨씬 세다
+var mega := false
+func make_mega() -> void:
+	mega = true
+	max_hp = roundf(max_hp * 1.5)
+	hp = max_hp
+	atk *= 1.2
+	def += 2.0
+
 func display_name() -> String:
+	if mega:
+		return "성난 " + String(t["name"])
 	return ("정예 " if elite else "") + String(t["name"])
 
 func _clear_tele() -> void:

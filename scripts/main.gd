@@ -57,6 +57,8 @@ func _ready() -> void:
 	hud.show_title()
 	if OS.get_cmdline_user_args().has("--autotest"):
 		_autotest()
+	elif OS.get_cmdline_user_args().has("--depthtest"):
+		_depthtest_alone()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -130,8 +132,12 @@ func goto_zone(id: String, fl := 0) -> void:
 	hitstop_until = 0
 	slowmo_until = 0
 	respawns.clear()
+	chan_on = false
+	creep_r = 0.0
 	match id:
 		"dungeon": zone = DungeonZone.new()
+		"fork": zone = ForkZone.new()
+		"special": zone = SpecialZone.new()
 		_: zone = HomeZone.new()
 	zone.main = self
 	zone.floor_no = fl
@@ -141,17 +147,21 @@ func goto_zone(id: String, fl := 0) -> void:
 	player.position = zone.spawn
 	player.reset_state()
 	player.refresh_light()
-	cam_target = player.position
+	cam_target = player.position + zone.cam_bias
 	_apply_env(zone.env_cfg)
 	auto_hunt = auto_hunt and zone.allow_auto
 	if id == "dungeon":
-		Game.p["best_floor"] = maxi(int(Game.p.get("best_floor", 0)), fl)
+		Game.p["best_floor"] = maxi(int(Game.p.get("best_floor", 0)), Game.depth())   # 가장 깊이 내려간 층
+		creep_el = 0.0
+		creep_warned = false
+		creep_span = maxf(120.0, float(Game.raid.get("oil", 0.0)) - CREEP_START)
+		hunt_spawn_t = 30.0
 	hud.on_zone(zone)
 	Game.save()
 
 # ───────── 출격 (탈출형) ─────────
 const RAID_INFO := {
-	"dungeon": {"name": "어둠의 미궁", "oil": 840.0, "level": 2, "desc": "랜턴 기름 14분\n정예가 섞여 나오고, 가끔 무덤지기가 산다"},
+	"dungeon": {"name": "어둠의 미궁", "oil": 840.0, "level": 2, "desc": "랜턴 기름 14분\n정예가 섞여 나오고, 가끔 무덤지기가 산다\n내려가는 길로 더 깊은 층에 도전할 수 있다"},
 }
 var dark_spawn_t := 0.0
 var full_msg_ms := 0
@@ -287,9 +297,7 @@ func start_raid(map_id: String) -> void:
 	player.rebuild_visual()
 	Game.start_raid(map_id, float(info["oil"]))
 	dark_spawn_t = 0.0
-	creep_r = 0.0
-	creep_warned = false
-	goto_zone(map_id, int(info["level"]))
+	goto_zone(map_id, floor_level())
 	Game.message.emit("출격! 랜턴 기름이 다 타기 전에 탈출구를 찾으세요.", Color(1.0, 0.86, 0.5))
 	_announce_mods()
 
@@ -311,6 +319,55 @@ func _announce_mods() -> void:
 	sfx.play("wave")
 	hud.show_dialog("이번 미궁의 특성", "\n".join(lines) + tail, [["출발", Callable()]])
 
+# ───────── 층 이동: 내려가는 길 → 갈림길(미궁 / ?) → 다음 층 ─────────
+## 지금 층의 몬스터·아이템 기준 레벨 (1층 = 맵 기본 레벨, 한 층 내려갈 때마다 +1)
+func floor_level() -> int:
+	var info: Dictionary = RAID_INFO.get(String(Game.raid.get("map", "dungeon")), RAID_INFO["dungeon"])
+	return int(info["level"]) + Game.depth() - 1
+
+func ask_descend() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	var nd: int = Game.depth() + 1
+	hud.show_dialog("내려가는 길", "%d층으로 내려갑니다. 이 층으로는 돌아올 수 없습니다.\n\n· 몬스터가 %d배 버겁고, 좋은 물건이 나올 확률도 %d배가 됩니다.\n· 탈출하면 메인 경험치를 +%d 더 받습니다.\n· 랜턴 기름을 %d분 채워 줍니다.\n· 가방 · 미궁 레벨 · 고른 능력 · 미궁 특성 · 남은 기름은 그대로 이어집니다.\n\n내려가면 갈림길이 나옵니다. 「미궁」과 「?」 중 하나를 고르세요." % [nd, nd, nd, int(Game.DEPTH_EXP * float(nd)), int(Game.DEPTH_OIL / 60.0)], [["내려간다", descend], ["아직 둘러본다", Callable()]])
+
+## 한 층 내려가 갈림길에 선다
+func descend() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	var r: Dictionary = Game.go_deeper()
+	sfx.play("wave")
+	goto_zone("fork", floor_level())
+	hud.logs.clear()   # 갈림길 표지를 가리지 않게 지난 알림은 지운다
+	Game.message.emit("%d층 갈림길 · 기름 +%d분 · 경험치 +%d" % [int(r["depth"]), int(float(r["oil"]) / 60.0), int(r["exp"])], Color(0.65, 0.85, 1.0))
+	Game.message.emit("「미궁」과 「?」 중 하나를 고르세요.", Color(0.86, 0.9, 1.0))
+
+## 갈림길의 「미궁」 쪽, 또는 「?」 방을 지난 뒤: 이번 층 미궁으로 들어간다
+func enter_floor() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	goto_zone("dungeon", floor_level())
+	var d: int = Game.depth()
+	Game.message.emit("미궁 %d층 · 몬스터가 %d배 버겁고, 좋은 물건이 나올 확률도 %d배입니다." % [d, d, d], Color(1.0, 0.86, 0.5))
+	var mt: String = Game.mods_text()
+	if mt != "":
+		Game.message.emit("미궁 특성은 그대로 이어집니다: " + mt, Color(0.86, 0.9, 1.0))
+
+## 갈림길의 「?」 쪽: 들어가 봐야 무엇인지 안다
+func enter_special() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	goto_zone("special", floor_level())
+	var sz := zone as SpecialZone
+	match sz.kind:
+		"shop": Game.message.emit("「?」의 정체는 떠돌이 상인의 방. 주운 골드로 기름과 장비를 살 수 있습니다.", Color(1.0, 0.86, 0.5))
+		"vault": Game.message.emit("「?」의 정체는 잊힌 보물 창고! 지키는 놈이 없습니다.", Color(1.0, 0.86, 0.5))
+		"spring": Game.message.emit("「?」의 정체는 등불 샘. 생명과 랜턴 기름을 채울 수 있습니다.", Color(0.6, 0.85, 1.0))
+		"boss":
+			sfx.play("shout")
+			add_shake(0.4)
+			Game.message.emit("「?」의 정체는 성난 무덤지기의 방! 쓰러뜨려야 길이 열립니다.", Color(1.0, 0.5, 0.45))
+
 func extract() -> void:
 	if not Game.in_raid() or player.dead:
 		return
@@ -318,7 +375,8 @@ func extract() -> void:
 	sfx.play("levelup")
 	goto_zone("village")
 	var lvs := int(r.get("levels", 0))
-	var txt := "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n도달한 미궁 레벨  %d\n얻은 메인 경험치  +%d\n주운 장비  %d개 (가방에 있음)" % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("rlv", 1)), int(r.get("gain_exp", 0)), int(r.get("items", 0))]
+	var deep_txt := " (깊이 내려간 보너스 +%d 포함)" % int(r.get("deep_gain", 0)) if int(r.get("deep_gain", 0)) > 0 else ""
+	var txt := "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n내려간 층  %d층\n도달한 미궁 레벨  %d\n얻은 메인 경험치  +%d%s\n주운 장비  %d개 (가방에 있음)" % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("depth", 1)), int(r.get("rlv", 1)), int(r.get("gain_exp", 0)), deep_txt, int(r.get("items", 0))]
 	if lvs > 0:
 		txt += "\n\n메인 레벨이 %d 올랐습니다! 능력 포인트 %d개를 쓸 수 있습니다." % [lvs, Game.skill_points()]
 	var opts: Array = [["확인", Callable()]]
@@ -340,8 +398,10 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 		Game.message.emit("상자에서 생명 물약을 챙겼습니다.", Color(1.0, 0.6, 0.6))
 	var items: Array = []
 	var cnt: int = [randi_range(1, 2), randi_range(2, 3), randi_range(3, 4)][tier]
+	# 좋은 물건이 나올 확률은 층수만큼 곱한다 (2층 2배, 3층 3배…)
+	var dm: float = Game.depth_mult()
 	for i in cnt:
-		Game.fill_loot(items, ItemDB.random_drop(lv, [0.12, 0.5, 0.6][tier], Game.next_uid(), [0.0, 0.04, 0.35][tier]))
+		Game.fill_loot(items, ItemDB.random_drop(lv, clampf([0.12, 0.5, 0.6][tier] * dm, 0.0, 0.95), Game.next_uid(), clampf([0.0, 0.04, 0.35][tier] * dm, 0.0, 0.8)))
 	return items
 
 # ───────── 몰려오는 독안개: 1분 뒤부터 입구 쪽에서 원이 점점 커진다. 안에 있으면 계속 다친다 ─────────
@@ -349,19 +409,22 @@ var creep_r := 0.0
 var creep_tick_t := 0.0
 var creep_disk: MeshInstance3D
 var creep_warned := false
+var creep_el := 0.0        # 이 층에 들어온 뒤 흐른 시간 (층을 내려가면 독안개도 처음부터 다시 퍼진다)
+var creep_span := 780.0
 const CREEP_START := 60.0
 
 func _creep_tick(delta: float) -> void:
-	if not Game.has_mod("creep"):
+	if not Game.has_mod("creep") or zone.zone_id != "dungeon":
 		return
-	var el: float = float(Game.raid["oil_max"]) - float(Game.raid["oil"])
+	creep_el += delta
+	var el := creep_el
 	if el < CREEP_START:
 		if not creep_warned and el > CREEP_START - 10.0:
 			creep_warned = true
 			Game.message.emit("입구 쪽에서 독안개가 밀려오기 시작합니다!", Color(0.6, 1.0, 0.45))
 		return
 	# 기름이 다 타는 시점까지 미궁 대부분을 덮을 만큼 퍼진다
-	var span: float = maxf(60.0, float(Game.raid["oil_max"]) - CREEP_START)
+	var span: float = maxf(60.0, creep_span)
 	creep_r = lerpf(4.0, float(zone.gw) * 1.05, clampf((el - CREEP_START) / span, 0.0, 1.0))
 	if creep_disk == null or not is_instance_valid(creep_disk):
 		creep_disk = Art.fan(1.0, 360.0, Color(0.42, 0.85, 0.25, 0.26))
@@ -378,11 +441,11 @@ func _creep_tick(delta: float) -> void:
 				add_floater(player.position + Vector3(0, 2.2, 0), "독안개!", Color(0.6, 1.0, 0.45), false)
 
 func in_creep(pos: Vector3) -> bool:
-	return Game.has_mod("creep") and creep_r > 0.0 and pos.distance_to(zone.spawn) < creep_r
+	return Game.has_mod("creep") and zone.zone_id == "dungeon" and creep_r > 0.0 and pos.distance_to(zone.spawn) < creep_r
 
 func _raid_tick(delta: float) -> void:
-	if not Game.in_raid() or player.dead or zone.zone_id == "village":
-		return
+	if not Game.in_raid() or player.dead or zone.zone_id == "village" or zone.calm:
+		return   # 갈림길·상인 방 같은 쉬어 가는 곳에서는 기름이 줄지 않는다
 	var oil := float(Game.raid["oil"]) - delta * (1.35 if Game.has_mod("blackout") else 1.0)
 	Game.raid["oil"] = oil
 	_creep_tick(delta)
@@ -406,7 +469,7 @@ func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite :
 	zone.add_child(m)
 	# 출격 중이면 일정 확률로 정예가 섞여 나온다
 	if not elite and Game.in_raid() and tid != "boss":
-		elite = randf() < (0.4 if Game.has_mod("elites") else (0.16 if zone.is_dark else 0.1))
+		elite = randf() < minf(0.55, (0.4 if Game.has_mod("elites") else (0.16 if zone.is_dark else 0.1)) + 0.03 * float(Game.depth() - 1))
 	m.setup(self, zone, tid, lv, pos, do_respawn, elite)
 	zone.monsters.append(m)
 	return m
@@ -560,7 +623,7 @@ func on_monster_dead(m: Monster) -> void:
 	if m.elite:
 		var g2: Array = tt["gold"]
 		spawn_drop("gold", m.position, randi_range(int(g2[0]), int(g2[1])) * 4)
-		for i in (1 if randf() < 0.2 else 0):
+		for i in (1 if randf() < minf(0.8, 0.2 * Game.depth_mult()) else 0):
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.5, Game.next_uid()))
 		if randf() < 0.4:
 			spawn_drop("potion", m.position, 1)
@@ -571,21 +634,21 @@ func on_monster_dead(m: Monster) -> void:
 	if m.is_boss:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])))
 		spawn_drop("item", m.position, 0, ItemDB.make("sword_steel", 1, ilvl + 1, Game.next_uid()))
-		for i in 1:
-			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.6, Game.next_uid()))
+		for i in (2 if m.mega else 1):
+			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.6, Game.next_uid(), clampf((0.3 if m.mega else 0.1) * Game.depth_mult(), 0.0, 0.8)))
 		for i in 2:
 			spawn_drop("potion", m.position, 1)
 		add_shake(0.5)
-		Game.message.emit("무덤지기를 쓰러뜨렸습니다!", Color(1.0, 0.85, 0.4))
+		Game.message.emit("%s를 쓰러뜨렸습니다!" % m.display_name(), Color(1.0, 0.85, 0.4))
 		if zone is DungeonZone:
 			(zone as DungeonZone).on_boss_dead()
 		Game.save()
 		return
 	if randf() < 0.75:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])) + zone.floor_no)
-	var item_chance := 0.012   # 장비는 주로 상자·정예·보스에서
+	var item_chance := 0.012 * Game.depth_mult()   # 장비는 주로 상자·정예·보스에서 (깊은 층일수록 조금 더)
 	if randf() < item_chance:
-		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, 0.22 if zone.is_dark else 0.12, Game.next_uid()))
+		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, clampf((0.22 if zone.is_dark else 0.12) * Game.depth_mult(), 0.0, 0.9), Game.next_uid()))
 	if randf() < 0.025:
 		spawn_drop("potion", m.position, 1)
 	if m.respawn:
@@ -675,7 +738,9 @@ func _ambush_tick(delta: float) -> void:
 			sfx.play("wave")
 			add_shake(0.22)
 			add_floater(player.position + Vector3(0, 2.3, 0), "매복이다!", Color(1.0, 0.5, 0.4), true)
-	# 가끔 등 뒤에서 조용히 쫓아오는 놈들 (보이지 않는 곳에서 생긴다)
+	# 가끔 등 뒤에서 조용히 쫓아오는 놈들 (보이지 않는 곳에서 생긴다). 미궁 본 층에서만
+	if zone.zone_id != "dungeon":
+		return
 	hunt_spawn_t -= delta
 	if hunt_spawn_t <= 0.0:
 		hunt_spawn_t = randf_range(38.0, 62.0)
@@ -798,7 +863,7 @@ func _process(delta: float) -> void:
 	marker_t += delta
 	_update_intent()
 	# 카메라
-	cam_target = cam_target.lerp(player.position, minf(1.0, delta * 8.0))
+	cam_target = cam_target.lerp(player.position + zone.cam_bias, minf(1.0, delta * 8.0))
 	cam_kick = cam_kick.lerp(Vector3.ZERO, minf(1.0, delta * 11.0))
 	if cam_kick.length() > 0.6:
 		cam_kick = cam_kick.normalized() * 0.6
@@ -1133,6 +1198,240 @@ func _shot(shot_name: String) -> void:
 func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec, true).timeout
 
+## 층 이동 점검만 따로 돌리기
+func _depthtest_alone() -> void:
+	await _wait(0.5)
+	if not Game.has_character:
+		hud.close_modal()
+		Game.new_character("모험가", "knight", 0)
+		start_game()
+	hud.close_modal()
+	await _wait(0.5)
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.5)
+	await _depthtest()
+	extract()
+	await _wait(0.5)
+	await _shot("d9_extract")
+	print("T extract exp=", Game.p["exp"], " lv=", Game.level(), " in_raid=", Game.in_raid())
+	hud.close_modal()
+	# 깊은 층에서 쓰러지면: 전부 잃고 은신처로
+	start_raid("dungeon")
+	hud.close_modal()
+	descend()
+	enter_floor()
+	await _wait(1.0)
+	player.invuln = 0.0
+	player.take_damage(99999.0, null, false)
+	await _wait(3.5)
+	print("T death-at-depth zone=", zone.zone_id, " in_raid=", Game.in_raid(), " depth=", Game.depth())
+	print("DEPTHTEST DONE")
+	get_tree().quit()
+
+func _mon_stats() -> String:
+	var hp := 0.0
+	var at := 0.0
+	var lv := 0
+	var n := 0
+	var el := 0
+	for m: Monster in zone.monsters:
+		if m.is_boss:
+			continue
+		if m.elite:
+			el += 1
+			continue
+		hp += m.max_hp
+		at += m.atk
+		lv += m.level
+		n += 1
+	return "n=%d elites=%d avg_lv=%.1f avg_hp=%.1f avg_atk=%.1f" % [n + el, el, float(lv) / maxf(1, n), hp / maxf(1, n), at / maxf(1, n)]
+
+func _tier_stats(dz: DungeonZone, bonus := 0.0) -> String:
+	var c := [0, 0, 0]
+	for i in 4000:
+		c[dz.roll_chest_tier(bonus)] += 1
+	return "일반 %.0f%% 고급 %.0f%% 희귀 %.0f%%" % [c[0] / 40.0, c[1] / 40.0, c[2] / 40.0]
+
+func _descent_it() -> Dictionary:
+	for it: Dictionary in zone.interactables:
+		if it.has("descent"):
+			return it
+	return {}
+
+func _depthtest() -> void:
+	test_auto = false
+	Game.raid["mods"] = ["fog"]
+	Game.raid["pending"] = 0
+	player.invuln = 99.0
+	var dz := zone as DungeonZone
+	var st0 := {"bag": (Game.p["bag"] as Array).size(), "rlv": Game.run_level(), "perks": str(Game.raid["perks"]), "mods": str(Game.raid["mods"]), "equip": (Game.p["equip"] as Dictionary).size()}
+	print("T d1 zone=", zone.zone_id, " title=", zone.title, " depth=", Game.depth(), " floor_lv=", zone.floor_no, " ", _mon_stats())
+	print("T d1 chest-tier ", _tier_stats(dz))
+	# 내려가는 길: 탈출구·상자와 겹치지 않는지
+	var dit := _descent_it()
+	var near := 999.0
+	var exits := 0
+	for it: Dictionary in zone.interactables:
+		if it == dit:
+			continue
+		near = minf(near, (it["pos"] as Vector3).distance_to(dit["pos"]))
+		if String(it["label"]).begins_with("탈출"):
+			exits += 1
+	var bossd := 999.0
+	for m: Monster in zone.monsters:
+		if m.is_boss:
+			bossd = m.position.distance_to(dit["pos"])
+	print("T d1 descent=", not dit.is_empty(), " exits=", exits, " nearest_other=", snappedf(near, 0.1), " boss_dist=", snappedf(bossd, 0.1), " path=", zone.find_path(zone.spawn, dit["pos"], Player.RADIUS).size() > 0)
+	player.position = (dit["pos"] as Vector3) + Vector3(1.2, 0, 1.2)
+	await _wait(0.6)
+	await _shot("d1_descent")
+	(dit["action"] as Callable).call()
+	await _wait(0.3)
+	await _shot("d2_ask")
+	hud.close_modal()
+	var oil0 := float(Game.raid["oil"])
+	descend()
+	var fz := zone as ForkZone
+	print("T fork ok=", fz != null, " depth=", Game.depth(), " oil+", snappedf(float(Game.raid["oil"]) - oil0, 0.1), " deep_exp=", Game.deep_exp(), " calm=", zone.calm, " special=", Game.raid["special"], " maze_left=", Game.raid["maze_left"])
+	print("T carry bag=", (Game.p["bag"] as Array).size() == st0["bag"], " rlv=", Game.run_level() == st0["rlv"], " perks=", str(Game.raid["perks"]) == st0["perks"], " mods=", str(Game.raid["mods"]) == st0["mods"], " equip=", (Game.p["equip"] as Dictionary).size() == st0["equip"])
+	var oil1 := float(Game.raid["oil"])
+	await _wait(1.5)
+	print("T fork oil frozen=", is_equal_approx(oil1, float(Game.raid["oil"])), " monsters=", zone.monsters.size())
+	await _shot("d3_fork")
+	var doors: Array = []
+	for it: Dictionary in zone.interactables:
+		doors.append(String(it["label"]))
+		print("T fork door ", it["label"], " at ", it["pos"], " reach=", zone.find_path(zone.spawn, it["pos"], Player.RADIUS).size() > 0)
+	move_path = zone.find_path(player.position, Vector3(12.0, 0, 15.5), Player.RADIUS)
+	await _wait(1.6)
+	await _shot("d3b_fork_mid")
+	# 「?」 방 네 가지를 차례로
+	for kind: String in ["shop", "vault", "spring", "boss"]:
+		Game.raid["special"] = kind
+		enter_special()
+		var sz := zone as SpecialZone
+		await _wait(0.8)
+		await _shot("d4_" + kind)
+		print("T special ", kind, " title=", zone.title, " calm=", zone.calm, " depth=", Game.depth(), " interact=", zone.interactables.size())
+		match kind:
+			"shop":
+				Game.raid["gold"] = 2000
+				var oilb := float(Game.raid["oil"])
+				var pot := int(Game.p["potions"])
+				var bagn := (Game.p["bag"] as Array).size()
+				hud.show_deep_shop(sz)
+				await _wait(0.3)
+				await _shot("d4_shop_open")
+				var res: Array = []
+				for i in sz.stock.size():
+					res.append(sz.buy(i))
+				res.append(sz.buy(0))
+				hud.show_deep_shop(sz)
+				await _wait(0.3)
+				await _shot("d4_shop_bought")
+				hud.close_modal()
+				print("T shop results=", res, " oil+", float(Game.raid["oil"]) - oilb, " potions+", int(Game.p["potions"]) - pot, " bag+", (Game.p["bag"] as Array).size() - bagn, " gold_left=", Game.raid["gold"], " reroll=", Game.raid["reroll"])
+				Game.raid["gold"] = 0
+				print("T shop no-gold -> ", sz.buy(1))
+				for sb: Dictionary in (Game.p["bag"] as Array).duplicate():
+					if (Game.p["bag"] as Array).size() > st0["bag"]:
+						Game.discard(int(sb["uid"]))
+			"vault":
+				var tiers: Array = []
+				for it: Dictionary in zone.interactables:
+					if it.has("chest"):
+						tiers.append(it["tier"])
+				print("T vault tiers=", tiers, " odds ", _tier_stats(sz, 0.15))
+			"spring":
+				Game.p["hp"] = 10.0
+				var oils := float(Game.raid["oil"])
+				for it: Dictionary in zone.interactables:
+					if not it.has("descent"):
+						(it["action"] as Callable).call()
+						(it["action"] as Callable).call()
+				print("T spring hp=", Game.p["hp"], "/", Game.max_hp(), " oil+", float(Game.raid["oil"]) - oils)
+			"boss":
+				var bm: Monster = null
+				for m: Monster in zone.monsters:
+					if m.is_boss:
+						bm = m
+				print("T boss name=", bm.display_name(), " hp=", bm.max_hp, " atk=", snappedf(bm.atk, 0.1), " side_path=", not _descent_it().is_empty())
+				await _wait(1.0)
+				var oilc := float(Game.raid["oil"])
+				await _wait(1.0)
+				print("T boss oil ticking=", float(Game.raid["oil"]) < oilc)
+				bm.take_damage(999999.0, false, Vector3(0, 0, 1), 0.0, 0.0)
+				await _wait(2.0)
+				var ch := 0
+				var ex := 0
+				for it: Dictionary in zone.interactables:
+					if it.has("chest"):
+						ch += 1
+					if String(it["label"]).begins_with("탈출"):
+						ex += 1
+				print("T boss dead chests=", ch, " exits=", ex, " interact=", zone.interactables.size(), " player_free=", zone.can_stand(player.position, Player.RADIUS), " drops=", drops.size())
+				player.position = Vector3(14.0, 0, 15.0)
+				await _wait(0.5)
+				await _shot("d4_boss_dead")
+		hud.close_modal()
+	# 방을 지나 2층 미궁으로
+	enter_floor()
+	await _wait(1.0)
+	dz = zone as DungeonZone
+	print("T d2 zone=", zone.zone_id, " title=", zone.title, " depth=", Game.depth(), " floor_lv=", zone.floor_no, " ", _mon_stats(), " mods=", Game.raid["mods"], " fog_env=", zone.env_cfg.get("fog_density"))
+	print("T d2 chest-tier ", _tier_stats(dz), " gold_mult=", Game.depth_gold(), " descent=", not _descent_it().is_empty())
+	print("T carry2 rlv=", Game.run_level() == st0["rlv"], " perks=", str(Game.raid["perks"]) == st0["perks"], " mods=", str(Game.raid["mods"]) == st0["mods"])
+	await _shot("d5_floor2")
+	# 2층에서 실제로 싸워 본다
+	Game.raid["pending"] = 0
+	hud.close_modal()
+	player.invuln = 0.0
+	Game.p["hp"] = Game.max_hp()
+	test_auto = true
+	var k0 := int(Game.raid["kills"])
+	var hp_a := float(Game.p["hp"])
+	await _wait(8.0)
+	print("T d2 fight kills+", int(Game.raid["kills"]) - k0, " hp ", hp_a, "->", Game.p["hp"], " dead=", player.dead, " pots=", Game.p["potions"])
+	await _shot("d5b_floor2_fight")
+	test_auto = false
+	player.invuln = 99.0
+	Game.raid["pending"] = 0
+	hud.close_modal()
+	# 3~6층까지 계속: 5층으로 내려갈 때는 「?」가 반드시 무덤지기 방
+	var kinds: Dictionary = {}
+	Game.raid["special"] = ""
+	var all5 := true
+	for i in 1000:
+		var rk: String = Game._roll_special(3)
+		kinds[rk] = int(kinds.get(rk, 0)) + 1
+		all5 = all5 and Game._roll_special(5) == "boss" and Game._roll_special(10) == "boss"
+	Game.raid["special"] = "shop"
+	var rep := false
+	for i in 300:
+		rep = rep or Game._roll_special(3) == "shop"
+	print("T special roll spread(1000)=", kinds, " 5층·10층은 늘 무덤지기=", all5, " 같은 방 연속=", rep)
+	for step in 4:
+		descend()
+		var sp := String(Game.raid["special"])
+		enter_floor()
+		await _wait(0.4)
+		print("T d", Game.depth(), " special_was=", sp, " ", _mon_stats(), " tier ", _tier_stats(zone as DungeonZone), " oil=", int(Game.raid["oil"]), " deep_exp=", Game.deep_exp())
+	await _shot("d6_floor6")
+	var rar := [0, 0, 0]
+	for i in 600:
+		for it: Dictionary in roll_chest(Vector3(1, 0, 1), 1):
+			rar[int(it["rarity"])] += 1
+	Game.raid["gold"] = 0
+	print("T d", Game.depth(), " 고급 상자 속 등급 ", rar)
+	# 꺼진 랜턴에 기름을 채우면 다시 켜지는지
+	Game.raid["oil"] = -5.0
+	Game.raid["dark"] = true
+	Game.add_oil(90.0)
+	print("T relight oil=", Game.raid["oil"], " dark=", Game.raid["dark"])
+	Game.p["hp"] = Game.max_hp()
+	hud.close_modal()
+
 func _autotest() -> void:
 	await _wait(0.5)
 	if not Game.has_character:
@@ -1205,7 +1504,7 @@ func _autotest() -> void:
 			gas_n += 1
 	print("T mods=", Game.raid["mods"], " reward=", Game.reward_mult(), " gas_traps=", gas_n, " modal=", hud.modal_kind)
 	hud.close_modal()
-	Game.raid["oil"] = float(Game.raid["oil_max"]) - 200.0
+	creep_el = 200.0
 	await _wait(1.5)
 	print("T creep r=", snappedf(creep_r, 0.1), " in=", in_creep(player.position), " hp=", Game.p["hp"])
 	await _shot("05d_creep")
@@ -1367,6 +1666,7 @@ func _autotest() -> void:
 	await _wait(0.3)
 	await _shot("08d_loot_taken")
 	hud.close_modal()
+	await _depthtest()
 	extract()
 	await _wait(0.5)
 	await _shot("09_extract")

@@ -137,6 +137,84 @@ func mods_text() -> String:
 		parts.append(String(MODS[id]["name"]))
 	return " · ".join(parts)
 
+# ───────── 층: 내려가는 길로 더 깊이 들어간다. 층수만큼 어려움과 좋은 물건이 나올 확률이 커진다 (2층 2배, 3층 3배…) ─────────
+const DEPTH_OIL := 120.0        # 한 층 내려갈 때마다 채워 주는 랜턴 기름(초)
+const DEPTH_EXP := 20.0         # 2층부터: 도착한 층수 x 이만큼의 메인 경험치를 더 준다 (탈출해야 받는다)
+const DEPTH_GOLD := 0.25        # 한 층 내려갈 때마다 줍는 골드 +25%
+const SPECIAL_ORDER := ["shop", "boss", "vault", "spring"]
+const SPECIALS := {
+	"shop": {"name": "떠돌이 상인의 방", "weight": 35},
+	"boss": {"name": "성난 무덤지기의 방", "weight": 25},
+	"vault": {"name": "잊힌 보물 창고", "weight": 25},
+	"spring": {"name": "등불 샘", "weight": 15},
+}
+
+func depth() -> int:
+	return maxi(1, int(raid.get("depth", 1))) if in_raid() else 1
+
+## 좋은 물건이 나올 확률 배율: 층수 그대로 (2층 2배, 3층 3배…)
+func depth_mult() -> float:
+	return float(depth())
+
+## 몬스터 생명·공격에 각각 곱하는 값. 둘을 곱하면 층수 배가 된다 (전투의 무게가 2층 2배, 3층 3배…)
+func depth_power() -> float:
+	return sqrt(depth_mult())
+
+## 깊은 층에서 줍는 골드 배율
+func depth_gold() -> float:
+	return 1.0 + DEPTH_GOLD * float(depth() - 1)
+
+## 지금까지 내려온 덕에 쌓인 추가 메인 경험치 (탈출해야 받는다)
+func deep_exp() -> float:
+	return float(raid.get("deep_exp", 0.0))
+
+func add_oil(sec: float) -> void:
+	raid["oil"] = maxf(0.0, float(raid.get("oil", 0.0))) + sec
+	raid["oil_max"] = maxf(float(raid.get("oil_max", 1.0)), float(raid["oil"]))
+	raid["dark"] = false
+	changed.emit()
+
+## 한 층 내려간다: 층수 +1, 기름을 조금 채우고, 추가 메인 경험치를 쌓는다.
+## 가방·미궁 레벨·고른 능력·미궁 특성·남은 기름은 그대로 이어진다.
+func go_deeper() -> Dictionary:
+	if not in_raid():
+		return {}
+	var d := depth() + 1
+	raid["depth"] = d
+	var bonus := DEPTH_EXP * float(d)
+	raid["deep_exp"] = deep_exp() + bonus
+	add_oil(DEPTH_OIL)
+	raid["special"] = _roll_special(d)
+	raid["maze_left"] = randf() < 0.5
+	changed.emit()
+	return {"depth": d, "oil": DEPTH_OIL, "exp": bonus}
+
+## 「?」 길 끝에 무엇이 있는지 미리 정해 둔다. 5층·10층…으로 내려갈 때는 반드시 무덤지기의 방
+func _roll_special(d: int) -> String:
+	if d % 5 == 0:
+		return "boss"
+	var last := String(raid.get("special", ""))
+	var total := 0
+	for id: String in SPECIAL_ORDER:
+		if id != last:
+			total += int(SPECIALS[id]["weight"])
+	var x := randi() % maxi(1, total)
+	for id: String in SPECIAL_ORDER:
+		if id == last:
+			continue   # 같은 방이 연달아 나오지 않게
+		x -= int(SPECIALS[id]["weight"])
+		if x < 0:
+			return id
+	return "shop"
+
+## 미궁 안 상인에게는 이번 출격에서 주운 골드로 값을 치른다
+func spend_raid_gold(n: int) -> bool:
+	if not in_raid() or int(raid.get("gold", 0)) < n:
+		return false
+	raid["gold"] = int(raid["gold"]) - n
+	changed.emit()
+	return true
+
 func perk(id: String) -> int:
 	if not in_raid():
 		return 0
@@ -180,7 +258,7 @@ func take_perk(id: String) -> void:
 	pk[id] = int(pk.get(id, 0)) + 1
 	match id:
 		"vital": p["hp"] = minf(max_hp(), float(p["hp"]) + 20.0)
-		"oil": raid["oil"] = float(raid["oil"]) + 60.0
+		"oil": add_oil(60.0)
 		"aid":
 			p["hp"] = minf(max_hp(), float(p["hp"]) + max_hp() * 0.4)
 			p["potions"] = int(p["potions"]) + 1
@@ -610,7 +688,8 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 	oil_sec += 40.0 * float(skill("oil"))
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
-		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1, "mods": _roll_mods()}
+		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1, "mods": _roll_mods(),
+		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true}
 	p["potions"] = int(p["potions"]) + skill("potion")
 	changed.emit()
 
@@ -621,8 +700,10 @@ func in_raid() -> bool:
 func finish_raid() -> Dictionary:
 	var r := raid.duplicate()
 	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
-	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스
-	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.08 * float(skill("learn"))) * reward_mult())
+	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스 + (2층부터) 깊이 내려간 보너스
+	var deep := roundf(deep_exp() * (1.0 + 0.08 * float(skill("learn"))) * reward_mult())
+	r["deep_gain"] = deep
+	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.08 * float(skill("learn"))) * reward_mult()) + deep
 	var lv0 := level()
 	raid = {"active": false}
 	p["hp"] = minf(float(p["hp"]), max_hp())
@@ -663,7 +744,7 @@ func _give_basic_gear() -> void:
 		eq["weapon"] = ItemDB.make("sword_worn", 0, 1, next_uid())
 
 func raid_gold(n: int) -> void:
-	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.08 * float(skill("luck")) + 0.2 * float(perk("gold"))) * reward_mult()))
+	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.08 * float(skill("luck")) + 0.2 * float(perk("gold"))) * reward_mult() * depth_gold()))
 	changed.emit()
 
 ## 착용 장비를 벗어 가방에 넣기

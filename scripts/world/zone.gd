@@ -18,6 +18,8 @@ var traps: Array = []           # Trap (함정)
 var ambushes: Array = []        # {pos, n, done} 매복 지점: 가까이 가면 몬스터가 땅에서 튀어나와 덮친다
 var allow_auto := false
 var is_dark := false
+var cam_bias := Vector3.ZERO    # 카메라를 캐릭터에서 이만큼 비켜 잡는다 (갈림길: 두 길이 한 화면에 들어오게)
+var calm := false               # 쉬어 가는 곳(갈림길·상인 방 등): 랜턴 기름이 줄지 않고 몬스터가 몰려오지 않는다
 var env_cfg := {}
 var seen := PackedByteArray()   # 미니맵: 한 번이라도 본 칸
 var seen_ver := 0
@@ -99,8 +101,9 @@ func add_interact(pos: Vector3, radius: float, label: String, action: Callable) 
 	interactables.append(it)
 	return it
 
-func add_label(pos: Vector3, text: String, color := Color(0.85, 0.9, 1.0)) -> void:
-	labels.append({"pos": pos, "text": text, "color": color})
+## size: 글자 크기 / far: 멀리서도, 안 쳐다봐도 항상 보이는 이름표 (갈림길 표지) / sub: 그 아래 작은 글
+func add_label(pos: Vector3, text: String, color := Color(0.85, 0.9, 1.0), size := 17, far := false, sub := "") -> void:
+	labels.append({"pos": pos, "text": text, "color": color, "size": size, "far": far, "sub": sub})
 
 func put(mi: Node3D, pos: Vector3) -> Node3D:
 	mi.position = pos
@@ -434,7 +437,7 @@ func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.
 	put(Art.box(Vector3(1.4, 0.12, 0.6), Color(0.7, 0.7, 0.73)), Vector3(cx, 0.06, fz + 0.35))
 	block_rect(x0, z0, x1, z1)
 
-const NPC_SPRITES := {"사제": "npc_priest", "대장장이": "npc_smith", "상인": "npc_merchant", "학자": "npc_scholar", "창고지기": "npc_keeper", "교관": "npc_instructor", "문지기": "npc_gatekeeper"}
+const NPC_SPRITES := {"사제": "npc_priest", "대장장이": "npc_smith", "상인": "npc_merchant", "학자": "npc_scholar", "창고지기": "npc_keeper", "교관": "npc_instructor", "문지기": "npc_gatekeeper", "떠돌이 상인": "npc_merchant"}
 
 func npc(pos: Vector3, npc_name: String, cfg: Dictionary, face := 0.0) -> Humanoid:
 	var h: Humanoid
@@ -489,6 +492,27 @@ func add_exit(pos: Vector3) -> void:
 	add_label(pos + Vector3(0, 3.0, 0), "탈출구", Color(1.0, 0.86, 0.5))
 	var it := add_interact(pos, 2.2, "탈출하기 (주운 것 챙겨 마을로)", Callable(main, "extract"))
 	it["nodes"] = nodes   # 시야에 들어올 때만 보인다
+
+## 내려가는 길: 더 깊은 층으로 이어진다 (탈출구와 달리 푸른 빛). 탈출구처럼 시야에 들어올 때만 보인다
+func add_descent(pos: Vector3, label: String, prompt: String, action: Callable, hide := true) -> Dictionary:
+	var nodes: Array = []
+	for i in 4:
+		nodes.append(put(Art.box(Vector3(1.9, 0.14, 0.45), Color(0.2, 0.21, 0.26).darkened(i * 0.2)), pos + Vector3(0, 0.03 - i * 0.008, -0.7 + i * 0.45)))
+	nodes.append(put(Art.box(Vector3(2.3, 0.05, 2.3), Color(0.45, 0.7, 1.0, 0.28), 1.5), pos + Vector3(0, 0.04, 0)))
+	nodes.append(put(Art.cyl(0.5, 2.4, Color(0.45, 0.7, 1.0, 0.16), 2.0), pos + Vector3(0, 1.2, 0)))
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.5, 0.7, 1.0)
+	l.light_energy = 1.4
+	l.omni_range = 5.0
+	nodes.append(put(l, pos + Vector3(0, 1.4, 0)))
+	if has_models():
+		nodes.append(model("grave/lantern_standing", pos + Vector3(-1.4, 0, -0.5), 0.9))
+	add_label(pos + Vector3(0, 3.0, 0), label, Color(0.65, 0.82, 1.0))
+	var it := add_interact(pos, 2.2, prompt, action)
+	it["descent"] = true
+	if hide:
+		it["nodes"] = nodes
+	return it
 
 ## 보물 상자: 등급마다 모양이 다르다. 0 나무 상자(일반) / 1 고급 상자 / 2 희귀 상자(금빛)
 const CHEST_NAMES := ["나무 상자", "고급 상자", "희귀 상자"]

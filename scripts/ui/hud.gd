@@ -155,12 +155,14 @@ func _cover_img(t: Texture2D) -> TextureRect:
 
 func on_zone(z: Zone) -> void:
 	zone_title = z.title
-	title_t = 0.0
+	title_t = 99.0 if z.zone_id == "fork" else 0.0   # 갈림길에서는 큰 제목이 표지를 가리지 않게 생략
 	var bg := "bg_village"
 	if z.zone_id == "field":
 		bg = "bg_field"
 	elif z.zone_id == "dungeon":
-		bg = "bg_boss" if z.floor_no % 5 == 0 else "bg_dungeon"
+		bg = "bg_dungeon"
+	elif z is SpecialZone and (z as SpecialZone).kind == "boss":
+		bg = "bg_boss"
 	var t: Texture2D = null   # 지역 소개 그림은 새 분위기에 맞는 그림이 준비되면 다시 켠다 (예: Art.tex("ui/" + bg))
 	if t:
 		title_t = 99.0
@@ -261,6 +263,10 @@ func _draw_minimap(p: Player, z: Zone) -> void:
 		if lab.begins_with("탈출"):
 			draw_circle(org + Vector2(ip.x, ip.z) * k, 4.5, Color(1.0, 0.82, 0.35, 0.95))
 			draw_arc(org + Vector2(ip.x, ip.z) * k, 7.0, 0, TAU, 16, Color(1.0, 0.82, 0.35, 0.6), 1.0)
+		elif it.has("descent"):
+			# 내려가는 길: 푸른 마름모
+			var dp := org + Vector2(ip.x, ip.z) * k
+			draw_colored_polygon(PackedVector2Array([dp + Vector2(0, -6), dp + Vector2(5, 0), dp + Vector2(0, 6), dp + Vector2(-5, 0)]), Color(0.5, 0.75, 1.0, 0.95))
 		elif it.has("chest"):
 			var cc: Color = Zone.CHEST_COLORS[int(it.get("tier", 0))]
 			draw_rect(Rect2(org + Vector2(ip.x, ip.z) * k - Vector2(2.5, 2.5), Vector2(5, 5)), Color(cc.r, cc.g, cc.b, 0.95))
@@ -547,7 +553,14 @@ func _draw() -> void:
 	var see := 9.5 if z.is_dark else 16.0
 	for lb: Dictionary in z.labels:
 		var lp: Vector3 = lb["pos"]
-		if Vector2(lp.x - p.position.x, lp.z - p.position.z).length() < see and main.can_see(Vector3(lp.x, 0, lp.z), 0.9):
+		if bool(lb.get("far", false)):
+			# 갈림길 표지: 항상 보이고, 화면 밖으로 나가지 않게 안쪽으로 당겨 그린다
+			var fs := int(lb.get("size", 17))
+			var fpos: Vector2 = main.world_to_screen(lp).clamp(Vector2(150, 190), Vector2(w - 150, h - 230))
+			_txt(fpos, String(lb["text"]), fs, lb["color"], 1, true, 8)
+			if String(lb.get("sub", "")) != "":
+				_txt(fpos + Vector2(0, 26), String(lb["sub"]), 15, Color(0.84, 0.88, 0.96), 1, true, 5)
+		elif Vector2(lp.x - p.position.x, lp.z - p.position.z).length() < see and main.can_see(Vector3(lp.x, 0, lp.z), 0.9):
 			_txt(main.world_to_screen(lp), String(lb["text"]), 17, lb["color"], 1, true, 5)
 	# 몬스터 생명력
 	for m: Monster in z.monsters:
@@ -589,8 +602,14 @@ func _draw() -> void:
 		_bar(Rect2(118, 114, 204, 9), float(Game.raid.get("rexp", 0.0)) / Game.run_exp_need(), Color(1.0, 0.8, 0.35))
 		_txt(Vector2(20, 158), "주운 골드 %d   ·   잡은 수 %d" % [int(Game.raid.get("gold", 0)), int(Game.raid.get("kills", 0))], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
 		var mt: String = Game.mods_text()
+		var info_line := ""
 		if mt != "":
-			_txt(Vector2(size.x * 0.5, 104), "이번 미궁  ·  " + mt + ("   (보상 +%d%%)" % int(roundf((Game.reward_mult() - 1.0) * 100.0)) if Game.reward_mult() > 1.001 else ""), 14, Color(0.75, 1.0, 0.6) if Game.has_mod("creep") or Game.has_mod("gas") else Color(0.86, 0.9, 1.0), 1, true, 4)
+			info_line = "이번 미궁  ·  " + mt + ("   (보상 +%d%%)" % int(roundf((Game.reward_mult() - 1.0) * 100.0)) if Game.reward_mult() > 1.001 else "")
+		if Game.depth() > 1:
+			# 깊은 층: 위험과 좋은 물건 확률이 층수 배
+			info_line = "%d층  ·  위험 · 좋은 물건 ×%d" % [Game.depth(), Game.depth()] + ("      " + info_line if info_line != "" else "")
+		if info_line != "":
+			_txt(Vector2(size.x * 0.5, 104), info_line, 14, Color(0.75, 1.0, 0.6) if Game.has_mod("creep") or Game.has_mod("gas") else Color(0.86, 0.9, 1.0), 1, true, 4)
 		if main.in_creep(main.player.position):
 			var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
 			for i in 6:
@@ -610,6 +629,8 @@ func _draw() -> void:
 		else:
 			_bar(Rect2(bx, 60, 250, 12), oil_k, oc)
 			_txt(Vector2(bx + 300, 73), "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, oc, 1, true, 3)
+		if z.calm:
+			_txt(Vector2(size.x * 0.5, 126 if info_line != "" else 104), "쉬어 가는 곳 · 랜턴 기름이 줄지 않습니다", 13, Color(0.7, 0.85, 1.0, 0.9), 1, false, 3)
 	else:
 		_txt(Vector2(20, 122), "골드 %d" % int(Game.p["gold"]), 17, Color(1.0, 0.85, 0.4), 0, true, 4)
 
@@ -621,7 +642,7 @@ func _draw() -> void:
 		draw_rect(Rect2(w * 0.5 - 150, h * 0.3 + 16, 300, 1), Color(0.5, 0.82, 1.0, ta * 0.8))
 	for m: Monster in z.monsters:
 		if m.is_boss and m.state != "idle":
-			var by := 40.0 if Game.in_raid() else 0.0
+			var by := 62.0 if Game.in_raid() else 0.0   # 층·특성 안내 줄을 가리지 않게
 			_txt(Vector2(w * 0.5, 74 + by), m.display_name(), 20, Color(1.0, 0.8, 0.7), 1, true, 5)
 			_bar(Rect2(w * 0.5 - 230, 84 + by, 460, 14), m.hp / m.max_hp, Color(0.75, 0.2, 0.3))
 	if p.awaken_t > 0.0:
@@ -1029,6 +1050,55 @@ func _shop_bag(upd: Callable) -> void:
 	else:
 		add_log("골드가 부족하거나 가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
 	upd.call()
+
+## 미궁 속 떠돌이 상인 (「?」 방): 이번 출격에서 주운 골드로 산다
+func show_deep_shop(sz: SpecialZone) -> void:
+	var pv := _panel("떠돌이 상인", 600)
+	var vb: VBoxContainer = pv[1]
+	vb.add_theme_constant_override("separation", 8)   # 물건이 많아 촘촘하게 (한 화면에 다 들어오게)
+	var l := Label.new()
+	l.text = "이런 깊은 데서 손님을 다 보네. 값은 주운 골드로 치르게.\n기름은 넉넉히 챙겨 가는 게 좋을 걸세."
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(540, 0)
+	vb.add_child(l)
+	var oil := float(Game.raid.get("oil", 0.0))
+	var info := Label.new()
+	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	info.text = "주운 골드 %d   ·   랜턴 기름 %d:%02d   ·   물약 %d개   ·   가방 %d/%d칸" % [int(Game.raid.get("gold", 0)), int(oil) / 60, int(oil) % 60, int(Game.p["potions"]), Game.cells_used("bag"), Game.cells_total("bag")]
+	vb.add_child(info)
+	for i in sz.stock.size():
+		var s: Dictionary = sz.stock[i]
+		var left := int(s["left"])
+		var txt := "%s   (%d 골드)" % [String(s["name"]), int(s["price"])]
+		if String(s["id"]) == "item":
+			txt = "%s   %s   (%d 골드)" % [String(s["name"]), ItemDB.stat_text(s["item"]), int(s["price"])]
+		elif left > 0:
+			txt += "   · %d개 남음" % left
+		var b := _btn(txt if left > 0 else "%s   (다 팔림)" % String(s["name"]), _deep_buy.bind(sz, i))
+		b.custom_minimum_size = Vector2(0, 42)
+		b.disabled = left <= 0
+		if String(s["id"]) == "item":
+			b.add_theme_color_override("font_color", ItemDB.color(s["item"]))
+			_set_icon(b, Art.tex("icons/" + ItemDB.icon(s["item"])), 28)
+		elif String(s["id"]) == "potion":
+			_set_icon(b, Art.tex("icons/potion_red"), 28)
+		elif String(s["id"]) == "oil":
+			_set_icon(b, Art.tex("icons/lantern"), 28)
+		vb.add_child(b)
+	var xb := _btn("나가기", close_modal)
+	xb.custom_minimum_size = Vector2(0, 42)
+	vb.add_child(xb)
+	_with_portrait(pv, "상인")
+	_open_modal(pv[0], "deepshop")
+
+func _deep_buy(sz: SpecialZone, i: int) -> void:
+	var err := sz.buy(i)
+	if err == "":
+		main.sfx.play("item")
+		add_log("%s 구매" % String(sz.stock[i]["name"]).strip_edges(), Color(1.0, 0.85, 0.4))
+	else:
+		add_log(err, Color(1, 0.6, 0.5))
+	show_deep_shop(sz)
 
 ## 창고지기: 창고·가방 넓히기
 func show_keeper() -> void:

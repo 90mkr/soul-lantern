@@ -1,30 +1,31 @@
 class_name DungeonZone
 extends Zone
-## 미궁. 들어갈 때마다 방 배치가 바뀐다. 5층마다 보스방.
-## 어둡고, 플레이어 랜턴 불빛이 닿는 곳만 잘 보인다.
+## 미궁. 들어갈 때마다 방 배치가 바뀐다.
+## 층 구조: 탈출구로 나가거나, 「내려가는 길」로 갈림길(ForkZone)을 거쳐 다음 층으로 간다.
+## 예전의 「5층마다 무덤지기 방」은 갈림길의 「?」 방(SpecialZone)으로 옮겼다.
 
 var rooms: Array[Rect2i] = []
 var stairs_pos := Vector3.ZERO
 var boss_portal_made := false
 
-func build() -> void:
-	zone_id = "dungeon"
-	is_dark = true
-	title = "어둠의 미궁"
-	env_cfg = {
+func _dungeon_env() -> Dictionary:
+	var c := {
 		"bg": Color(0.1, 0.12, 0.17), "ambient": Color(0.8, 0.85, 1.0), "ambient_energy": 0.55,
 		"sun": Color(0.8, 0.85, 1.0), "sun_energy": 0.3, "fog_density": 0.0,
 	}
 	if Game.has_mod("fog"):
-		env_cfg["fog"] = Color(0.5, 0.55, 0.6)
-		env_cfg["fog_density"] = 0.045
+		c["fog"] = Color(0.5, 0.55, 0.6)
+		c["fog_density"] = 0.045
 	if Game.has_mod("blackout"):
-		env_cfg["ambient_energy"] = 0.38
-	if floor_no % 5 == 0:
-		title = "미궁 %d층 · 무덤지기의 방" % floor_no
-		_build_boss()
-	else:
-		_build_rooms()
+		c["ambient_energy"] = 0.38
+	return c
+
+func build() -> void:
+	zone_id = "dungeon"
+	is_dark = true
+	title = "어둠의 미궁 · %d층" % Game.depth()
+	env_cfg = _dungeon_env()
+	_build_rooms()
 	_build_meshes()
 
 func _center(r: Rect2i) -> Vector3:
@@ -52,16 +53,18 @@ func _build_rooms() -> void:
 	for i in rooms.size() - 1:
 		_corridor(_center(rooms[i]), _center(rooms[i + 1]))
 	spawn = _center(rooms[0])
-	# 계단: 시작 방에서 가장 먼 방
+	# 내려가는 길: 시작 방에서 가장 먼 방 (탈출구·보물 방·무덤지기와 겹치지 않게 이 방은 따로 비워 둔다)
 	var far := 1
 	for i in range(1, rooms.size()):
 		if _center(rooms[i]).distance_to(spawn) > _center(rooms[far]).distance_to(spawn):
 			far = i
 	stairs_pos = _center(rooms[far])
-	# 탈출구 2곳: 시작 방에서 먼 방들 중에서
+	add_descent(stairs_pos, "내려가는 길", "더 깊이 내려가기 (%d층으로)" % (Game.depth() + 1), Callable(main, "ask_descend"))
+	# 탈출구 1~2곳: 시작 방에서 먼 방들 중에서
 	var order: Array = []
 	for i in range(1, rooms.size()):
-		order.append(i)
+		if i != far:
+			order.append(i)
 	order.sort_custom(func(a: int, b: int) -> bool: return _center(rooms[a]).distance_to(spawn) > _center(rooms[b]).distance_to(spawn))
 	# 무덤지기(커다란 몹)는 넓은 방에서만, 일정 확률로 나온다
 	var boss_room := -1
@@ -86,7 +89,7 @@ func _build_rooms() -> void:
 	# 보물 방 2~3곳: 상자가 모여 있고 정예가 지킨다 (장비는 주로 여기서 얻는다)
 	var cand2: Array = []
 	for i in range(1, rooms.size()):
-		if not exit_rooms.has(i) and i != boss_room:
+		if not exit_rooms.has(i) and i != boss_room and i != far:
 			cand2.append(i)
 	cand2.shuffle()
 	for ti: int in cand2.slice(0, 6 if Game.has_mod("bounty") else 4):   # 보물 방은 4곳(미궁이 넓어진 만큼), 방마다 상자 1~2개
@@ -97,9 +100,7 @@ func _build_rooms() -> void:
 			var cp: Vector3 = spots[ci]
 			cp = Vector3(floorf(cp.x) + 0.5, 0, floorf(cp.z) + 0.5)
 			if can_stand(cp, 0.4):
-				# 나쁜 특성이 붙은 판·보물 풍년일수록 좋은 상자가 잘 나온다
-				var cr := randf() - (Game.reward_mult() - 1.0) * 0.45 - (0.3 if Game.has_mod("bounty") else 0.0)
-				add_chest(cp, 0 if cr < 0.6 else (1 if cr < 0.9 else 2))
+				add_chest(cp, roll_chest_tier())
 		add_label(_center(r2) + Vector3(0, 2.6, 0), "보물 방", Color(1.0, 0.86, 0.5))
 		main.spawn_monster("skeleton" if randf() < 0.6 else "thief", floor_no + 1, _center(r2) + Vector3(0, 0, 1.0), false, true)
 	if boss_room >= 0:
@@ -149,26 +150,32 @@ func _build_rooms() -> void:
 		var rp := _center(rr) + Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5))
 		if can_stand(rp, 0.45):
 			_make_rift(rp)
-	_place_hazards(exit_rooms)
+	_place_hazards(exit_rooms + [far])
 	# 몬스터
 	for i in range(1, rooms.size()):
 		var r: Rect2i = rooms[i]
-		var n := randi_range(2, 3) + (1 if floor_no >= 3 else 0)
+		var n := randi_range(2, 3) + (1 if base_level() >= 3 else 0)
 		if Game.has_mod("quiet"):
 			n = randi_range(0, 2)
 		for k in n:
 			var mp := Vector3(randf_range(r.position.x + 1.0, r.end.x - 1.0), 0, randf_range(r.position.y + 1.0, r.end.y - 1.0))
-			if not can_stand(mp, 0.45) or mp.distance_to(stairs_pos) < 1.5:
+			if not can_stand(mp, 0.45) or mp.distance_to(stairs_pos) < 3.0:
 				continue
 			main.spawn_monster(_pick_type(), floor_no, mp, false)
 
 func _pick_type() -> String:
 	var x := randf()
-	if floor_no <= 1:
+	# 몬스터 구성·수는 맵 기본 레벨로만 정한다. 층이 깊어지는 만큼의 어려움은 「층 배율」 하나로만 올린다
+	var bl := base_level()
+	if bl <= 1:
 		return "rat" if x < 0.45 else ("skeleton" if x < 0.85 else "archer")
-	if floor_no == 2:
+	if bl == 2:
 		return "skeleton" if x < 0.4 else ("rat" if x < 0.6 else ("thief" if x < 0.8 else "archer"))
 	return "skeleton" if x < 0.4 else ("thief" if x < 0.7 else ("archer" if x < 0.9 else "rat"))
+
+## 맵 기본 레벨 (층이 깊어져 오른 만큼을 뺀 값)
+func base_level() -> int:
+	return floor_no - (Game.depth() - 1)
 
 func _in_room(x: int, z: int) -> bool:
 	for r in rooms:
@@ -280,21 +287,15 @@ func _corridor(a: Vector3, b: Vector3) -> void:
 		set_block(bx, z, false)
 		set_block(bx + 1, z, false)
 
-func _make_stairs() -> void:
-	for i in 4:
-		put(Art.box(Vector3(1.8, 0.14, 0.45), Color(0.2, 0.21, 0.26).darkened(i * 0.18)), stairs_pos + Vector3(0, 0.02 - i * 0.01, -0.7 + i * 0.45))
-	put(Art.box(Vector3(2.2, 0.05, 2.2), Color(0.55, 0.75, 1.0, 0.25), 1.5), stairs_pos + Vector3(0, 0.03, 0))
-	var l := OmniLight3D.new()
-	l.light_color = Color(0.5, 0.7, 1.0)
-	l.light_energy = 1.2
-	l.omni_range = 4.5
-	put(l, stairs_pos + Vector3(0, 1.4, 0))
-	var next := floor_no + 1
-	add_label(stairs_pos + Vector3(0, 1.6, 0), "내려가는 계단", Color(0.65, 0.82, 1.0))
-	add_interact(stairs_pos, 1.8, "아래층으로 내려가기 (%d층)" % next, _descend)
-
-func _descend() -> void:
-	main.goto_zone("dungeon", floor_no + 1)
+## 상자 등급 굴리기. 나쁜 특성이 붙은 판·보물 풍년일수록, 그리고 깊은 층일수록 좋은 상자가 잘 나온다.
+## 기본은 고급 이상 40% · 희귀 10% → 층수만큼 곱한다 (2층 2배, 3층 3배…). bonus: 방 자체의 덤(보물 창고 등)
+func roll_chest_tier(bonus := 0.0) -> int:
+	var shift := (Game.reward_mult() - 1.0) * 0.45 + (0.3 if Game.has_mod("bounty") else 0.0) + bonus
+	var d: float = Game.depth_mult()
+	var p_rare := clampf((0.1 + shift) * d, 0.0, 0.7)
+	var p_good := clampf((0.4 + shift) * d, p_rare, 0.97)
+	var x := randf()
+	return 2 if x < p_rare else (1 if x < p_good else 0)
 
 func _make_rift(rp: Vector3) -> void:
 	var node := Node3D.new()
@@ -352,9 +353,6 @@ func on_boss_dead() -> void:
 	if exit_count < 2:
 		add_exit(pp)
 		Game.message.emit("그 자리에 탈출구가 열렸습니다.", Color(1.0, 0.85, 0.4))
-
-func _return_home() -> void:
-	main.goto_zone("village")
 
 func _build_meshes() -> void:
 	var open_cells: Array[Vector2i] = []

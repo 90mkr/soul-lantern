@@ -27,7 +27,7 @@ func setup(m: Node, z: Zone, k: String, pos: Vector3, d := Vector3(0, 0, 1)) -> 
 	kind = k
 	dir = d.normalized()
 	position = Vector3(pos.x, 0, pos.z)
-	base_dmg = 12.0 + 2.0 * float(zone.floor_no)
+	base_dmg = (12.0 + 2.0 * float(zone.floor_no - (Game.depth() - 1))) * Game.depth_power()   # 깊은 층일수록 함정도 아프다
 	t = randf() * 2.0
 	match kind:
 		"spike":

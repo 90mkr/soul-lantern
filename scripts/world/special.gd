@@ -1,0 +1,182 @@
+class_name SpecialZone
+extends DungeonZone
+## 갈림길의 「?」 끝에 나오는 특별한 방. 들어오기 전에는 무엇인지 모른다.
+##   shop   떠돌이 상인의 방 : 주운 골드로 기름·물약·좋은 장비를 산다
+##   boss   성난 무덤지기의 방 : 엄청 센 보스. 잡으면 희귀 상자·탈출구·내려가는 길이 열린다
+##   vault  잊힌 보물 창고 : 지키는 몬스터 없이 좋은 상자 3개
+##   spring 등불 샘 : 생명을 다 채우고 랜턴 기름을 채운다 (한 번)
+## 방을 지나면 「내려가는 길」로 이번 층 미궁에 들어간다. (예전의 「5층마다 무덤지기 방」이 여기로 옮겨 왔다)
+
+var kind := "shop"
+var stock: Array = []       # 상인이 파는 것 {id, name, price, left, item?}
+var spring_used := false
+const SPRING_OIL := 180.0
+
+func build() -> void:
+	zone_id = "special"
+	is_dark = true
+	kind = String(Game.raid.get("special", "shop"))
+	if not Game.SPECIALS.has(kind):
+		kind = "shop"
+	title = String(Game.SPECIALS[kind]["name"])
+	env_cfg = _dungeon_env()
+	env_cfg["fog_density"] = 0.0
+	if kind == "boss":
+		calm = false
+		_build_boss()
+		# 감당 못 하겠으면 들어온 자리의 샛길로 빠질 수 있다 (보상 없음)
+		add_descent(spawn + Vector3(0, 0, 1.6), "샛길", "샛길로 빠져나가기 (보상 없이 미궁 %d층으로)" % Game.depth(), Callable(main, "enter_floor"), false)
+		for m in monsters:
+			if (m as Monster).is_boss:
+				(m as Monster).make_mega()
+	else:
+		calm = true   # 쉬어 가는 방: 기름이 줄지 않는다
+		_build_room()
+	_build_meshes()
+
+func _next_floor_prompt() -> String:
+	return "미궁 %d층으로 내려가기" % Game.depth()
+
+func _glow(pos: Vector3, c: Color, e: float, r: float) -> void:
+	var l := OmniLight3D.new()
+	l.light_color = c
+	l.light_energy = e
+	l.omni_range = r
+	put(l, pos)
+
+## 방 하나. 화면 아래(+x,+z)로 들어와 화면 위(-x,-z)의 내려가는 길로 나간다
+func _build_room() -> void:
+	init_grid(23, 23, true)
+	block_rect(6, 6, 17, 17, false)
+	spawn = Vector3(14.5, 0, 14.5)
+	cam_bias = Vector3(-1.6, 0, -1.6)   # 방 안쪽이 한눈에 들어오게 화면을 조금 올려 잡는다
+	var mid := Vector3(11.5, 0, 11.5)
+	add_descent(Vector3(7.5, 0, 7.5), "내려가는 길", _next_floor_prompt(), Callable(main, "enter_floor"), false)
+	_glow(mid + Vector3(0, 3.2, 0), Color(1.0, 0.85, 0.65), 0.9, 11.0)
+	for tp: Vector3 in [Vector3(6.5, 0.4, 11.5), Vector3(11.5, 0.4, 6.5)]:
+		if Zone.has_models():
+			model("dungeon/torch_lit", tp, 0.7)
+		_glow(tp + Vector3(0.6, 1.2, 0.6), Color(1.0, 0.7, 0.4), 1.0, 6.0)
+	match kind:
+		"shop": _make_shop(mid)
+		"vault": _make_vault(mid)
+		"spring": _make_spring(mid)
+
+# ───────── 떠돌이 상인 ─────────
+func _make_shop(mid: Vector3) -> void:
+	var np := mid
+	if Zone.has_models():
+		model("village/crate_open", np + Vector3(1.7, 0, -1.0), 3.4, 15.0)
+		model("village/sack", np + Vector3(-1.0, 0, 1.7), 4.2, 40.0)
+		model("dungeon/barrel_small", np + Vector3(2.3, 0, 0.3), 0.8)
+		model("dungeon/crates_stacked", np + Vector3(-1.9, 0, -0.4), 0.5, 30.0)
+	npc(np, "떠돌이 상인", {}, 0.0)
+	add_interact(np, 2.2, "떠돌이 상인과 거래 (주운 골드로)", _open_shop)
+	_glow(np + Vector3(0.8, 1.6, 0.8), Color(1.0, 0.8, 0.5), 1.2, 6.0)
+	var d: float = Game.depth_mult()
+	stock = [
+		{"id": "oil", "name": "랜턴 기름 한 통  (+1분 30초)", "price": 45, "left": 3},
+		{"id": "potion", "name": "생명 물약", "price": 30, "left": 3},
+		{"id": "reroll", "name": "능력 다시 뽑기 +1번", "price": 40, "left": 1},
+	]
+	# 좋은 장비 3점: 고급 이상, 깊은 층일수록 희귀가 잘 섞인다
+	var had: Array = []
+	for i in 3:
+		var it := {}
+		for tries in 12:
+			it = ItemDB.random_drop(floor_no + 1, 1.0, Game.next_uid(), clampf(0.15 * d, 0.0, 0.6))
+			if String(it["slot"]) != "bag" and not had.has(String(it["base"])):
+				break   # 가방은 따로 팔고, 같은 물건이 겹치지 않게
+		had.append(String(it["base"]))
+		stock.append({"id": "item", "name": ItemDB.title(it), "price": ItemDB.sell_price(it) * 3, "left": 1, "item": it})
+	var bag := ItemDB.make("bag_satchel", 0, 1, Game.next_uid())
+	stock.append({"id": "item", "name": ItemDB.title(bag), "price": 140, "left": 1, "item": bag})
+
+func _open_shop() -> void:
+	main.hud.show_deep_shop(self)
+
+## 사기. 돌려주는 글: 빈 글이면 성공
+func buy(i: int) -> String:
+	if i < 0 or i >= stock.size():
+		return "없는 물건입니다."
+	var s: Dictionary = stock[i]
+	if int(s["left"]) <= 0:
+		return "다 팔렸습니다."
+	var price := int(s["price"])
+	if int(Game.raid.get("gold", 0)) < price:
+		return "주운 골드가 부족합니다."
+	if String(s["id"]) == "item" and Game.find_spot_rot(Game.p["bag"], s["item"], Game._dims("bag")).x < 0:
+		return "가방에 자리가 없습니다."
+	if not Game.spend_raid_gold(price):
+		return "주운 골드가 부족합니다."
+	s["left"] = int(s["left"]) - 1
+	match String(s["id"]):
+		"oil":
+			Game.add_oil(90.0)
+			s["price"] = price + 15   # 살수록 조금씩 비싸진다
+		"potion":
+			Game.p["potions"] = int(Game.p["potions"]) + 1
+		"reroll":
+			Game.raid["reroll"] = int(Game.raid.get("reroll", 0)) + 1
+		"item":
+			Game.add_item(s["item"])
+			Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
+	Game.changed.emit()
+	return ""
+
+# ───────── 잊힌 보물 창고 ─────────
+func _make_vault(mid: Vector3) -> void:
+	var spots := [mid + Vector3(-1.5, 0, -1.5), mid + Vector3(1.0, 0, -2.5), mid + Vector3(-2.5, 0, 1.0)]
+	var best := 0
+	for sp: Vector3 in spots:
+		var tier := maxi(1, roll_chest_tier(0.15))   # 못해도 고급 상자
+		best = maxi(best, tier)
+		add_chest(Vector3(floorf(sp.x) + 0.5, 0, floorf(sp.z) + 0.5), tier)
+	if Zone.has_models():
+		model("dungeon/coin_stack_small", mid + Vector3(-0.2, 0, -1.6), 0.9)
+		model("dungeon/coin_stack_small", mid + Vector3(-1.7, 0, -0.1), 0.9, 40.0)
+	_glow(mid + Vector3(-1.0, 1.6, -1.0), Color(1.0, 0.85, 0.45), 1.2, 7.0)
+
+# ───────── 등불 샘 ─────────
+func _make_spring(mid: Vector3) -> void:
+	var sp := mid
+	put(Art.cyl(1.25, 0.26, Color(0.3, 0.32, 0.38)), sp + Vector3(0, 0.13, 0))
+	put(Art.cyl(1.05, 0.06, Color(0.45, 0.75, 1.0, 0.8), 2.2), sp + Vector3(0, 0.28, 0))
+	put(Art.cyl(0.22, 1.9, Color(0.6, 0.85, 1.0, 0.3), 2.5), sp + Vector3(0, 1.2, 0))
+	set_block(int(sp.x), int(sp.z), true)
+	_glow(sp + Vector3(0, 1.6, 0), Color(0.5, 0.78, 1.0), 2.0, 8.0)
+	add_label(sp + Vector3(0, 3.0, 0), "등불 샘", Color(0.65, 0.85, 1.0))
+	var it := add_interact(sp, 2.4, "등불 샘에서 쉬기 (생명·기름 채우기)", Callable())
+	it["action"] = _use_spring.bind(it)
+
+func _use_spring(it: Dictionary) -> void:
+	if spring_used:
+		Game.message.emit("샘의 빛은 이미 랜턴에 옮겨 담았습니다.", Color(0.7, 0.8, 0.95))
+		return
+	spring_used = true
+	it["label"] = "등불 샘 (이미 사용함)"
+	Game.p["hp"] = Game.max_hp()
+	Game.add_oil(SPRING_OIL)
+	main.sfx.play("levelup")
+	main.fx_ring(it["pos"], 3.2, Color(0.5, 0.8, 1.0, 0.7), 0.5)
+	Game.message.emit("등불 샘: 생명을 모두 회복하고 랜턴 기름이 %d분 늘었습니다." % int(SPRING_OIL / 60.0), Color(0.6, 0.85, 1.0))
+
+# ───────── 성난 무덤지기 ─────────
+func on_boss_dead() -> void:
+	if boss_portal_made:
+		return
+	boss_portal_made = true
+	var pp := Vector3(14.0, 0, 14.0)
+	for m in monsters:
+		if is_instance_valid(m) and (m as Monster).is_boss:
+			pp = (m as Monster).position
+	pp = Vector3(floorf(pp.x) + 0.5, 0, floorf(pp.z) + 0.5)
+	# 상자 둘(희귀 하나는 보장): 플레이어·무덤지기가 서 있지 않은 자리에 놓는다
+	var who: Vector3 = main.player.position
+	var cands: Array = [Vector3(10.5, 0, 12.5), Vector3(17.5, 0, 12.5), Vector3(10.5, 0, 16.5), Vector3(17.5, 0, 16.5), Vector3(14.5, 0, 17.5)]
+	cands.sort_custom(func(a: Vector3, b: Vector3) -> bool: return minf(a.distance_to(who), a.distance_to(pp)) > minf(b.distance_to(who), b.distance_to(pp)))
+	add_chest(cands[0], 2)
+	add_chest(cands[1], maxi(1, roll_chest_tier(0.2)))
+	add_exit(pp)
+	add_descent(Vector3(14.0, 0, 5.5), "내려가는 길", _next_floor_prompt(), Callable(main, "enter_floor"), false)
+	Game.message.emit("희귀 상자와 탈출구, 그리고 더 깊이 내려가는 길이 열렸습니다.", Color(1.0, 0.85, 0.4))
