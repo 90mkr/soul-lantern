@@ -160,8 +160,8 @@ func build() -> void:
 	barrel(Vector3(33.6, 0, 9.5))
 	fence(3, 28.2, 8, 28.2)
 	fence(31, 28.2, 36, 28.2)
-	if prop("tower", Vector3(27.5, 0, 22.5), 7.0, 1.2):
-		block_rect(26, 21, 29, 23)
+	if prop("tower", Vector3(15.5, 0, 9.5), 7.0, 1.2):
+		block_rect(14, 8, 17, 11)
 	for rp: Vector3 in [Vector3(14.3, 0, 22.6), Vector3(24.6, 0, 13.4), Vector3(9.5, 0, 19.6), Vector3(27.0, 0, 28.5)]:
 		if prop("rock", rp, 1.5, 0.7, int(rp.x) % 2 == 0):
 			set_block(int(rp.x), int(rp.z), true)

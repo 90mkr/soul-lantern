@@ -3,6 +3,7 @@ extends Node
 
 const SHRINK := 2          # 3D 화면을 1/2 해상도로 그려 도트 느낌을 낸다
 const CAM_DIST := 30.0
+const CAM_YAW := 45.0      # 대각선에서 내려다보는 시점
 
 var svc: SubViewportContainer
 var sv: SubViewport
@@ -72,10 +73,10 @@ func _build_view() -> void:
 	svc.add_child(sv)
 	cam = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 10.0
+	cam.size = 12.5
 	cam.near = 1.0
 	cam.far = 90.0
-	cam.rotation_degrees = Vector3(-46, 0, 0)
+	cam.rotation_degrees = Vector3(-42, CAM_YAW, 0)
 	sv.add_child(cam)
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -615,6 +616,7 @@ func _update_intent() -> void:
 		if mv.length() > 1.0:
 			mv = mv.normalized()
 	if mv.length() >= 0.1:
+		mv = mv.rotated(-deg_to_rad(CAM_YAW))   # 화면 기준 방향 → 세계 방향
 		move_path.clear()
 		attack_target = null
 		pending_interact = {}

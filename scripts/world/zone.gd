@@ -213,7 +213,7 @@ func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.
 	var d := float(z1 - z0)
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
-	if prop("house", Vector3(cx, 0, z1 - 0.6), maxf(w, d) * 1.25, w * 0.42, (x0 + z0) % 2 == 1):
+	if prop("house", Vector3(x1 - 1.0, 0, z1 - 1.0), maxf(w, d) * 1.5, w * 0.42, (x0 + z0) % 2 == 1):
 		block_rect(x0, z0, x1, z1)
 		return
 	var wood := Color(0.42, 0.29, 0.2)
@@ -252,7 +252,7 @@ func npc(pos: Vector3, npc_name: String, cfg: Dictionary, face := 0.0) -> Humano
 		var sa := SpriteActor.new()
 		sa.setup_sprite(sname)
 		h = sa
-		face = 0.0 if pos.x < gw * 0.5 else PI
+		face = PI * 0.25 if pos.x < gw * 0.5 else -PI * 0.75
 		pos += Vector3(0.001, 0, 0)
 	else:
 		h = Humanoid.new()

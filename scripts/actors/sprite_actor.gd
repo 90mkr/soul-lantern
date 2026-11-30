@@ -101,10 +101,11 @@ func _process(delta: float) -> void:
 	if spr == null:
 		return
 	# 좌우 방향
-	var f := global_transform.basis.z
-	if f.x < -0.12:
+	var cam := get_viewport().get_camera_3d()
+	var side := global_transform.basis.z.dot(cam.global_transform.basis.x) if cam else global_transform.basis.z.x
+	if side < -0.12:
 		flip = true
-	elif f.x > 0.12:
+	elif side > 0.12:
 		flip = false
 	spr.flip_h = flip
 	var col := Color(1, 1, 1)
