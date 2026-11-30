@@ -230,10 +230,10 @@ func _draw_minimap(p: Player, z: Zone) -> void:
 	draw_rect(Rect2(org, Vector2(sz, sz)), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.45), false, 1.0)
 	draw_texture_rect(_mm_tex, Rect2(org, Vector2(sz, sz)), false)
 	var k := sz / float(maxi(z.gw, z.gh))
-	# 탈출구·상자 (본 곳만)
+	# 탈출구·상자 (지금 시야에 보일 때만)
 	for it: Dictionary in z.interactables:
 		var ip: Vector3 = it["pos"]
-		if z.seen[clampi(int(ip.z), 0, z.gh - 1) * z.gw + clampi(int(ip.x), 0, z.gw - 1)] == 0:
+		if not main.can_see(ip, 0.9):
 			continue
 		var lab := String(it["label"])
 		if lab.begins_with("탈출"):
@@ -480,7 +480,7 @@ func _draw() -> void:
 	var see := 9.5 if z.is_dark else 16.0
 	for lb: Dictionary in z.labels:
 		var lp: Vector3 = lb["pos"]
-		if Vector2(lp.x - p.position.x, lp.z - p.position.z).length() < see:
+		if Vector2(lp.x - p.position.x, lp.z - p.position.z).length() < see and main.can_see(Vector3(lp.x, 0, lp.z), 0.9):
 			_txt(main.world_to_screen(lp), String(lb["text"]), 17, lb["color"], 1, true, 5)
 	# 몬스터 생명력
 	for m: Monster in z.monsters:

@@ -172,6 +172,7 @@ func _vision_tick(delta: float) -> void:
 			m0.visible = true
 			if is_instance_valid(m0) and m0.vis is ModelActor:
 				(m0.vis as ModelActor).set_active(true)
+		_show_props(true)
 		return
 	# 보는 방향: PC는 마우스 쪽, 그 밖에는 캐릭터가 보는 쪽
 	var want := atan2(player.facing.x, player.facing.z)
@@ -203,11 +204,23 @@ func _vision_tick(delta: float) -> void:
 		# 안 보이는 몬스터는 그림 그리기를 쉰다 (렉 줄이기)
 		if m.vis is ModelActor:
 			(m.vis as ModelActor).set_active(m.visible)
+	# 탈출구·상자: 지금 시야에 들어와 있을 때만 보인다
+	_show_props(false)
 	# 지나간 곳 기록 (미니맵)
 	seen_t -= delta
 	if seen_t <= 0.0:
 		seen_t = 0.25
 		zone.reveal(view_d, player.position)
+
+func _show_props(all: bool) -> void:
+	for it: Dictionary in zone.interactables:
+		if not it.has("nodes"):
+			continue
+		var on := all or can_see(it["pos"], 0.9)
+		it["in_view"] = on
+		for n in it["nodes"]:
+			if n is Node3D and is_instance_valid(n) and (n as Node3D).visible != on:
+				(n as Node3D).visible = on
 
 func can_see(pos: Vector3, pad := 0.5) -> bool:
 	if not view_on or view_d.size() != VIEW_RAYS:

@@ -463,7 +463,7 @@ func npc(pos: Vector3, npc_name: String, cfg: Dictionary, face := 0.0) -> Humano
 	set_block(int(pos.x), int(pos.z), true)
 	return h
 
-func portal_visual(pos: Vector3, c: Color) -> void:
+func portal_visual(pos: Vector3, c: Color) -> Array:
 	var ring := Art.cyl(1.0, 0.06, Color(c.r, c.g, c.b, 0.55), 2.0)
 	put(ring, pos + Vector3(0, 0.05, 0))
 	var beam := Art.cyl(0.5, 2.6, Color(c.r, c.g, c.b, 0.22), 2.0)
@@ -473,18 +473,20 @@ func portal_visual(pos: Vector3, c: Color) -> void:
 	l.light_energy = 1.6
 	l.omni_range = 5.0
 	put(l, pos + Vector3(0, 1.2, 0))
+	return [ring, beam, l]
 
 # ───────── 출격 맵 공통: 탈출구 · 보물 상자 ─────────
 ## 탈출구: 여기로 나가야 주운 것이 내 것이 된다
 var exit_count := 0
 func add_exit(pos: Vector3) -> void:
 	exit_count += 1
-	portal_visual(pos, Color(1.0, 0.82, 0.45))
+	var nodes: Array = portal_visual(pos, Color(1.0, 0.82, 0.45))
 	if has_models():
-		model("grave/lantern_standing", pos + Vector3(-1.3, 0, -0.4), 0.9)
-		model("grave/lantern_standing", pos + Vector3(1.3, 0, -0.4), 0.9)
+		nodes.append(model("grave/lantern_standing", pos + Vector3(-1.3, 0, -0.4), 0.9))
+		nodes.append(model("grave/lantern_standing", pos + Vector3(1.3, 0, -0.4), 0.9))
 	add_label(pos + Vector3(0, 3.0, 0), "탈출구", Color(1.0, 0.86, 0.5))
-	add_interact(pos, 2.2, "탈출하기 (주운 것 챙겨 마을로)", Callable(main, "extract"))
+	var it := add_interact(pos, 2.2, "탈출하기 (주운 것 챙겨 마을로)", Callable(main, "extract"))
+	it["nodes"] = nodes   # 시야에 들어올 때만 보인다
 
 ## 보물 상자: 열면 전리품이 쏟아진다. gold=true면 좋은 상자
 func add_chest(pos: Vector3, gold := false) -> void:
@@ -495,6 +497,7 @@ func add_chest(pos: Vector3, gold := false) -> void:
 		node = put(Art.box(Vector3(0.9, 0.6, 0.6), Color(0.5, 0.35, 0.2)), pos + Vector3(0, 0.3, 0))
 	set_block(int(pos.x), int(pos.z), true)
 	var it := add_interact(pos, 1.9, "상자 열기", Callable())
+	it["nodes"] = [node]   # 시야에 들어올 때만 보인다
 	it["gold"] = gold
 	it["action"] = _open_chest.bind(it, pos)
 
