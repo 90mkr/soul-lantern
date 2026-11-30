@@ -1,0 +1,254 @@
+class_name Monster
+extends Node3D
+## 몬스터. 대기 → 추적 → 공격 예고(바닥 붉은 표시) → 공격 → 회복 순서로 움직인다.
+## 공격 예고가 끝나는 순간에 방패로 막으면 「완벽한 방어」.
+
+const TYPES := {
+	"rat": {"name": "무덤 쥐", "hp": 26.0, "atk": 6.0, "def": 0.0, "speed": 3.6, "range": 1.2, "windup": 0.4, "cd": 1.4, "exp": 8.0, "gold": [1, 4], "radius": 0.34, "aggro": 6.0, "angle": 100.0,
+		"vis": {"kind": "rat"}},
+	"skeleton": {"name": "해골 병사", "hp": 52.0, "atk": 10.0, "def": 2.0, "speed": 2.7, "range": 1.7, "windup": 0.6, "cd": 1.9, "exp": 16.0, "gold": [3, 8], "radius": 0.38, "aggro": 7.5, "angle": 110.0,
+		"vis": {"skin": Color(0.8, 0.78, 0.7), "body": Color(0.66, 0.64, 0.57), "sleeve": Color(0.74, 0.72, 0.65), "legs": Color(0.7, 0.68, 0.6), "boots": Color(0.6, 0.58, 0.5), "belt": Color(0.36, 0.26, 0.2), "eyes": Color(0.4, 0.8, 1.0), "eye_glow": 3.0, "weapon": "sword", "blade": Color(0.5, 0.4, 0.34), "scale": 0.95}},
+	"thief": {"name": "랜턴 도둑", "hp": 40.0, "atk": 13.0, "def": 1.0, "speed": 4.1, "range": 1.5, "windup": 0.5, "cd": 1.6, "exp": 21.0, "gold": [5, 12], "radius": 0.38, "aggro": 9.0, "angle": 100.0,
+		"vis": {"skin": Color(0.3, 0.36, 0.34), "body": Color(0.17, 0.16, 0.18), "hood": Color(0.13, 0.12, 0.14), "cloak": Color(0.13, 0.12, 0.14), "legs": Color(0.14, 0.14, 0.16), "boots": Color(0.1, 0.1, 0.12), "eyes": Color(1.0, 0.3, 0.2), "eye_glow": 3.0, "hunch": 0.35, "lantern": "broken", "scale": 0.95}},
+	"boss": {"name": "무덤지기", "hp": 1500.0, "atk": 26.0, "def": 4.0, "speed": 2.3, "range": 3.4, "windup": 0.95, "cd": 2.3, "exp": 200.0, "gold": [90, 130], "radius": 0.49, "aggro": 40.0, "angle": 130.0,
+		"vis": {"skin": Color(0.38, 0.48, 0.46), "body": Color(0.2, 0.2, 0.27), "robe": Color(0.2, 0.2, 0.27), "hood": Color(0.15, 0.15, 0.21), "cloak": Color(0.15, 0.15, 0.21), "legs": Color(0.14, 0.14, 0.18), "boots": Color(0.14, 0.14, 0.18), "eyes": Color(0.5, 0.85, 1.0), "eye_glow": 4.0, "hunch": 0.22, "weapon": "shovel", "stolen_lanterns": true, "scale": 2.4}},
+}
+
+var main: Node
+var zone: Zone
+var type_id := "rat"
+var t: Dictionary
+var level := 1
+var hp := 1.0
+var max_hp := 1.0
+var atk := 1.0
+var def := 0.0
+var radius := 0.35
+var vis: Humanoid
+var home := Vector3.ZERO
+var state := "idle"
+var state_t := 0.0
+var wander_to := Vector3.ZERO
+var wander_wait := 0.0
+var facing := Vector3(0, 0, 1)
+var cd := 0.0
+var stun := 0.0
+var knock := Vector3.ZERO
+var tele: MeshInstance3D
+var attack_kind := "swing"
+var slam_pos := Vector3.ZERO
+var cur_windup := 0.5
+var respawn := false
+var dead := false
+var dead_t := 0.0
+var is_boss := false
+var summoned := false
+var show_hp_t := 0.0
+var boss_light: OmniLight3D
+
+func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: bool) -> void:
+	main = m
+	zone = z
+	type_id = tid
+	t = TYPES[tid]
+	level = maxi(1, lv)
+	is_boss = tid == "boss"
+	var lvk := float(level - 1)
+	max_hp = roundf(float(t["hp"]) * (1.0 + 0.28 * lvk)) if not is_boss else float(t["hp"])
+	hp = max_hp
+	atk = float(t["atk"]) * (1.0 + 0.16 * lvk) if not is_boss else float(t["atk"])
+	def = float(t["def"])
+	radius = float(t["radius"])
+	respawn = do_respawn
+	home = pos
+	position = pos
+	wander_to = pos
+	vis = Humanoid.new()
+	vis.setup(t["vis"])
+	add_child(vis)
+	facing = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+	if is_boss:
+		facing = Vector3(0, 0, 1)
+		var l := OmniLight3D.new()
+		l.light_color = Color(0.45, 0.75, 1.0)
+		l.light_energy = 1.5
+		l.omni_range = 7.0
+		l.top_level = true
+		add_child(l)
+		boss_light = l
+
+func display_name() -> String:
+	return String(t["name"])
+
+func _clear_tele() -> void:
+	if tele and is_instance_valid(tele):
+		tele.queue_free()
+	tele = null
+
+func _move(dir: Vector3, speed: float, delta: float) -> void:
+	# 다른 몬스터와 겹치지 않게 살짝 밀어내기
+	var push := Vector3.ZERO
+	for o: Monster in zone.monsters:
+		if o == self or o.dead:
+			continue
+		var d := position - o.position
+		var dist := d.length()
+		var min_d := radius + o.radius + 0.25
+		if dist < min_d and dist > 0.001:
+			push += d / dist * (min_d - dist) * 3.0
+	var v := dir * speed + push
+	position = zone.slide(position, v * delta, radius)
+	position.y = 0.0
+
+func _process(delta: float) -> void:
+	if dead:
+		dead_t += delta
+		if dead_t > 1.3:
+			queue_free()
+		return
+	show_hp_t -= delta
+	cd -= delta
+	if boss_light:
+		boss_light.global_position = global_position + Vector3(0, 4.0, 2.5)
+	if knock.length() > 0.05:
+		position = zone.slide(position, knock * delta, radius)
+		knock = knock.lerp(Vector3.ZERO, minf(1.0, delta * 9.0))
+	var pl: Player = main.player
+	if stun > 0.0:
+		stun -= delta
+		vis.moving = false
+		return
+	var to_p := pl.position - position
+	to_p.y = 0
+	var dist := to_p.length()
+	if pl.dead:
+		state = "idle"
+		_clear_tele()
+	match state:
+		"idle":
+			if not pl.dead and dist < float(t["aggro"]):
+				state = "chase"
+			else:
+				wander_wait -= delta
+				var tw := wander_to - position
+				tw.y = 0
+				if tw.length() > 0.3:
+					facing = tw.normalized()
+					_move(facing, float(t["speed"]) * 0.4, delta)
+					vis.moving = true
+				else:
+					vis.moving = false
+					if wander_wait <= 0.0:
+						wander_wait = randf_range(1.5, 4.0)
+						var cand := home + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3))
+						if zone.can_stand(cand, radius):
+							wander_to = cand
+		"chase":
+			if not is_boss and (dist > float(t["aggro"]) * 2.3 or position.distance_to(home) > 26.0):
+				state = "idle"
+				wander_to = home
+			else:
+				if dist > 0.01:
+					facing = to_p / dist
+				var rng := float(t["range"])
+				if dist <= rng * 0.9 and cd <= 0.0:
+					_start_attack(pl)
+				elif dist > rng * 0.7:
+					_move(facing, float(t["speed"]), delta)
+					vis.moving = true
+				else:
+					vis.moving = false
+		"windup":
+			vis.moving = false
+			state_t += delta
+			if tele:
+				var m: StandardMaterial3D = tele.material_override
+				m.albedo_color.a = 0.12 + 0.34 * clampf(state_t / cur_windup, 0.0, 1.0)
+			if state_t >= cur_windup:
+				_resolve_attack(pl)
+		"recover":
+			state_t += delta
+			if state_t > 0.4:
+				state = "chase"
+	rotation.y = lerp_angle(rotation.y, atan2(facing.x, facing.z), minf(1.0, delta * 12.0))
+
+func _start_attack(pl: Player) -> void:
+	state = "windup"
+	state_t = 0.0
+	cur_windup = float(t["windup"])
+	attack_kind = "swing"
+	if is_boss:
+		if not summoned and hp < max_hp * 0.5:
+			summoned = true
+			Game.message.emit("무덤지기가 해골 병사를 불러냅니다!", Color(1.0, 0.6, 0.5))
+			for i in 3:
+				var sp := position + Vector3(cos(i * 2.1) * 3.0, 0, sin(i * 2.1) * 3.0)
+				if zone.can_stand(sp, 0.4):
+					main.spawn_monster("skeleton", 3, sp, false)
+		if randf() < 0.42:
+			attack_kind = "slam"
+			cur_windup = 1.15
+			slam_pos = pl.position
+	_clear_tele()
+	if attack_kind == "slam":
+		tele = Art.fan(2.7, 360.0, Color(1.0, 0.15, 0.1, 0.12))
+		tele.position = slam_pos + Vector3(0, 0.06, 0)
+	else:
+		tele = Art.fan(float(t["range"]) + 0.5, float(t["angle"]), Color(1.0, 0.15, 0.1, 0.12))
+		tele.position = position + Vector3(0, 0.06, 0)
+		tele.rotation.y = atan2(facing.x, facing.z)
+	zone.add_child(tele)
+	vis.play_attack(cur_windup)
+
+func _resolve_attack(pl: Player) -> void:
+	_clear_tele()
+	state = "recover"
+	state_t = 0.0
+	cd = float(t["cd"])
+	if pl.dead:
+		return
+	if attack_kind == "slam":
+		main.fx_ring(slam_pos, 2.7, Color(1.0, 0.5, 0.3, 0.6), 0.3)
+		main.add_shake(0.35)
+		if pl.position.distance_to(slam_pos) < 2.7 + 0.3:
+			pl.take_damage(atk * 1.4, self, false)
+		return
+	var to_p := pl.position - position
+	to_p.y = 0
+	var dist := to_p.length()
+	if dist <= float(t["range"]) + 0.5 + 0.3:
+		var ang := rad_to_deg(facing.angle_to(to_p.normalized())) if dist > 0.01 else 0.0
+		if ang <= float(t["angle"]) * 0.5 + 8.0:
+			pl.take_damage(atk, self, true)
+	if is_boss:
+		main.add_shake(0.2)
+
+func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock_power: float) -> void:
+	if dead:
+		return
+	hp -= dmg
+	show_hp_t = 5.0
+	vis.flash()
+	main.add_floater(position + Vector3(randf_range(-0.2, 0.2), 1.3 * vis.scale.y, 0), str(int(dmg)), Color(1.0, 0.85, 0.3) if crit else Color(1, 1, 1), crit)
+	if not is_boss:
+		knock += from_dir * knock_power
+		if stun_t > 0.0:
+			stun = maxf(stun, stun_t)
+			if state == "windup":
+				_clear_tele()
+				state = "chase"
+				cd = 0.5
+	elif stun_t >= 1.0:
+		stun = 0.6
+		if state == "windup":
+			_clear_tele()
+			state = "chase"
+			cd = 0.8
+	if state == "idle":
+		state = "chase"
+	if hp <= 0.0:
+		dead = true
+		_clear_tele()
+		vis.die()
+		zone.monsters.erase(self)
+		main.on_monster_dead(self)

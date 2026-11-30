@@ -1,0 +1,55 @@
+class_name ItemDB
+## 아이템 정의. 1차 버전은 일반·고급 두 등급만 (희귀 이상은 나중에 확장).
+
+const RARITY_NAMES := ["일반", "고급"]
+const RARITY_COLORS := [Color(0.84, 0.84, 0.8), Color(0.42, 0.86, 0.5)]
+const SLOT_NAMES := {"weapon": "무기", "shield": "방패", "armor": "갑옷", "helm": "투구"}
+const SLOTS := ["weapon", "shield", "armor", "helm"]
+
+const BASES := {
+	"sword_worn": {"name": "낡은 검", "slot": "weapon", "atk": 4.0},
+	"sword_steel": {"name": "강철 검", "slot": "weapon", "atk": 6.5},
+	"shield_wood": {"name": "나무 방패", "slot": "shield", "def": 2.0},
+	"shield_iron": {"name": "철 방패", "slot": "shield", "def": 3.5},
+	"armor_leather": {"name": "가죽 갑옷", "slot": "armor", "def": 2.5, "hp": 15.0},
+	"armor_chain": {"name": "사슬 갑옷", "slot": "armor", "def": 4.0, "hp": 24.0},
+	"helm_hood": {"name": "가죽 두건", "slot": "helm", "def": 1.0, "hp": 8.0},
+	"helm_iron": {"name": "철 투구", "slot": "helm", "def": 2.0, "hp": 14.0},
+}
+
+static func make(base_id: String, rarity: int, ilvl: int, uid: int) -> Dictionary:
+	var b: Dictionary = BASES[base_id]
+	var scale := (1.0 + 0.14 * float(ilvl - 1)) * (1.35 if rarity >= 1 else 1.0)
+	var it := {
+		"uid": uid, "base": base_id, "name": b["name"], "slot": b["slot"],
+		"rarity": rarity, "ilvl": ilvl,
+		"atk": roundf(float(b.get("atk", 0.0)) * scale),
+		"def": roundf(float(b.get("def", 0.0)) * scale),
+		"hp": roundf(float(b.get("hp", 0.0)) * scale),
+	}
+	return it
+
+static func random_drop(ilvl: int, uncommon_chance: float, uid: int) -> Dictionary:
+	var ids: Array = BASES.keys()
+	var base_id: String = ids[randi() % ids.size()]
+	var rarity := 1 if randf() < uncommon_chance else 0
+	return make(base_id, rarity, maxi(1, ilvl), uid)
+
+static func stat_text(it: Dictionary) -> String:
+	var parts: Array[String] = []
+	if float(it.get("atk", 0)) > 0: parts.append("공격 +%d" % int(it["atk"]))
+	if float(it.get("def", 0)) > 0: parts.append("방어 +%d" % int(it["def"]))
+	if float(it.get("hp", 0)) > 0: parts.append("생명 +%d" % int(it["hp"]))
+	return "  ".join(parts)
+
+static func title(it: Dictionary) -> String:
+	return "[%s] %s" % [RARITY_NAMES[int(it["rarity"])], it["name"]]
+
+static func color(it: Dictionary) -> Color:
+	return RARITY_COLORS[int(it["rarity"])]
+
+static func power(it: Dictionary) -> float:
+	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25
+
+static func sell_price(it: Dictionary) -> int:
+	return int(4 + power(it) * (1.5 if int(it["rarity"]) >= 1 else 1.0))

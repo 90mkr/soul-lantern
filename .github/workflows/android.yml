@@ -1,0 +1,50 @@
+name: 안드로이드 설치 파일 만들기
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+env:
+  GODOT_VERSION: 4.6.2
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: 고도 엔진과 내보내기 틀 받기
+        run: |
+          B=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip $B/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          curl -sSL -o tpl.tpz $B/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $T && unzip -q tpl.tpz && mv templates/* $T/
+      - name: 서명 열쇠와 편집기 설정
+        run: |
+          keytool -genkeypair -keyalg RSA -alias androiddebugkey -keypass android \
+            -keystore $HOME/debug.keystore -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 9999
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.6.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+      - name: 설치 파일 만들기
+        run: |
+          mkdir -p build
+          ./godot --headless --import || true
+          ./godot --headless --export-debug "Android" build/soul-lantern.apk
+          ls -la build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soul-lantern-apk
+          path: build/soul-lantern.apk

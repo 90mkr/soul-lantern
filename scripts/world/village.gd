@@ -1,0 +1,195 @@
+class_name VillageZone
+extends Zone
+## 시작의 마을 「등불 마을」
+
+const WALL := Color(0.36, 0.34, 0.33)
+const WALL2 := Color(0.42, 0.37, 0.31)
+const ROOF := Color(0.36, 0.2, 0.16)
+const ROOF2 := Color(0.22, 0.23, 0.27)
+
+func build() -> void:
+	zone_id = "village"
+	title = "등불 마을"
+	init_grid(40, 38, false)
+	spawn = Vector3(20.5, 0, 20.5)
+	env_cfg = {
+		"bg": Color(0.05, 0.06, 0.09), "ambient": Color(0.5, 0.55, 0.7), "ambient_energy": 1.0,
+		"sun": Color(0.85, 0.75, 0.7), "sun_energy": 0.8, "fog": Color(0.12, 0.14, 0.19), "fog_density": 0.004,
+	}
+	ground(Color(0.17, 0.2, 0.17))
+	# 흙길과 광장
+	patch(18, 6, 23, 36, Color(0.3, 0.25, 0.2))
+	patch(8, 15.5, 33, 19, Color(0.3, 0.25, 0.2))
+	patch(15, 15, 26, 24, Color(0.33, 0.33, 0.36))
+	# 외곽
+	block_rect(0, 0, 40, 1)
+	block_rect(0, 37, 40, 38)
+	block_rect(0, 0, 1, 38)
+	block_rect(39, 0, 40, 38)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 46:
+		var side := i % 4
+		var t := rng.randf_range(2.0, 36.0)
+		var pos := Vector3(t, 0, 1.5)
+		if side == 1: pos = Vector3(t, 0, 36.5)
+		elif side == 2: pos = Vector3(1.5, 0, t)
+		elif side == 3: pos = Vector3(38.5, 0, t)
+		if absf(pos.x - 20.5) < 3.0 and (side == 0 or side == 1):
+			continue
+		dead_tree(pos, rng.randf_range(2.4, 3.6))
+
+	# 등불 신전 (가운데 큰 영혼 불꽃)
+	put(Art.box(Vector3(3.0, 0.3, 3.0), Color(0.4, 0.41, 0.45)), Vector3(20.5, 0.15, 16.5))
+	put(Art.box(Vector3(1.6, 0.8, 1.6), Color(0.33, 0.34, 0.38)), Vector3(20.5, 0.6, 16.5))
+	put(Art.box(Vector3(0.9, 1.3, 0.9), Color(0.5, 0.82, 1.0, 0.9), 3.5), Vector3(20.5, 1.6, 16.5))
+	block_rect(19, 15, 22, 18)
+	var sl := OmniLight3D.new()
+	sl.light_color = Color(0.5, 0.78, 1.0)
+	sl.light_energy = 2.4
+	sl.omni_range = 11.0
+	put(sl, Vector3(20.5, 2.6, 17.0))
+	npc(Vector3(22.8, 0, 18.5), "사제", {"body": Color(0.5, 0.5, 0.52), "robe": Color(0.5, 0.5, 0.52), "hair": Color(0.85, 0.85, 0.85), "beard": Color(0.85, 0.85, 0.85), "weapon": "staff", "lantern": "lit"}, -0.5)
+	add_interact(Vector3(22.8, 0, 18.5), 2.0, "사제와 대화", _talk_priest)
+
+	# 대장간
+	house(7, 9, 13, 14, WALL, ROOF2)
+	put(Art.box(Vector3(1.0, 0.8, 1.0), Color(1.0, 0.45, 0.15), 2.5), Vector3(13.8, 0.4, 12.5))
+	set_block(13, 12, true)
+	var fl := OmniLight3D.new()
+	fl.light_color = Color(1.0, 0.55, 0.25)
+	fl.light_energy = 1.8
+	fl.omni_range = 6.0
+	put(fl, Vector3(13.8, 1.4, 13.2))
+	npc(Vector3(12.5, 0, 15.0), "대장장이", {"body": Color(0.3, 0.22, 0.16), "skin": Color(0.75, 0.56, 0.44), "hair": Color(0.15, 0.12, 0.1), "beard": Color(0.15, 0.12, 0.1), "weapon": "hammer"})
+	add_interact(Vector3(12.5, 0, 15.0), 2.0, "대장장이와 대화", _talk_smith)
+
+	# 잡화점
+	house(27, 9, 33, 14, WALL2, ROOF)
+	put(Art.box(Vector3(2.4, 0.7, 0.8), Color(0.36, 0.26, 0.18)), Vector3(29.5, 0.35, 14.6))
+	put(Art.box(Vector3(0.3, 0.3, 0.3), Color(0.8, 0.2, 0.2)), Vector3(28.8, 0.85, 14.6))
+	put(Art.box(Vector3(0.3, 0.3, 0.3), Color(0.3, 0.5, 0.9)), Vector3(29.4, 0.85, 14.6))
+	block_rect(28, 14, 31, 15)
+	npc(Vector3(31.5, 0, 15.2), "상인", {"body": Color(0.55, 0.3, 0.3), "belt": Color(0.8, 0.65, 0.3), "hair": Color(0.4, 0.25, 0.15), "legs": Color(0.25, 0.3, 0.45)})
+	add_interact(Vector3(31.5, 0, 15.2), 2.0, "상인과 거래", _talk_merchant)
+
+	# 서고 탑
+	put(Art.box(Vector3(3.4, 5.0, 3.4), Color(0.33, 0.34, 0.38)), Vector3(32, 2.5, 22))
+	put(Art.cyl(2.6, 2.2, ROOF2, 0.0, 0.1), Vector3(32, 6.1, 22))
+	put(Art.box(Vector3(0.9, 1.5, 0.1), Color(0.22, 0.15, 0.1)), Vector3(32, 0.75, 23.75))
+	put(Art.box(Vector3(0.5, 0.6, 0.1), Color(0.5, 0.82, 1.0), 2.0), Vector3(32, 3.4, 23.75))
+	block_rect(30, 20, 34, 24)
+	npc(Vector3(29.5, 0, 24.5), "학자", {"body": Color(0.25, 0.22, 0.3), "robe": Color(0.25, 0.22, 0.3), "hair": Color(0.3, 0.2, 0.14), "eyes": Color(0.6, 0.85, 1.0)}, 0.4)
+	add_interact(Vector3(29.5, 0, 24.5), 2.0, "학자와 대화", _talk_scholar)
+
+	# 창고
+	house(5, 20, 10, 25, WALL2, ROOF2, 2.0)
+	for i in 3:
+		put(Art.box(Vector3(0.8, 0.8, 0.8), Color(0.4, 0.3, 0.2)), Vector3(10.6, 0.4, 21.0 + i * 0.9))
+	block_rect(10, 20, 11, 24)
+	npc(Vector3(11.8, 0, 24.5), "창고지기", {"body": Color(0.35, 0.36, 0.3), "hair": Color(0.5, 0.4, 0.3), "legs": Color(0.3, 0.25, 0.2)}, 0.3)
+	add_interact(Vector3(11.8, 0, 24.5), 2.0, "창고지기와 대화", _talk_storage)
+
+	# 훈련터
+	patch(12, 27, 19, 32, Color(0.36, 0.31, 0.24))
+	for i in 3:
+		var dp := Vector3(13.5 + i * 2.0, 0, 30.5)
+		put(Art.box(Vector3(0.14, 1.4, 0.14), Color(0.36, 0.26, 0.18)), dp + Vector3(0, 0.7, 0))
+		put(Art.box(Vector3(0.6, 0.6, 0.4), Color(0.75, 0.65, 0.4)), dp + Vector3(0, 1.0, 0))
+		put(Art.box(Vector3(0.36, 0.36, 0.36), Color(0.75, 0.65, 0.4)), dp + Vector3(0, 1.5, 0))
+		set_block(int(dp.x), int(dp.z), true)
+	npc(Vector3(16.5, 0, 26.5), "교관", {"body": Color(0.5, 0.52, 0.56), "helm": Color(0.5, 0.52, 0.56), "beard": Color(0.6, 0.6, 0.6), "weapon": "sword", "blade": Color(0.5, 0.36, 0.22), "cloak": Color(0.4, 0.15, 0.15)})
+	add_interact(Vector3(16.5, 0, 26.5), 2.0, "교관과 대화", _talk_trainer)
+
+	# 의뢰 게시판
+	put(Art.box(Vector3(0.14, 1.6, 0.14), Color(0.3, 0.22, 0.16)), Vector3(25.0, 0.8, 26.5))
+	put(Art.box(Vector3(0.14, 1.6, 0.14), Color(0.3, 0.22, 0.16)), Vector3(27.0, 0.8, 26.5))
+	put(Art.box(Vector3(2.2, 1.0, 0.1), Color(0.42, 0.32, 0.22)), Vector3(26.0, 1.2, 26.5))
+	put(Art.box(Vector3(0.5, 0.6, 0.05), Color(0.85, 0.8, 0.65)), Vector3(25.6, 1.25, 26.58))
+	put(Art.box(Vector3(0.5, 0.4, 0.05), Color(0.85, 0.8, 0.65)), Vector3(26.5, 1.2, 26.58))
+	block_rect(25, 26, 28, 27)
+	add_label(Vector3(26.0, 2.0, 26.5), "의뢰 게시판")
+	add_interact(Vector3(26.0, 0, 27.5), 1.8, "게시판 보기", _talk_board)
+
+	# 일반 집
+	house(3, 29, 8, 34, WALL, ROOF)
+	house(31, 29, 36, 34, WALL, ROOF)
+	house(3, 3, 8, 7, WALL2, ROOF2)
+	house(32, 3, 37, 7, WALL, ROOF)
+
+	# 폐성당 (미궁 입구)
+	put(Art.box(Vector3(4.5, 5.5, 4.0), Color(0.26, 0.27, 0.31)), Vector3(15.0, 2.75, 3.5))
+	put(Art.box(Vector3(4.5, 4.0, 4.0), Color(0.26, 0.27, 0.31)), Vector3(26.0, 2.0, 3.5))
+	put(Art.box(Vector3(6.6, 1.2, 4.0), Color(0.26, 0.27, 0.31)), Vector3(20.5, 4.6, 3.5))
+	put(Art.prism(Vector3(5.0, 2.4, 4.4), Color(0.2, 0.21, 0.25)), Vector3(15.0, 6.7, 3.5))
+	put(Art.box(Vector3(4.2, 4.0, 0.3), Color(0.02, 0.02, 0.04)), Vector3(20.5, 2.0, 2.2))
+	block_rect(12, 1, 18, 6)
+	block_rect(23, 1, 29, 6)
+	block_rect(18, 1, 23, 4)
+	portal_visual(Vector3(20.5, 0, 4.8), Color(0.45, 0.6, 1.0))
+	lamp(Vector3(18.5, 0, 7.5), true)
+	lamp(Vector3(23.5, 0, 7.5))
+	npc(Vector3(22.8, 0, 8.5), "문지기", {"body": Color(0.2, 0.2, 0.24), "hood": Color(0.14, 0.14, 0.17), "skin": Color(0.5, 0.45, 0.42), "cloak": Color(0.14, 0.14, 0.17), "weapon": "halberd", "lantern": "lit"}, -0.3)
+	add_label(Vector3(20.5, 3.4, 4.8), "미궁 입구", Color(0.6, 0.8, 1.0))
+	add_interact(Vector3(20.5, 0, 5.6), 2.2, "미궁으로 내려가기", _enter_dungeon)
+	add_interact(Vector3(22.8, 0, 8.5), 1.6, "문지기와 대화", _talk_gate)
+
+	# 남문 → 묘지 들판
+	put(Art.box(Vector3(0.6, 3.0, 0.6), Color(0.3, 0.3, 0.34)), Vector3(18.0, 1.5, 35.5))
+	put(Art.box(Vector3(0.6, 3.0, 0.6), Color(0.3, 0.3, 0.34)), Vector3(23.0, 1.5, 35.5))
+	put(Art.box(Vector3(5.6, 0.5, 0.6), Color(0.3, 0.3, 0.34)), Vector3(20.5, 3.2, 35.5))
+	block_rect(17, 35, 19, 36)
+	block_rect(22, 35, 24, 36)
+	block_rect(19, 37, 22, 38, false)
+	portal_visual(Vector3(20.5, 0, 36.0), Color(0.6, 0.75, 0.6))
+	add_label(Vector3(20.5, 3.9, 35.5), "남문 · 묘지 들판", Color(0.75, 0.9, 0.75))
+	add_interact(Vector3(20.5, 0, 35.6), 2.2, "묘지 들판으로 나가기", _go_field)
+
+	# 가로등
+	lamp(Vector3(15.5, 0, 19.5), true)
+	lamp(Vector3(25.5, 0, 19.5), true)
+	lamp(Vector3(17.5, 0, 28.5))
+	lamp(Vector3(23.5, 0, 31.5), true)
+	lamp(Vector3(10.5, 0, 17.5))
+	lamp(Vector3(30.5, 0, 17.5))
+
+func _talk_priest() -> void:
+	main.hud.show_dialog("사제", "어서 오게, 등불을 든 자여.\n하늘의 빛이 꺼진 뒤로, 우리는 영혼을 랜턴에 담아 어둠을 버티고 있다네.\n자네의 불꽃이 흐려졌다면 내가 다시 밝혀 주지.", [
+		["등불 밝히기 (생명력 회복)", _priest_heal],
+		["닫기", Callable()],
+	])
+
+func _priest_heal() -> void:
+	Game.heal(99999.0)
+	Game.save()
+	Game.message.emit("랜턴이 다시 환하게 타오릅니다. (저장됨)", Color(0.55, 0.85, 1.0))
+
+func _talk_trainer() -> void:
+	main.hud.show_dialog("교관", "신참이군. 기본만 알려 주지.\n\n· 왼쪽 화면을 누른 채 끌면 이동한다.\n· 큰 칼 단추를 누르고 있으면 가까운 적을 계속 벤다.\n· 방패 단추는 누르는 동안 막는다. 적이 치는 순간에 맞춰 막으면 「완벽한 방어」다.\n· 싸우다 보면 검기 구슬이 찬다. 3개가 모이면 「검신 각성」을 써라.\n· 들판에서는 「자동」으로 사냥할 수 있지만, 미궁에서는 네 손으로 싸워야 한다.", [["알겠습니다", Callable()]])
+
+func _talk_smith() -> void:
+	main.hud.show_dialog("대장장이", "…강화 화로는 아직 손보는 중이네.\n좋은 재료를 구해 오면 그때 다시 오게. (준비 중)", [["닫기", Callable()]])
+
+func _talk_scholar() -> void:
+	main.hud.show_dialog("학자", "미궁에서 오래된 스킬북을 찾으면 꼭 가져와 주세요!\n제가 읽는 법을 알려 드릴게요. (스킬북은 준비 중)", [["닫기", Callable()]])
+
+func _talk_storage() -> void:
+	main.hud.show_dialog("창고지기", "짐 맡길 자리는 곧 마련할 걸세. (창고는 준비 중)", [["닫기", Callable()]])
+
+func _talk_board() -> void:
+	main.hud.show_dialog("의뢰 게시판", "「무덤 쥐가 너무 늘었습니다. 도와주세요.」\n「미궁 5층에서 무덤지기를 봤다는 소문…」\n\n(의뢰 기능은 준비 중)", [["닫기", Callable()]])
+
+func _talk_merchant() -> void:
+	main.hud.show_shop()
+
+func _talk_gate() -> void:
+	main.hud.show_dialog("문지기", "성당 지하로 내려가면 미궁이다.\n아래는 어둡다. 네 랜턴 불빛이 닿는 곳만 보일 것이다.\n5층마다 강한 놈이 지키고 있으니 물약을 챙겨라.", [
+		["미궁 1층으로 내려간다", _enter_dungeon],
+		["아직 준비가 안 됐다", Callable()],
+	])
+
+func _enter_dungeon() -> void:
+	main.goto_zone("dungeon", 1)
+
+func _go_field() -> void:
+	main.goto_zone("field")

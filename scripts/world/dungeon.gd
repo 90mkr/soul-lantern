@@ -1,0 +1,232 @@
+class_name DungeonZone
+extends Zone
+## 미궁. 들어갈 때마다 방 배치가 바뀐다. 5층마다 보스방.
+## 어둡고, 플레이어 랜턴 불빛이 닿는 곳만 잘 보인다.
+
+var rooms: Array[Rect2i] = []
+var stairs_pos := Vector3.ZERO
+var boss_portal_made := false
+
+func build() -> void:
+	zone_id = "dungeon"
+	is_dark = true
+	title = "미궁 %d층" % floor_no
+	env_cfg = {
+		"bg": Color(0.012, 0.014, 0.024), "ambient": Color(0.32, 0.4, 0.62), "ambient_energy": 0.42,
+		"sun": Color(0.4, 0.5, 0.8), "sun_energy": 0.12, "fog_density": 0.0,
+	}
+	if floor_no % 5 == 0:
+		title = "미궁 %d층 · 무덤지기의 방" % floor_no
+		_build_boss()
+	else:
+		_build_rooms()
+	_build_meshes()
+
+func _center(r: Rect2i) -> Vector3:
+	return Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+
+func _build_rooms() -> void:
+	init_grid(46, 46, true)
+	rooms.clear()
+	var want := 6 + mini(2, floor_no / 2)
+	for t in 300:
+		if rooms.size() >= want:
+			break
+		var w := randi_range(6, 10)
+		var h := randi_range(6, 9)
+		var r := Rect2i(randi_range(2, gw - w - 2), randi_range(2, gh - h - 2), w, h)
+		var ok := true
+		for o in rooms:
+			if r.grow(2).intersects(o):
+				ok = false
+				break
+		if ok:
+			rooms.append(r)
+	for r in rooms:
+		block_rect(r.position.x, r.position.y, r.end.x, r.end.y, false)
+	for i in rooms.size() - 1:
+		_corridor(_center(rooms[i]), _center(rooms[i + 1]))
+	spawn = _center(rooms[0])
+	# 계단: 시작 방에서 가장 먼 방
+	var far := 1
+	for i in range(1, rooms.size()):
+		if _center(rooms[i]).distance_to(spawn) > _center(rooms[far]).distance_to(spawn):
+			far = i
+	stairs_pos = _center(rooms[far])
+	_make_stairs()
+	# 기둥·뼈 장식
+	for r in rooms:
+		if r.size.x >= 8 and r.size.y >= 7 and randf() < 0.7:
+			for cx: int in [r.position.x + 1, r.end.x - 2]:
+				for cz: int in [r.position.y + 1, r.end.y - 2]:
+					set_block(cx, cz, true)
+					put(Art.box(Vector3(0.8, 2.6, 0.8), Color(0.27, 0.28, 0.33)), Vector3(cx + 0.5, 1.3, cz + 0.5))
+		for i in randi_range(1, 4):
+			var bp := Vector3(randf_range(r.position.x + 1.0, r.end.x - 1.0), 0.05, randf_range(r.position.y + 1.0, r.end.y - 1.0))
+			var bone := Art.box(Vector3(0.4, 0.07, 0.09), Color(0.75, 0.73, 0.66))
+			bone.rotation.y = randf() * TAU
+			put(bone, bp)
+	# 균열 (보물 공간)
+	if rooms.size() > 2 and randf() < 0.4:
+		var cand: Array = []
+		for i in range(1, rooms.size()):
+			if i != far:
+				cand.append(i)
+		var rr: Rect2i = rooms[cand[randi() % cand.size()]]
+		var rp := _center(rr) + Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5))
+		if can_stand(rp, 0.45):
+			_make_rift(rp)
+	# 몬스터
+	for i in range(1, rooms.size()):
+		var r: Rect2i = rooms[i]
+		var n := randi_range(2, 3) + (1 if floor_no >= 3 else 0)
+		for k in n:
+			var mp := Vector3(randf_range(r.position.x + 1.0, r.end.x - 1.0), 0, randf_range(r.position.y + 1.0, r.end.y - 1.0))
+			if not can_stand(mp, 0.45) or mp.distance_to(stairs_pos) < 1.5:
+				continue
+			main.spawn_monster(_pick_type(), floor_no, mp, false)
+
+func _pick_type() -> String:
+	var x := randf()
+	if floor_no <= 1:
+		return "rat" if x < 0.5 else "skeleton"
+	if floor_no == 2:
+		return "skeleton" if x < 0.5 else ("rat" if x < 0.75 else "thief")
+	return "skeleton" if x < 0.45 else ("thief" if x < 0.9 else "rat")
+
+func _corridor(a: Vector3, b: Vector3) -> void:
+	var ax := int(a.x)
+	var az := int(a.z)
+	var bx := int(b.x)
+	var bz := int(b.z)
+	for x in range(mini(ax, bx), maxi(ax, bx) + 2):
+		set_block(x, az, false)
+		set_block(x, az + 1, false)
+	for z in range(mini(az, bz), maxi(az, bz) + 2):
+		set_block(bx, z, false)
+		set_block(bx + 1, z, false)
+
+func _make_stairs() -> void:
+	for i in 4:
+		put(Art.box(Vector3(1.8, 0.14, 0.45), Color(0.2, 0.21, 0.26).darkened(i * 0.18)), stairs_pos + Vector3(0, 0.02 - i * 0.01, -0.7 + i * 0.45))
+	put(Art.box(Vector3(2.2, 0.05, 2.2), Color(0.55, 0.75, 1.0, 0.25), 1.5), stairs_pos + Vector3(0, 0.03, 0))
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.5, 0.7, 1.0)
+	l.light_energy = 1.2
+	l.omni_range = 4.5
+	put(l, stairs_pos + Vector3(0, 1.4, 0))
+	var next := floor_no + 1
+	add_label(stairs_pos + Vector3(0, 1.6, 0), "내려가는 계단", Color(0.65, 0.82, 1.0))
+	add_interact(stairs_pos, 1.8, "아래층으로 내려가기 (%d층)" % next, _descend)
+
+func _descend() -> void:
+	main.goto_zone("dungeon", floor_no + 1)
+
+func _make_rift(rp: Vector3) -> void:
+	var node := Node3D.new()
+	put(node, rp)
+	var core := Art.cyl(0.7, 2.0, Color(0.7, 0.35, 1.0, 0.5), 2.5, 0.2)
+	core.position.y = 1.0
+	node.add_child(core)
+	var ring := Art.cyl(1.1, 0.05, Color(0.7, 0.35, 1.0, 0.5), 2.0)
+	ring.position.y = 0.04
+	node.add_child(ring)
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.7, 0.4, 1.0)
+	l.light_energy = 2.0
+	l.omni_range = 6.0
+	l.position.y = 1.2
+	node.add_child(l)
+	var it := add_interact(rp, 1.8, "균열 열기", Callable())
+	it["action"] = _open_rift.bind(it, node)
+	add_label(rp + Vector3(0, 2.4, 0), "균열", Color(0.8, 0.6, 1.0))
+
+func _open_rift(it: Dictionary, node: Node3D) -> void:
+	interactables.erase(it)
+	for lb in labels:
+		if String(lb["text"]) == "균열":
+			labels.erase(lb)
+			break
+	main.open_rift(node.position)
+	node.queue_free()
+
+func _build_boss() -> void:
+	init_grid(28, 28, true)
+	var c := Vector2(14, 14)
+	for z in gh:
+		for x in gw:
+			if Vector2(x + 0.5, z + 0.5).distance_to(c) < 10.5:
+				set_block(x, z, false)
+	spawn = Vector3(14.0, 0, 21.5)
+	# 무덤 장식
+	for a in 8:
+		var ang := TAU * float(a) / 8.0 + 0.4
+		var tp := Vector3(14 + cos(ang) * 8.6, 0, 14 + sin(ang) * 8.6)
+		if tp.distance_to(spawn) > 3.0:
+			tombstone(Vector3(floorf(tp.x) + 0.5, 0, floorf(tp.z) + 0.5))
+	main.spawn_monster("boss", floor_no, Vector3(14.0, 0, 9.0), false)
+
+func on_boss_dead() -> void:
+	if boss_portal_made:
+		return
+	boss_portal_made = true
+	var pp := Vector3(14.0, 0, 14.0)
+	portal_visual(pp, Color(0.5, 0.8, 1.0))
+	add_label(pp + Vector3(0, 3.0, 0), "귀환의 빛", Color(0.7, 0.88, 1.0))
+	add_interact(pp, 2.2, "등불 마을로 귀환", _return_home)
+
+func _return_home() -> void:
+	main.goto_zone("village")
+
+func _build_meshes() -> void:
+	var open_cells: Array[Vector2i] = []
+	var wall_cells: Array[Vector2i] = []
+	for z in gh:
+		for x in gw:
+			if not is_blocked(x, z):
+				open_cells.append(Vector2i(x, z))
+			else:
+				var near := false
+				for dz in range(-1, 2):
+					for dx in range(-1, 2):
+						if not is_blocked(x + dx, z + dz):
+							near = true
+				# 기둥·묘비처럼 방 안에 놓인 것은 벽으로 그리지 않음
+				if near and _is_wall_cell(x, z):
+					wall_cells.append(Vector2i(x, z))
+				elif near:
+					open_cells.append(Vector2i(x, z))
+	_multi(open_cells, Vector3(1, 0.1, 1), -0.05, Color(0.34, 0.35, 0.42), 0.14)
+	_multi(wall_cells, Vector3(1, 1.2, 1), 0.6, Color(0.5, 0.52, 0.62), 0.12)
+
+func _is_wall_cell(x: int, z: int) -> bool:
+	# 사방이 모두 열려 있으면 방 안의 장식물(기둥 등)
+	var open_n := 0
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if not is_blocked(x + d.x, z + d.y):
+			open_n += 1
+	return open_n < 4
+
+func _multi(cells: Array[Vector2i], size: Vector3, y: float, base: Color, vary: float) -> void:
+	if cells.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var bm := BoxMesh.new()
+	bm.size = size
+	mm.mesh = bm
+	mm.instance_count = cells.size()
+	for i in cells.size():
+		var c := cells[i]
+		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(c.x + 0.5, y, c.y + 0.5)))
+		var h := float((c.x * 73 + c.y * 151) % 17) / 17.0
+		mm.set_instance_color(i, base.darkened(h * vary).lightened(float((c.x + c.y) % 2) * 0.02))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 1.0
+	m.metallic_specular = 0.0
+	mi.material_override = m
+	add_child(mi)

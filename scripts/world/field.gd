@@ -1,0 +1,76 @@
+class_name FieldZone
+extends Zone
+## 필드 「안개 낀 묘지 들판」 — 가벼운 사냥·자동사냥이 가능한 곳
+
+func build() -> void:
+	zone_id = "field"
+	title = "안개 낀 묘지 들판"
+	allow_auto = true
+	init_grid(60, 50, false)
+	spawn = Vector3(30.5, 0, 5.5)
+	env_cfg = {
+		"bg": Color(0.13, 0.15, 0.18), "ambient": Color(0.55, 0.6, 0.66), "ambient_energy": 0.95,
+		"sun": Color(0.7, 0.74, 0.8), "sun_energy": 0.7, "fog": Color(0.2, 0.23, 0.27), "fog_density": 0.009,
+	}
+	ground(Color(0.17, 0.2, 0.15))
+	patch(28.5, 0, 32.5, 30, Color(0.27, 0.23, 0.19))
+	patch(14, 26, 46, 29.5, Color(0.27, 0.23, 0.19))
+	block_rect(0, 0, 60, 1)
+	block_rect(0, 49, 60, 50)
+	block_rect(0, 0, 1, 50)
+	block_rect(59, 0, 60, 50)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	# 외곽 나무
+	for i in 70:
+		var side := i % 4
+		var t := rng.randf_range(2.0, 58.0)
+		var pos := Vector3(t, 0, 1.5)
+		if side == 1: pos = Vector3(t, 0, 48.5)
+		elif side == 2: pos = Vector3(1.5, 0, minf(t, 48.0))
+		elif side == 3: pos = Vector3(58.5, 0, minf(t, 48.0))
+		if absf(pos.x - 30.5) < 3.0 and side == 0:
+			continue
+		dead_tree(pos, rng.randf_range(2.4, 3.8))
+	# 묘비 무리
+	for c in 9:
+		var cx := rng.randi_range(6, 53)
+		var cz := rng.randi_range(12, 44)
+		for i in rng.randi_range(4, 8):
+			var x := cx + rng.randi_range(-3, 3)
+			var z := cz + rng.randi_range(-2, 2)
+			if absf(x - 30.5) < 3.0 or is_blocked(x, z):
+				continue
+			seed(x * 131 + z)
+			tombstone(Vector3(x + 0.5, 0, z + 0.5))
+	for i in 16:
+		var x := rng.randi_range(4, 55)
+		var z := rng.randi_range(10, 46)
+		if absf(x - 30.5) < 3.0 or is_blocked(x, z):
+			continue
+		dead_tree(Vector3(x + 0.5, 0, z + 0.5), rng.randf_range(2.2, 3.4))
+	randomize()
+	# 폐예배당
+	put(Art.box(Vector3(5.0, 3.2, 6.0), Color(0.3, 0.31, 0.35)), Vector3(47.5, 1.6, 34))
+	put(Art.prism(Vector3(5.4, 2.0, 6.4), Color(0.2, 0.21, 0.25)), Vector3(47.5, 4.2, 34))
+	put(Art.box(Vector3(1.0, 1.8, 0.1), Color(0.03, 0.03, 0.05)), Vector3(47.5, 0.9, 37.05))
+	block_rect(45, 31, 50, 37)
+	# 빛나는 버섯
+	for i in 24:
+		var mp := Vector3(rng.randf_range(3, 57), 0.1, rng.randf_range(8, 47))
+		put(Art.box(Vector3(0.16, 0.2, 0.16), Color(0.4, 0.95, 0.8), 2.2), mp)
+	# 마을로 돌아가는 문
+	portal_visual(Vector3(30.5, 0, 2.6), Color(0.5, 0.75, 1.0))
+	add_label(Vector3(30.5, 3.0, 2.6), "등불 마을", Color(0.7, 0.85, 1.0))
+	add_interact(Vector3(30.5, 0, 3.0), 2.2, "등불 마을로 돌아가기", _go_village)
+	_spawn_all()
+
+func _go_village() -> void:
+	main.goto_zone("village")
+
+func _spawn_all() -> void:
+	for i in 11:
+		main.spawn_monster("rat", 1, random_open(9.0), true)
+	for i in 8:
+		var mp2 := random_open(16.0)
+		main.spawn_monster("skeleton", 1 if mp2.z < 30.0 else 2, mp2, true)

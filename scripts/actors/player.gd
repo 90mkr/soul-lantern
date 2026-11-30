@@ -1,0 +1,332 @@
+class_name Player
+extends Node3D
+## 플레이어(검사). 「의도(intent)」만 받아서 움직인다.
+## 의도는 지금은 화면 조작(HUD)·키보드·자동사냥이 만들고,
+## 멀티플레이를 붙일 때는 이 의도를 서버로 보내는 구조로 바꾸면 된다.
+
+const SKILLS := [
+	{"name": "강타", "cd": 4.0, "desc": "앞을 크게 베어 큰 피해"},
+	{"name": "방패 돌진", "cd": 7.0, "desc": "돌진해 적을 기절"},
+	{"name": "회전 베기", "cd": 9.0, "desc": "주변 모든 적 공격"},
+	{"name": "전투 함성", "cd": 18.0, "desc": "6초간 공격력 증가"},
+]
+const RADIUS := 0.34
+
+var main: Node
+var zone: Zone
+var vis: Humanoid
+var light: OmniLight3D
+
+var intent := {"move": Vector2.ZERO, "attack": false, "block": false, "skill": -1, "awaken": false, "potion": false}
+var facing := Vector3(0, 0, 1)
+var atk_cd := 0.0
+var lock_t := 0.0
+var skill_cd: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var potion_cd := 0.0
+var orbs := 0.0
+var empower := false
+var awaken_t := 0.0
+var buff_t := 0.0
+var blocking := false
+var block_t := 0.0
+var dash_t := 0.0
+var dash_dir := Vector3.ZERO
+var dash_hit: Array = []
+var invuln := 0.0
+var dead := false
+var pending: Array = []   # 예약된 타격 {t, fn}
+var waves: Array = []     # 검기 {node, dir, t, hit}
+
+func setup(m: Node) -> void:
+	main = m
+	rebuild_visual()
+	light = OmniLight3D.new()
+	light.light_color = Color(0.6, 0.82, 1.0)
+	light.top_level = true
+	light.omni_attenuation = 0.7
+	add_child(light)
+	refresh_light()
+
+func rebuild_visual() -> void:
+	if vis:
+		vis.queue_free()
+	vis = Humanoid.new()
+	var hair_i := int(Game.p.get("hair", 0)) % Game.HAIR_COLORS.size()
+	vis.setup({
+		"body": Color(0.33, 0.35, 0.39), "sleeve": Color(0.4, 0.42, 0.46), "belt": Color(0.36, 0.24, 0.16),
+		"legs": Color(0.2, 0.21, 0.24), "cloak": Color(0.13, 0.14, 0.17),
+		"hair": Game.HAIR_COLORS[hair_i], "gender": int(Game.p.get("gender", 0)),
+		"eyes": Color(0.1, 0.1, 0.12), "weapon": "sword", "shield": true, "lantern": "lit",
+	})
+	add_child(vis)
+
+func refresh_light() -> void:
+	var lv := float(Game.level())
+	var dark: bool = zone != null and zone.is_dark
+	var k := 1.35 if awaken_t > 0.0 else 1.0
+	light.omni_range = (10.5 + lv * 0.35) * k if dark else 6.0
+	light.light_energy = (3.4 + lv * 0.05) * k if dark else 0.9
+	vis.set_flame_scale(minf(1.8, 1.0 + lv * 0.05) * k)
+
+func atk_mult() -> float:
+	var m := 1.0
+	if buff_t > 0.0: m += 0.3
+	if awaken_t > 0.0: m += 0.3
+	return m
+
+func gain_orb(n: float) -> void:
+	if awaken_t <= 0.0:
+		orbs = minf(3.0, orbs + n)
+
+func _after(delay: float, fn: Callable) -> void:
+	pending.append({"t": delay, "fn": fn})
+
+func _process(delta: float) -> void:
+	light.global_position = global_position + Vector3(0, 2.4, 1.6)
+	if dead or zone == null:
+		return
+	atk_cd -= delta
+	lock_t -= delta
+	potion_cd -= delta
+	invuln -= delta
+	for i in 4:
+		skill_cd[i] = maxf(0.0, skill_cd[i] - delta)
+	if buff_t > 0.0:
+		buff_t -= delta
+	if awaken_t > 0.0:
+		awaken_t -= delta
+		if awaken_t <= 0.0:
+			_awaken_finish()
+	# 예약 타격
+	for e: Dictionary in pending.duplicate():
+		e["t"] = float(e["t"]) - delta
+		if float(e["t"]) <= 0.0:
+			pending.erase(e)
+			(e["fn"] as Callable).call()
+	_update_waves(delta)
+
+	if bool(intent["potion"]):
+		intent["potion"] = false
+		if potion_cd <= 0.0 and Game.use_potion():
+			potion_cd = 1.5
+			main.add_floater(position + Vector3(0, 1.8, 0), "회복", Color(0.5, 1.0, 0.6), false)
+	if bool(intent["awaken"]):
+		intent["awaken"] = false
+		_try_awaken()
+
+	# 돌진 중
+	if dash_t > 0.0:
+		dash_t -= delta
+		position = zone.slide(position, dash_dir * 17.0 * delta, RADIUS)
+		for m: Monster in zone.monsters.duplicate():
+			if not dash_hit.has(m) and m.position.distance_to(position) < 1.3 + m.radius:
+				dash_hit.append(m)
+				main.deal(m, 1.2 * _emp_mult(), dash_dir, 1.3, 7.0)
+		vis.moving = true
+		_face(delta)
+		return
+
+	blocking = bool(intent["block"]) and lock_t <= 0.0
+	if blocking:
+		block_t += delta
+	else:
+		block_t = 0.0
+	vis.blocking = blocking
+
+	var mv: Vector2 = intent["move"]
+	var moving := mv.length() > 0.12 and lock_t <= 0.0
+	if moving:
+		var dir := Vector3(mv.x, 0, mv.y)
+		if dir.length() > 1.0:
+			dir = dir.normalized()
+		var speed := 2.2 if blocking else 5.4
+		position = zone.slide(position, dir * speed * delta, RADIUS)
+		facing = dir.normalized()
+	vis.moving = moving
+
+	var sk := int(intent["skill"])
+	intent["skill"] = -1
+	if sk >= 0 and sk < 4 and skill_cd[sk] <= 0.0 and lock_t <= 0.0:
+		_use_skill(sk)
+	elif bool(intent["attack"]) and atk_cd <= 0.0 and lock_t <= 0.0 and not blocking:
+		_basic_attack()
+	_face(delta)
+	position.y = 0.0
+
+func _face(delta: float) -> void:
+	rotation.y = lerp_angle(rotation.y, atan2(facing.x, facing.z), minf(1.0, delta * 18.0))
+
+func _aim() -> void:
+	var m: Monster = main.nearest_monster(position, 3.6)
+	if m:
+		var d := m.position - position
+		d.y = 0
+		if d.length() > 0.05:
+			facing = d.normalized()
+
+func _emp_mult() -> float:
+	return 1.5 if empower else 1.0
+
+func _basic_attack() -> void:
+	_aim()
+	var fast := awaken_t > 0.0
+	atk_cd = 0.38 if fast else 0.52
+	lock_t = 0.16
+	vis.play_attack(0.16)
+	_after(0.1, _hit_basic.bind(facing))
+
+func _hit_basic(f: Vector3) -> void:
+	main.fx_slash(position, f, 2.3, 110.0, Color(0.9, 0.95, 1.0, 0.5))
+	var n: int = main.hit_cone(position, f, 2.3, 110.0, 1.0, 0.0, 2.5)
+	if n > 0:
+		gain_orb(0.07 * minf(2.0, float(n)))
+	if awaken_t > 0.0:
+		_fire_wave(f)
+
+func _use_skill(i: int) -> void:
+	skill_cd[i] = float(SKILLS[i]["cd"])
+	var em := _emp_mult()
+	var was_emp := empower
+	empower = false
+	_aim()
+	var f := facing
+	match i:
+		0:
+			lock_t = 0.36
+			vis.play_attack(0.26)
+			_after(0.2, _hit_heavy.bind(f, em, was_emp))
+		1:
+			dash_t = 0.26
+			dash_dir = f
+			dash_hit.clear()
+			invuln = 0.3
+			empower = was_emp   # 돌진 중 타격에 강화 적용
+			_after(0.27, _end_dash.bind(f, was_emp))
+		2:
+			lock_t = 0.36
+			vis.play_spin()
+			_after(0.14, _hit_spin.bind(em, was_emp))
+		3:
+			buff_t = 6.0 * (1.5 if was_emp else 1.0)
+			lock_t = 0.2
+			main.fx_ring(position, 3.5, Color(1.0, 0.6, 0.3, 0.5), 0.4)
+			main.add_floater(position + Vector3(0, 1.9, 0), "공격력 증가!", Color(1.0, 0.7, 0.4), false)
+			main.hit_circle(position, 3.5, 0.2, 0.6, 3.0)
+
+func _hit_heavy(f: Vector3, em: float, was_emp: bool) -> void:
+	main.fx_slash(position, f, 3.0, 130.0, Color(1.0, 0.9, 0.6, 0.65))
+	main.add_shake(0.18)
+	var n: int = main.hit_cone(position, f, 3.0, 130.0, 2.0 * em, 0.3, 6.0)
+	if n > 0:
+		gain_orb(0.16)
+	if was_emp or awaken_t > 0.0:
+		_fire_wave(f)
+
+func _end_dash(f: Vector3, was_emp: bool) -> void:
+	empower = false
+	gain_orb(0.1 * minf(3.0, float(dash_hit.size())))
+	if was_emp or awaken_t > 0.0:
+		_fire_wave(f)
+
+func _hit_spin(em: float, was_emp: bool) -> void:
+	main.fx_ring(position, 3.0, Color(0.9, 0.95, 1.0, 0.5), 0.25)
+	var n: int = main.hit_circle(position, 3.0, 1.5 * em, 0.0, 4.0)
+	if n > 0:
+		gain_orb(0.08 * minf(4.0, float(n)))
+	if was_emp or awaken_t > 0.0:
+		for k in 4:
+			_fire_wave(Vector3(cos(k * PI * 0.5), 0, sin(k * PI * 0.5)))
+
+func _try_awaken() -> void:
+	if awaken_t > 0.0:
+		return
+	if orbs >= 3.0:
+		orbs = 0.0
+		awaken_t = 10.0
+		invuln = 0.6
+		main.fx_ring(position, 5.0, Color(0.5, 0.8, 1.0, 0.7), 0.5)
+		main.add_shake(0.3)
+		main.hit_circle(position, 4.0, 0.8, 0.8, 6.0)
+		Game.message.emit("검신 각성! 10초 동안 모든 공격이 검기를 날립니다.", Color(0.55, 0.85, 1.0))
+		refresh_light()
+	elif orbs >= 1.0 and not empower:
+		orbs -= 1.0
+		empower = true
+		main.add_floater(position + Vector3(0, 1.9, 0), "다음 기술 강화", Color(0.55, 0.85, 1.0), false)
+
+func _awaken_finish() -> void:
+	main.fx_ring(position, 4.8, Color(0.6, 0.85, 1.0, 0.8), 0.45)
+	main.add_shake(0.4)
+	main.hit_circle(position, 4.8, 3.0, 0.5, 8.0)
+	refresh_light()
+
+func _fire_wave(dir: Vector3) -> void:
+	var node := Art.box(Vector3(1.6, 0.5, 0.25), Color(0.55, 0.85, 1.0, 0.8), 3.0)
+	node.position = position + dir * 1.0 + Vector3(0, 0.7, 0)
+	node.rotation.y = atan2(dir.x, dir.z)
+	zone.add_child(node)
+	waves.append({"node": node, "dir": dir, "t": 0.55, "hit": []})
+
+func _update_waves(delta: float) -> void:
+	for w: Dictionary in waves.duplicate():
+		var node: MeshInstance3D = w["node"]
+		if not is_instance_valid(node):
+			waves.erase(w)
+			continue
+		w["t"] = float(w["t"]) - delta
+		node.position += (w["dir"] as Vector3) * 13.0 * delta
+		var gp := node.position
+		gp.y = 0
+		var hit: Array = w["hit"]
+		for m: Monster in zone.monsters.duplicate():
+			if not hit.has(m) and m.position.distance_to(gp) < 1.1 + m.radius:
+				hit.append(m)
+				main.deal(m, 0.8, w["dir"], 0.0, 3.0)
+		if float(w["t"]) <= 0.0 or zone.is_blocked(int(floor(gp.x)), int(floor(gp.z))):
+			waves.erase(w)
+			node.queue_free()
+
+func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
+	if dead or invuln > 0.0:
+		return
+	var r := Game.roll(raw, 1.0, Game.defense(), 0.0)
+	var dmg := float(r["dmg"])
+	if blocking and blockable and attacker:
+		var to_a := attacker.position - position
+		to_a.y = 0
+		if to_a.length() < 0.05 or facing.dot(to_a.normalized()) > -0.2:
+			if block_t < 0.32:
+				gain_orb(0.6)
+				attacker.take_damage(1.0, false, to_a.normalized(), 1.2, 3.0)
+				main.add_floater(position + Vector3(0, 1.9, 0), "완벽한 방어!", Color(0.55, 0.85, 1.0), true)
+				main.fx_ring(position, 1.6, Color(0.6, 0.85, 1.0, 0.7), 0.25)
+				return
+			dmg = maxf(1.0, roundf(dmg * 0.3))
+			main.add_floater(position + Vector3(0, 1.9, 0), "방어", Color(0.75, 0.8, 0.9), false)
+	Game.p["hp"] = float(Game.p["hp"]) - dmg
+	Game.changed.emit()
+	vis.flash()
+	main.add_shake(0.15)
+	main.add_floater(position + Vector3(0, 1.6, 0), "-%d" % int(dmg), Color(1.0, 0.35, 0.3), false)
+	if float(Game.p["hp"]) <= 0.0:
+		Game.p["hp"] = 0.0
+		dead = true
+		vis.die()
+		main.on_player_dead()
+
+func reset_state() -> void:
+	dead = false
+	vis.revive()
+	pending.clear()
+	for w: Dictionary in waves:
+		if is_instance_valid(w["node"]):
+			(w["node"] as Node).queue_free()
+	waves.clear()
+	dash_t = 0.0
+	lock_t = 0.0
+	blocking = false
+	empower = false
+	invuln = 1.0
+	intent["move"] = Vector2.ZERO
+	intent["attack"] = false
+	intent["block"] = false

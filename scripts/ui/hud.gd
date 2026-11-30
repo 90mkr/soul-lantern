@@ -1,0 +1,687 @@
+class_name Hud
+extends Control
+## 화면 조작과 정보 표시.
+## 전투 단추(조이스틱·공격·기술·방어)는 여러 손가락 동시 입력을 위해 터치를 직접 처리하고,
+## 메뉴(가방·대화·상점)는 일반 버튼으로 만든다.
+
+const C_PANEL := Color(0.06, 0.075, 0.105, 0.96)
+const C_LINE := Color(0.32, 0.4, 0.52)
+const C_BLUE := Color(0.5, 0.82, 1.0)
+const C_TEXT := Color(0.9, 0.92, 0.96)
+const C_DIM := Color(0.62, 0.67, 0.75)
+
+var main: Node
+var font: Font
+var font_b: Font
+
+var touch_move := Vector2.ZERO
+var attack_held := false
+var block_held := false
+var joy_id := -1
+var joy_origin := Vector2.ZERO
+var joy_pos := Vector2.ZERO
+var btn_touch: Dictionary = {}     # 터치 번호 → 단추 이름
+var logs: Array = []               # {text, color, t}
+var modal: Control = null
+var btn_bag: Button
+var btn_auto: Button
+var btn_return: Button
+var btn_prompt: Button
+var cur_interact: Dictionary = {}
+var zone_title := ""
+var title_t := 99.0
+var sel_uid := -1
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	font = load("res://fonts/Pretendard-Regular.otf")
+	font_b = load("res://fonts/Pretendard-Bold.otf")
+	theme = _make_theme()
+	btn_bag = _top_button("가방", show_inventory)
+	btn_auto = _top_button("자동 사냥", _toggle_auto)
+	btn_return = _top_button("귀환", _ask_return)
+	btn_prompt = Button.new()
+	btn_prompt.add_theme_font_override("font", font_b)
+	btn_prompt.add_theme_font_size_override("font_size", 22)
+	btn_prompt.custom_minimum_size = Vector2(300, 58)
+	btn_prompt.pressed.connect(do_interact)
+	btn_prompt.visible = false
+	add_child(btn_prompt)
+	Game.message.connect(add_log)
+
+func _make_theme() -> Theme:
+	var th := Theme.new()
+	th.default_font = font
+	th.default_font_size = 20
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = C_PANEL
+	panel.border_color = C_LINE
+	panel.set_border_width_all(1)
+	panel.set_corner_radius_all(4)
+	panel.set_content_margin_all(24)
+	th.set_stylebox("panel", "PanelContainer", panel)
+	for st: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.14, 0.18, 0.25)
+		sb.border_color = C_LINE
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(4)
+		sb.content_margin_left = 18
+		sb.content_margin_right = 18
+		sb.content_margin_top = 10
+		sb.content_margin_bottom = 10
+		if st == "hover": sb.bg_color = Color(0.18, 0.24, 0.33)
+		if st == "pressed": sb.bg_color = Color(0.2, 0.4, 0.62)
+		if st == "disabled": sb.bg_color = Color(0.1, 0.12, 0.16)
+		if st == "focus": sb.draw_center = false
+		th.set_stylebox(st, "Button", sb)
+	th.set_color("font_color", "Button", C_TEXT)
+	th.set_color("font_hover_color", "Button", Color(1, 1, 1))
+	th.set_color("font_pressed_color", "Button", Color(1, 1, 1))
+	th.set_color("font_disabled_color", "Button", Color(0.45, 0.48, 0.54))
+	th.set_color("font_color", "Label", C_TEXT)
+	var le := StyleBoxFlat.new()
+	le.bg_color = Color(0.03, 0.04, 0.06)
+	le.border_color = C_LINE
+	le.set_border_width_all(1)
+	le.set_corner_radius_all(4)
+	le.set_content_margin_all(10)
+	th.set_stylebox("normal", "LineEdit", le)
+	th.set_stylebox("focus", "LineEdit", le)
+	return th
+
+func _top_button(text: String, fn: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", 18)
+	b.custom_minimum_size = Vector2(96, 44)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(fn)
+	add_child(b)
+	return b
+
+func has_modal() -> bool:
+	return modal != null
+
+func on_zone(z: Zone) -> void:
+	zone_title = z.title
+	title_t = 0.0
+	_release_all()
+
+func add_log(text: String, color := C_TEXT) -> void:
+	logs.append({"text": text, "color": color, "t": 0.0})
+	if logs.size() > 5:
+		logs.pop_front()
+
+# ───────── 전투 단추 배치 ─────────
+func _buttons() -> Dictionary:
+	var w := size.x
+	var h := size.y
+	var a := Vector2(w - 124, h - 124)
+	var d := {"attack": [a, 66.0]}
+	var angs := [188.0, 222.0, 256.0, 290.0]
+	for i in 4:
+		var r := deg_to_rad(angs[i])
+		d["s%d" % i] = [a + Vector2(cos(r), sin(r)) * 152.0, 40.0]
+	d["block"] = [Vector2(w - 360, h - 78), 48.0]
+	d["awaken"] = [Vector2(w - 330, h - 206), 44.0]
+	d["potion"] = [Vector2(w - 476, h - 66), 38.0]
+	return d
+
+func _release_all() -> void:
+	touch_move = Vector2.ZERO
+	attack_held = false
+	block_held = false
+	joy_id = -1
+	btn_touch.clear()
+
+func _input(event: InputEvent) -> void:
+	if main.player == null:
+		return
+	if modal != null:
+		return
+	if event is InputEventScreenTouch:
+		var e := event as InputEventScreenTouch
+		if e.pressed:
+			if main.player.dead:
+				return
+			var bs := _buttons()
+			for bname: String in bs:
+				var b: Array = bs[bname]
+				if e.position.distance_to(b[0]) <= float(b[1]) + 8.0:
+					btn_touch[e.index] = bname
+					_press(bname)
+					return
+			for rb: Button in [btn_bag, btn_auto, btn_return, btn_prompt]:
+				if rb.visible and rb.get_global_rect().grow(6).has_point(e.position):
+					return
+			if joy_id == -1 and e.position.x < size.x * 0.5 and e.position.y > 110.0:
+				joy_id = e.index
+				joy_origin = e.position
+				joy_pos = e.position
+				touch_move = Vector2.ZERO
+		else:
+			if e.index == joy_id:
+				joy_id = -1
+				touch_move = Vector2.ZERO
+			if btn_touch.has(e.index):
+				var bname2: String = btn_touch[e.index]
+				btn_touch.erase(e.index)
+				if bname2 == "attack": attack_held = false
+				if bname2 == "block": block_held = false
+	elif event is InputEventScreenDrag:
+		var dr := event as InputEventScreenDrag
+		if dr.index == joy_id:
+			joy_pos = dr.position
+			var v := (joy_pos - joy_origin) / 72.0
+			if v.length() > 1.0:
+				v = v.normalized()
+				joy_pos = joy_origin + v * 72.0
+			touch_move = v
+
+func _press(bname: String) -> void:
+	var p: Player = main.player
+	match bname:
+		"attack": attack_held = true
+		"block": block_held = true
+		"awaken": p.intent["awaken"] = true
+		"potion": p.intent["potion"] = true
+		_:
+			if bname.begins_with("s"):
+				p.intent["skill"] = int(bname.substr(1))
+
+func do_interact() -> void:
+	if modal != null or cur_interact.is_empty():
+		return
+	var fn: Callable = cur_interact["action"]
+	_release_all()
+	if fn.is_valid():
+		fn.call()
+
+func _toggle_auto() -> void:
+	main.auto_hunt = not main.auto_hunt
+	add_log("자동 사냥을 %s." % ("켰습니다" if main.auto_hunt else "껐습니다"), C_DIM)
+
+func _ask_return() -> void:
+	show_dialog("귀환 주문서", "귀환 주문서를 사용해 등불 마을로 돌아갈까요?\n(보유: %d장)" % int(Game.p["scrolls"]), [
+		["사용한다", main.use_return_scroll],
+		["취소", Callable()],
+	])
+
+func _process(delta: float) -> void:
+	title_t += delta
+	for l: Dictionary in logs.duplicate():
+		l["t"] = float(l["t"]) + delta
+		if float(l["t"]) > 5.5:
+			logs.erase(l)
+	var playing: bool = main.player != null and main.zone != null
+	btn_bag.visible = playing and modal == null
+	btn_auto.visible = playing and modal == null and main.zone.allow_auto
+	btn_return.visible = playing and modal == null and main.zone.zone_id != "village"
+	if playing:
+		btn_auto.text = "자동 켜짐" if main.auto_hunt else "자동 사냥"
+		var x := size.x - 20.0
+		for b: Button in [btn_bag, btn_return, btn_auto]:
+			if b.visible:
+				b.size = b.custom_minimum_size
+				x -= b.size.x
+				b.position = Vector2(x, 16)
+				x -= 10.0
+		cur_interact = main.nearest_interact() if modal == null else {}
+		btn_prompt.visible = not cur_interact.is_empty()
+		if btn_prompt.visible:
+			btn_prompt.text = String(cur_interact["label"])
+			btn_prompt.size = Vector2(maxf(300.0, btn_prompt.get_minimum_size().x), 58)
+			btn_prompt.position = Vector2((size.x - btn_prompt.size.x) * 0.5, size.y - 150.0)
+	else:
+		btn_prompt.visible = false
+	queue_redraw()
+
+# ───────── 그리기 ─────────
+func _txt(pos: Vector2, text: String, fsize: int, c: Color, align := 0, bold := false, outline := 0) -> void:
+	var f := font_b if bold else font
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
+	var p := pos
+	if align == 1: p.x -= w * 0.5
+	elif align == 2: p.x -= w
+	if outline > 0:
+		draw_string_outline(f, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, outline, Color(0, 0, 0, 0.85 * c.a))
+	draw_string(f, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, c)
+
+func _bar(r: Rect2, k: float, c: Color, bg := Color(0, 0, 0, 0.6)) -> void:
+	draw_rect(r, bg)
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(k, 0.0, 1.0), r.size.y)), c)
+	draw_rect(r, Color(0, 0, 0, 0.8), false, 1.0)
+
+func _pie(center: Vector2, radius: float, k: float, c: Color) -> void:
+	if k <= 0.0:
+		return
+	var pts := PackedVector2Array([center])
+	var steps := 28
+	for i in steps + 1:
+		var a := -PI * 0.5 + TAU * k * float(i) / float(steps)
+		pts.append(center + Vector2(cos(a), sin(a)) * radius)
+	if pts.size() >= 3:
+		draw_colored_polygon(pts, c)
+
+func _round_btn(center: Vector2, radius: float, label: String, held: bool, ring: Color, fsize := 16) -> void:
+	draw_circle(center, radius, Color(0.05, 0.065, 0.09, 0.72))
+	if held:
+		draw_circle(center, radius, Color(ring.r, ring.g, ring.b, 0.3))
+	draw_arc(center, radius, 0, TAU, 40, ring, 2.0, true)
+	var parts := label.split(" ")
+	if parts.size() == 1:
+		_txt(center + Vector2(0, fsize * 0.36), label, fsize, C_TEXT, 1, true)
+	else:
+		_txt(center + Vector2(0, -2), parts[0], fsize, C_TEXT, 1, true)
+		_txt(center + Vector2(0, fsize + 0.0), parts[1], fsize, C_TEXT, 1, true)
+
+func _draw() -> void:
+	if main == null or main.player == null or main.zone == null:
+		return
+	var p: Player = main.player
+	var z: Zone = main.zone
+	var w := size.x
+	var h := size.y
+	# 각성·위험 테두리
+	if p.awaken_t > 0.0:
+		for i in 5:
+			draw_rect(Rect2(i * 5, i * 5, w - i * 10, h - i * 10), Color(0.4, 0.75, 1.0, 0.16 - i * 0.03), false, 5.0)
+	var hpk := float(Game.p["hp"]) / Game.max_hp()
+	if hpk < 0.3 and not p.dead:
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+		for i in 4:
+			draw_rect(Rect2(i * 6, i * 6, w - i * 12, h - i * 12), Color(1.0, 0.15, 0.1, (0.2 - i * 0.045) * pulse), false, 6.0)
+
+	# 이름표(대화 상대·출입구)
+	var see := 9.5 if z.is_dark else 16.0
+	for lb: Dictionary in z.labels:
+		var lp: Vector3 = lb["pos"]
+		if Vector2(lp.x - p.position.x, lp.z - p.position.z).length() < see:
+			_txt(main.world_to_screen(lp), String(lb["text"]), 17, lb["color"], 1, true, 5)
+	# 몬스터 생명력
+	for m: Monster in z.monsters:
+		if m.is_boss or m.show_hp_t <= 0.0:
+			continue
+		var sp: Vector2 = main.world_to_screen(m.position + Vector3(0, 1.75, 0))
+		_bar(Rect2(sp.x - 26, sp.y, 52, 6), m.hp / m.max_hp, Color(0.9, 0.25, 0.22))
+		_txt(sp + Vector2(0, -5), "Lv.%d %s" % [m.level, m.display_name()], 13, Color(0.95, 0.9, 0.85), 1, false, 4)
+	# 떠오르는 숫자
+	for f: Dictionary in main.floaters:
+		var t := float(f["t"])
+		var fp: Vector2 = main.world_to_screen(f["pos"]) + Vector2(0, -t * 52.0)
+		var c: Color = f["color"]
+		c.a = clampf(1.6 - t * 1.8, 0.0, 1.0)
+		_txt(fp, String(f["text"]), 30 if bool(f["big"]) else 22, c, 1, true, 6)
+
+	# 왼쪽 위: 내 정보
+	draw_rect(Rect2(16, 14, 318, 84), Color(0.04, 0.05, 0.075, 0.78))
+	draw_rect(Rect2(16, 14, 318, 84), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.6), false, 1.0)
+	draw_rect(Rect2(26, 24, 56, 64), Color(0.09, 0.12, 0.17))
+	draw_rect(Rect2(26, 24, 56, 64), C_BLUE, false, 1.0)
+	_txt(Vector2(54, 46), "Lv", 13, C_DIM, 1)
+	_txt(Vector2(54, 76), str(Game.level()), 28, C_BLUE, 1, true)
+	_txt(Vector2(94, 42), String(Game.p["name"]), 19, C_TEXT, 0, true)
+	_txt(Vector2(322, 42), String(Game.p.get("job", "검사")), 14, C_DIM, 2)
+	_bar(Rect2(94, 52, 228, 18), hpk, Color(0.82, 0.22, 0.22))
+	_txt(Vector2(208, 66), "%d / %d" % [int(Game.p["hp"]), int(Game.max_hp())], 13, Color(1, 1, 1), 1, true, 3)
+	_bar(Rect2(94, 76, 228, 7), float(Game.p["exp"]) / Game.exp_need(), C_BLUE)
+	_txt(Vector2(20, 122), "골드 %d" % int(Game.p["gold"]), 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+
+	# 위 가운데: 지역 이름 / 보스
+	_txt(Vector2(w * 0.5, 38), zone_title, 18, Color(0.82, 0.88, 0.98), 1, true, 5)
+	if title_t < 2.6:
+		var ta := clampf(minf(title_t * 3.0, (2.6 - title_t) * 2.0), 0.0, 1.0)
+		_txt(Vector2(w * 0.5, h * 0.3), zone_title, 46, Color(0.9, 0.95, 1.0, ta), 1, true, 8)
+		draw_rect(Rect2(w * 0.5 - 150, h * 0.3 + 16, 300, 1), Color(0.5, 0.82, 1.0, ta * 0.8))
+	for m: Monster in z.monsters:
+		if m.is_boss and m.state != "idle":
+			_txt(Vector2(w * 0.5, 74), m.display_name(), 20, Color(1.0, 0.8, 0.7), 1, true, 5)
+			_bar(Rect2(w * 0.5 - 230, 84, 460, 14), m.hp / m.max_hp, Color(0.75, 0.2, 0.3))
+	if p.awaken_t > 0.0:
+		_txt(Vector2(w * 0.5, h - 196), "검신 각성", 20, C_BLUE, 1, true, 5)
+		_bar(Rect2(w * 0.5 - 120, h - 186, 240, 8), p.awaken_t / 10.0, C_BLUE)
+
+	# 알림 글
+	var ly := 152.0
+	for l: Dictionary in logs:
+		var lc: Color = l["color"]
+		lc.a = clampf(5.5 - float(l["t"]), 0.0, 1.0)
+		_txt(Vector2(20, ly), String(l["text"]), 16, lc, 0, false, 4)
+		ly += 24.0
+
+	if p.dead:
+		draw_rect(Rect2(0, 0, w, h), Color(0, 0, 0, 0.55))
+		_txt(Vector2(w * 0.5, h * 0.48), "쓰러졌습니다", 48, Color(1.0, 0.45, 0.4), 1, true, 8)
+		return
+	if modal != null:
+		return
+
+	# 조이스틱
+	var jo := joy_origin if joy_id != -1 else Vector2(150, h - 150)
+	var jp := joy_pos if joy_id != -1 else jo
+	draw_circle(jo, 78, Color(0.05, 0.065, 0.09, 0.4))
+	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
+	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
+
+	# 전투 단추
+	var bs := _buttons()
+	var ab: Array = bs["attack"]
+	_round_btn(ab[0], ab[1], "공격", attack_held, Color(0.9, 0.92, 0.96, 0.9), 24)
+	for i in 4:
+		var sb: Array = bs["s%d" % i]
+		var cdk := p.skill_cd[i] / float(Player.SKILLS[i]["cd"])
+		var ring := Color(1.0, 0.82, 0.45, 0.9) if p.empower else Color(0.6, 0.7, 0.85, 0.9)
+		_round_btn(sb[0], sb[1], String(Player.SKILLS[i]["name"]) if cdk <= 0.0 else "", false, ring, 14)
+		if cdk > 0.0:
+			_pie(sb[0], float(sb[1]) - 1.0, cdk, Color(0, 0, 0, 0.62))
+			_txt(Vector2(sb[0]) + Vector2(0, 9), "%.0f" % ceilf(p.skill_cd[i]), 24, Color(1, 1, 1), 1, true, 4)
+	var bb: Array = bs["block"]
+	_round_btn(bb[0], bb[1], "방어", block_held, Color(0.75, 0.8, 0.9, 0.9), 19)
+	var pb: Array = bs["potion"]
+	_round_btn(pb[0], pb[1], "물약", false, Color(0.9, 0.35, 0.35, 0.9), 15)
+	_txt(Vector2(pb[0]) + Vector2(26, -22), str(int(Game.p["potions"])), 17, Color(1, 1, 1), 1, true, 4)
+	var wb: Array = bs["awaken"]
+	var ready := p.orbs >= 3.0
+	var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
+	if ready:
+		draw_circle(wb[0], float(wb[1]) + 6.0, Color(0.4, 0.75, 1.0, 0.25 + 0.25 * glow))
+	_round_btn(wb[0], wb[1], "각성" if ready or p.orbs < 1.0 else "강화", false, C_BLUE if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17)
+	for i in 3:
+		var oc := Vector2(wb[0]) + Vector2(-26 + i * 26, -float(wb[1]) - 16.0)
+		draw_circle(oc, 10, Color(0.04, 0.06, 0.09, 0.85))
+		var fill := clampf(p.orbs - float(i), 0.0, 1.0)
+		if fill > 0.0:
+			draw_circle(oc, 9.0 * sqrt(fill), Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
+		draw_arc(oc, 10, 0, TAU, 20, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
+
+# ───────── 창(대화·가방·상점·캐릭터 만들기) ─────────
+func _open_modal(panel: Control) -> void:
+	close_modal()
+	_release_all()
+	modal = panel
+	add_child(panel)
+	get_tree().paused = true
+	_center.call_deferred(panel)
+
+func _center(panel: Control) -> void:
+	if not is_instance_valid(panel):
+		return
+	panel.reset_size()
+	panel.position = ((size - panel.size) * 0.5).max(Vector2(8, 8))
+
+func close_modal() -> void:
+	if modal != null:
+		modal.queue_free()
+		modal = null
+	get_tree().paused = false
+
+func _panel(title: String, min_w: float) -> Array:
+	var pc := PanelContainer.new()
+	pc.custom_minimum_size = Vector2(min_w, 0)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	pc.add_child(vb)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_override("font", font_b)
+	t.add_theme_font_size_override("font_size", 26)
+	t.add_theme_color_override("font_color", C_BLUE)
+	vb.add_child(t)
+	var line := ColorRect.new()
+	line.color = Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7)
+	line.custom_minimum_size = Vector2(0, 1)
+	vb.add_child(line)
+	return [pc, vb]
+
+func _btn(text: String, fn: Callable, min_w := 0.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	if min_w > 0.0:
+		b.custom_minimum_size = Vector2(min_w, 50)
+	else:
+		b.custom_minimum_size = Vector2(0, 50)
+	b.pressed.connect(fn)
+	return b
+
+func show_dialog(title: String, text: String, options: Array) -> void:
+	var pv := _panel(title, 640)
+	var vb: VBoxContainer = pv[1]
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(590, 0)
+	l.add_theme_constant_override("line_spacing", 6)
+	vb.add_child(l)
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 4)
+	vb.add_child(sp)
+	for o: Array in options:
+		vb.add_child(_btn(String(o[0]), _pick.bind(o[1])))
+	_open_modal(pv[0])
+
+func _pick(fn: Callable) -> void:
+	close_modal()
+	if fn.is_valid():
+		fn.call()
+
+func show_shop() -> void:
+	var pv := _panel("잡화점", 560)
+	var vb: VBoxContainer = pv[1]
+	var l := Label.new()
+	l.text = "어서 오세요! 미궁에 가신다면 물약은 넉넉히 챙기셔야죠."
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(500, 0)
+	vb.add_child(l)
+	var info := Label.new()
+	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	vb.add_child(info)
+	var upd := func() -> void:
+		info.text = "골드 %d   ·   생명 물약 %d개   ·   귀환 주문서 %d장" % [int(Game.p["gold"]), int(Game.p["potions"]), int(Game.p["scrolls"])]
+	upd.call()
+	vb.add_child(_btn("생명 물약 구매  (%d 골드)" % Game.POTION_PRICE, _shop_buy.bind(true, upd)))
+	vb.add_child(_btn("귀환 주문서 구매  (%d 골드)" % Game.SCROLL_PRICE, _shop_buy.bind(false, upd)))
+	vb.add_child(_btn("나가기", _shop_close))
+	_open_modal(pv[0])
+
+func _shop_buy(potion: bool, upd: Callable) -> void:
+	var ok := Game.buy_potion() if potion else Game.buy_scroll()
+	if not ok:
+		add_log("골드가 부족합니다.", Color(1, 0.6, 0.5))
+	upd.call()
+
+func _shop_close() -> void:
+	Game.save()
+	close_modal()
+
+func show_inventory() -> void:
+	if main.player == null:
+		return
+	var bag: Array = Game.p["bag"]
+	var pv := _panel("가방  (%d / %d)" % [bag.size(), Game.BAG_SIZE], 940)
+	var vb: VBoxContainer = pv[1]
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 26)
+	vb.add_child(hb)
+	# 왼쪽: 능력치와 착용 장비
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(360, 0)
+	left.add_theme_constant_override("separation", 8)
+	hb.add_child(left)
+	var st := Label.new()
+	st.text = "%s  ·  레벨 %d %s\n공격력 %d    방어력 %d    생명력 %d\n골드 %d    물약 %d    귀환 주문서 %d" % [Game.p["name"], Game.level(), Game.p.get("job", "검사"), int(Game.atk()), int(Game.defense()), int(Game.max_hp()), int(Game.p["gold"]), int(Game.p["potions"]), int(Game.p["scrolls"])]
+	st.add_theme_constant_override("line_spacing", 6)
+	left.add_child(st)
+	var cap := Label.new()
+	cap.text = "착용 중"
+	cap.add_theme_color_override("font_color", C_DIM)
+	cap.add_theme_font_size_override("font_size", 16)
+	left.add_child(cap)
+	var eq: Dictionary = Game.p["equip"]
+	for slot: String in ItemDB.SLOTS:
+		var row := Label.new()
+		row.add_theme_font_size_override("font_size", 18)
+		if eq.has(slot):
+			var it: Dictionary = eq[slot]
+			row.text = "%s  %s\n      %s" % [ItemDB.SLOT_NAMES[slot], ItemDB.title(it), ItemDB.stat_text(it)]
+			row.add_theme_color_override("font_color", ItemDB.color(it))
+		else:
+			row.text = "%s  (없음)" % ItemDB.SLOT_NAMES[slot]
+			row.add_theme_color_override("font_color", C_DIM)
+		left.add_child(row)
+	# 오른쪽: 가방 목록
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 10)
+	hb.add_child(right)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(500, 300)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(sc)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	sc.add_child(list)
+	if bag.is_empty():
+		var em := Label.new()
+		em.text = "가방이 비어 있습니다.\n몬스터를 잡거나 균열을 열면 장비를 얻을 수 있습니다."
+		em.add_theme_color_override("font_color", C_DIM)
+		list.add_child(em)
+	var sel: Dictionary = {}
+	for it: Dictionary in bag:
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.text = "%s   %s" % [ItemDB.title(it), ItemDB.stat_text(it)]
+		b.add_theme_color_override("font_color", ItemDB.color(it))
+		b.add_theme_font_size_override("font_size", 18)
+		b.pressed.connect(_select_item.bind(int(it["uid"])))
+		if int(it["uid"]) == sel_uid:
+			sel = it
+			b.add_theme_stylebox_override("normal", theme.get_stylebox("pressed", "Button"))
+		list.add_child(b)
+	var detail := Label.new()
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.custom_minimum_size = Vector2(500, 54)
+	detail.add_theme_font_size_override("font_size", 17)
+	right.add_child(detail)
+	var acts := HBoxContainer.new()
+	acts.add_theme_constant_override("separation", 10)
+	right.add_child(acts)
+	if sel.is_empty():
+		detail.text = "장비를 누르면 지금 착용한 것과 비교할 수 있습니다."
+		detail.add_theme_color_override("font_color", C_DIM)
+	else:
+		var cur_txt := "(착용 중인 것 없음)"
+		var diff := ItemDB.power(sel)
+		if eq.has(sel["slot"]):
+			cur_txt = "착용 중: %s  %s" % [ItemDB.title(eq[sel["slot"]]), ItemDB.stat_text(eq[sel["slot"]])]
+			diff -= ItemDB.power(eq[sel["slot"]])
+		detail.text = "%s  →  %s\n%s" % [ItemDB.title(sel), "더 좋음" if diff > 0.0 else ("비슷함" if diff == 0.0 else "더 약함"), cur_txt]
+		acts.add_child(_btn("장착", _equip_sel, 150))
+		acts.add_child(_btn("판매 (+%d 골드)" % ItemDB.sell_price(sel), _sell_sel, 200))
+	var fill := Control.new()
+	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	acts.add_child(fill)
+	acts.add_child(_btn("닫기", close_modal, 120))
+	_open_modal(pv[0])
+
+func _select_item(uid: int) -> void:
+	sel_uid = uid
+	show_inventory()
+
+func _equip_sel() -> void:
+	Game.equip(sel_uid)
+	sel_uid = -1
+	show_inventory()
+
+func _sell_sel() -> void:
+	Game.sell(sel_uid)
+	sel_uid = -1
+	show_inventory()
+
+var _c_name: LineEdit
+var _c_gender := 0
+var _c_hair := 0
+
+func show_create() -> void:
+	var pv := _panel("SOUL LANTERN  ·  캐릭터 만들기", 620)
+	var vb: VBoxContainer = pv[1]
+	var intro := Label.new()
+	intro.text = "하늘의 빛이 꺼진 세상.\n당신은 영혼을 담은 랜턴 하나를 들고 어둠의 미궁으로 내려갑니다."
+	intro.add_theme_color_override("font_color", C_DIM)
+	intro.add_theme_constant_override("line_spacing", 6)
+	vb.add_child(intro)
+	var l1 := Label.new()
+	l1.text = "이름"
+	vb.add_child(l1)
+	_c_name = LineEdit.new()
+	_c_name.text = "모험가"
+	_c_name.max_length = 8
+	_c_name.custom_minimum_size = Vector2(0, 48)
+	vb.add_child(_c_name)
+	var l2 := Label.new()
+	l2.text = "성별"
+	vb.add_child(l2)
+	var gh := HBoxContainer.new()
+	gh.add_theme_constant_override("separation", 10)
+	vb.add_child(gh)
+	var gnames := ["남자 검사", "여자 검사"]
+	for i in 2:
+		var b := _btn(gnames[i], _set_gender.bind(i), 180)
+		if i == _c_gender:
+			b.add_theme_stylebox_override("normal", theme.get_stylebox("pressed", "Button"))
+		gh.add_child(b)
+	var l3 := Label.new()
+	l3.text = "머리 색"
+	vb.add_child(l3)
+	var hh := HBoxContainer.new()
+	hh.add_theme_constant_override("separation", 10)
+	vb.add_child(hh)
+	for i in Game.HAIR_COLORS.size():
+		var hb := Button.new()
+		hb.focus_mode = Control.FOCUS_NONE
+		hb.custom_minimum_size = Vector2(64, 50)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Game.HAIR_COLORS[i]
+		sb.set_corner_radius_all(4)
+		sb.set_border_width_all(1)
+		sb.border_color = C_BLUE if i == _c_hair else Color(0, 0, 0, 0.6)
+		if i == _c_hair:
+			sb.set_border_width_all(1)
+			sb.shadow_color = Color(0.5, 0.82, 1.0, 0.5)
+			sb.shadow_size = 5
+		for st: String in ["normal", "hover", "pressed"]:
+			hb.add_theme_stylebox_override(st, sb)
+		hb.pressed.connect(_set_hair.bind(i))
+		hh.add_child(hb)
+	var note := Label.new()
+	note.text = "직업: 검사 (칼과 방패)  ·  다른 직업은 준비 중"
+	note.add_theme_color_override("font_color", C_DIM)
+	note.add_theme_font_size_override("font_size", 16)
+	vb.add_child(note)
+	vb.add_child(_btn("미궁으로 떠나기", _create_done))
+	_open_modal(pv[0])
+
+func _set_gender(i: int) -> void:
+	var keep := _c_name.text
+	_c_gender = i
+	show_create()
+	_c_name.text = keep
+
+func _set_hair(i: int) -> void:
+	var keep := _c_name.text
+	_c_hair = i
+	show_create()
+	_c_name.text = keep
+
+func _create_done() -> void:
+	var n := _c_name.text.strip_edges()
+	if n == "":
+		n = "모험가"
+	close_modal()
+	Game.new_character(n, _c_gender, _c_hair)
+	main.start_game()
+	add_log("등불 신전에서 눈을 떴습니다. 교관에게 가서 기본을 배워 보세요.", C_BLUE)
