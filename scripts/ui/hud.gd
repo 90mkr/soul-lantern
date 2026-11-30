@@ -432,8 +432,8 @@ func _draw() -> void:
 	draw_rect(Rect2(26, 24, 56, 64), C_BLUE, false, 1.0)
 	_txt(Vector2(54, 46), "Lv", 13, C_DIM, 1)
 	_txt(Vector2(54, 76), str(Game.level()), 28, C_BLUE, 1, true)
-	_txt(Vector2(94, 42), String(Game.p["name"]), 19, C_TEXT, 0, true)
-	_txt(Vector2(322, 42), String(Game.p.get("job", "검사")), 14, C_DIM, 2)
+	_txt(Vector2(94, 42), String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅")), 19, C_TEXT, 0, true)
+	_txt(Vector2(322, 42), "%d/%dkg" % [int(ceil(Game.carry_weight())), int(Game.max_carry())], 13, Color(1.0, 0.6, 0.35) if Game.overweight() else C_DIM, 2)
 	_bar(Rect2(94, 52, 228, 18), hpk, Color(0.82, 0.22, 0.22))
 	_txt(Vector2(208, 66), "%d / %d" % [int(Game.p["hp"]), int(Game.max_hp())], 13, Color(1, 1, 1), 1, true, 3)
 	_bar(Rect2(94, 76, 228, 7), float(Game.p["exp"]) / Game.exp_need(), C_BLUE)
@@ -462,8 +462,9 @@ func _draw() -> void:
 		draw_rect(Rect2(w * 0.5 - 150, h * 0.3 + 16, 300, 1), Color(0.5, 0.82, 1.0, ta * 0.8))
 	for m: Monster in z.monsters:
 		if m.is_boss and m.state != "idle":
-			_txt(Vector2(w * 0.5, 74), m.display_name(), 20, Color(1.0, 0.8, 0.7), 1, true, 5)
-			_bar(Rect2(w * 0.5 - 230, 84, 460, 14), m.hp / m.max_hp, Color(0.75, 0.2, 0.3))
+			var by := 40.0 if Game.in_raid() else 0.0
+			_txt(Vector2(w * 0.5, 74 + by), m.display_name(), 20, Color(1.0, 0.8, 0.7), 1, true, 5)
+			_bar(Rect2(w * 0.5 - 230, 84 + by, 460, 14), m.hp / m.max_hp, Color(0.75, 0.2, 0.3))
 	if p.awaken_t > 0.0:
 		_txt(Vector2(w * 0.5, h - 196), "검신 각성", 20, C_BLUE, 1, true, 5)
 		_bar(Rect2(w * 0.5 - 120, h - 186, 240, 8), p.awaken_t / 10.0, C_BLUE)
@@ -515,7 +516,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["방어", "스페이스"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["자동 사냥", "T (들판)"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["방어", "스페이스"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"]]
 
 func _draw_guide(h: float) -> void:
 	if not show_guide:
@@ -696,6 +697,7 @@ func show_shop() -> void:
 	var b1 := _btn("생명 물약 구매  (%d 골드)" % Game.POTION_PRICE, _shop_buy.bind(true, upd))
 	_set_icon(b1, Art.tex("icons/potion_red"))
 	vb.add_child(b1)
+	vb.add_child(_btn("허리 주머니 구매  (%d 골드 · 가방 +4칸)" % Game.BAG_PRICE, _shop_bag.bind(upd)))
 	vb.add_child(_btn("가방 열고 장비 팔기", _shop_sell))
 	vb.add_child(_btn("나가기", _shop_close))
 	_with_portrait(pv, "잡화점")
@@ -706,6 +708,41 @@ func _shop_buy(potion: bool, upd: Callable) -> void:
 	if not ok:
 		add_log("골드가 부족합니다.", Color(1, 0.6, 0.5))
 	upd.call()
+
+func _shop_bag(upd: Callable) -> void:
+	if Game.buy_bag():
+		add_log("허리 주머니를 샀습니다. 가방(B)에서 장착하세요.", C_BLUE)
+	else:
+		add_log("골드가 부족하거나 가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
+	upd.call()
+
+## 창고지기: 창고·가방 넓히기
+func show_keeper() -> void:
+	var pv := _panel("창고지기", 560)
+	var vb: VBoxContainer = pv[1]
+	var l := Label.new()
+	l.text = "자리가 모자라면 말하게. 값만 치르면 넓혀 주지.\n넓힌 자리는 쓰러져도 사라지지 않네."
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(500, 0)
+	vb.add_child(l)
+	var info := Label.new()
+	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	info.text = "골드 %d   ·   창고 %d칸   ·   가방 기본 %d칸" % [int(Game.p["gold"]), Game.stash_size(), Game.BAG_BASE + int(Game.p.get("bag_up", 0)) * 2]
+	vb.add_child(info)
+	if int(Game.p.get("stash_up", 0)) < Game.STASH_UP_MAX:
+		vb.add_child(_btn("창고 +10칸  (%d 골드)" % Game.stash_up_price(), _keeper_buy.bind(true)))
+	if int(Game.p.get("bag_up", 0)) < Game.BAG_UP_MAX:
+		vb.add_child(_btn("가방 기본 +2칸 · 무게 +2kg  (%d 골드)" % Game.bag_up_price(), _keeper_buy.bind(false)))
+	vb.add_child(_btn("창고 열기", _shop_sell))
+	vb.add_child(_btn("나가기", close_modal))
+	_with_portrait(pv, "창고지기")
+	_open_modal(pv[0])
+
+func _keeper_buy(stash: bool) -> void:
+	var ok := Game.buy_stash_up() if stash else Game.buy_bag_up()
+	if not ok:
+		add_log("골드가 부족합니다.", Color(1, 0.6, 0.5))
+	show_keeper()
 
 func _shop_sell() -> void:
 	close_modal()
@@ -763,7 +800,8 @@ func show_inventory(stash := false) -> void:
 	var in_village: bool = main.zone != null and main.zone.zone_id == "village"
 	var bag: Array = Game.p["bag"]
 	var st: Array = Game.p.get("stash", [])
-	var ttl := "창고지기  ·  창고 %d / %d   ·   가방 %d / %d" % [st.size(), Game.STASH_SIZE, bag.size(), Game.BAG_SIZE] if stash else "가방  (%d / %d)" % [bag.size(), Game.BAG_SIZE]
+	var wtxt := "무게 %d / %dkg%s" % [int(ceil(Game.carry_weight())), int(Game.max_carry()), "  (무거움 · 느려짐)" if Game.overweight() else ""]
+	var ttl := "창고 %d / %d   ·   가방 %d / %d   ·   %s" % [st.size(), Game.stash_size(), bag.size(), Game.bag_size(), wtxt] if stash else "가방 %d / %d   ·   %s" % [bag.size(), Game.bag_size(), wtxt]
 	var pv := _panel(ttl, 980)
 	var vb: VBoxContainer = pv[1]
 	var hb := HBoxContainer.new()
@@ -789,7 +827,7 @@ func show_inventory(stash := false) -> void:
 		var gold_txt := "골드 %d" % int(Game.p["gold"])
 		if Game.in_raid():
 			gold_txt += "  (+주운 골드 %d)" % int(Game.raid.get("gold", 0))
-		st_l.text = "%s  ·  레벨 %d %s\n공격력 %d    방어력 %d    생명력 %d\n%s    물약 %d" % [Game.p["name"], Game.level(), ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "검사"), int(Game.atk()), int(Game.defense()), int(Game.max_hp()), gold_txt, int(Game.p["potions"])]
+		st_l.text = "%s  ·  레벨 %d\n공격력 %d    방어력 %d    생명력 %d\n%s    물약 %d" % [ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"), Game.level(), int(Game.atk()), int(Game.defense()), int(Game.max_hp()), gold_txt, int(Game.p["potions"])]
 		st_l.add_theme_constant_override("line_spacing", 5)
 		left.add_child(st_l)
 		var cap := Label.new()
@@ -878,6 +916,8 @@ func show_inventory(stash := false) -> void:
 					acts.add_child(_btn("안전 주머니", _inv_act.bind("to_safe"), 140))
 				if in_village:
 					acts.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _sell_sel, 130))
+				else:
+					acts.add_child(_btn("버리기", _inv_act.bind("discard"), 100))
 			"stash":
 				acts.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_stash"), 160))
 				acts.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _inv_act.bind("sell_stash"), 130))
@@ -901,6 +941,7 @@ func _inv_act(what: String) -> void:
 		"to_safe": Game.to_safe(sel_uid)
 		"from_safe": Game.from_safe()
 		"sell_stash": Game.sell_stash(sel_uid)
+		"discard": Game.discard(sel_uid)
 	sel_uid = -1
 	show_inventory(inv_stash)
 
@@ -916,7 +957,7 @@ func _sell_sel() -> void:
 
 var _c_name: LineEdit
 var _c_gender := 0
-var _c_hero := 0
+var _c_hero := -1
 var _c_preview: ModelActor
 var _c_hair := 0
 
@@ -1068,7 +1109,7 @@ func show_title() -> void:
 	gap.custom_minimum_size = Vector2(0, 34)
 	col.add_child(gap)
 	if Game.has_character:
-		var cont := _btn("이어하기   Lv.%d %s" % [Game.level(), String(Game.p["name"])], close_modal, 340)
+		var cont := _btn("이어하기   레벨 %d" % Game.level(), close_modal, 340)
 		cont.add_theme_font_override("font", font_b)
 		cont.add_theme_font_size_override("font_size", 22)
 		cont.custom_minimum_size = Vector2(340, 60)
@@ -1105,12 +1146,19 @@ func show_title() -> void:
 
 func _title_new() -> void:
 	if Game.has_character:
-		show_dialog("새로 시작", "지금 캐릭터(Lv.%d %s)는 지워지고 처음부터 다시 시작합니다.\n계속할까요?" % [Game.level(), String(Game.p["name"])], [
-			["새로 시작한다", show_create],
+		show_dialog("새로 시작", "지금 기록(레벨 %d · 창고 · 골드)은 지워지고 처음부터 다시 시작합니다.\n계속할까요?" % Game.level(), [
+			["새로 시작한다", _new_game],
 			["취소", show_title],
 		])
 	else:
-		show_create()
+		_new_game()
+
+func _new_game() -> void:
+	close_modal()
+	Game.new_character("모험가", "knight", 0)
+	_c_hero = -1
+	main.start_game()
+	add_log("은신처에 도착했습니다. 북쪽 미궁 문에서 영웅을 골라 출격하세요.", C_BLUE)
 
 func _quit_game() -> void:
 	Game.save()
@@ -1156,56 +1204,57 @@ func _pill(b: Button, selected: bool, radius := 24) -> void:
 		sb.content_margin_right = 14
 		b.add_theme_stylebox_override(stn, sb)
 
-func show_create() -> void:
+var _pick_map := "dungeon"
+
+## 출격 전 영웅 고르기 (롤의 픽 화면 느낌): 아래 줄에서 고르고, 가운데 크게 보고, 「출격」
+func show_pick(map_id := "dungeon") -> void:
+	_pick_map = map_id
+	if _c_hero < 0:
+		_c_hero = maxi(0, ModelActor.HEROES.find(String(Game.p.get("hero", "knight"))))
+	var info: Dictionary = main.RAID_INFO[map_id]
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var bgt := Art.tex("ui/bg_create")
-	if bgt == null:
-		bgt = Art.tex("ui/bg_title")
+	var bgt := Art.tex("ui/bg_dungeon")
 	if bgt:
-		root.add_child(_cover_img(bgt))
-	else:
-		var solid := ColorRect.new()
-		solid.color = Color(0.1, 0.12, 0.16)
-		solid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		root.add_child(solid)
-	# 위 제목
+		var im := _cover_img(bgt)
+		im.modulate = Color(0.5, 0.52, 0.6)
+		root.add_child(im)
+	var solid := ColorRect.new()
+	solid.color = Color(0.05, 0.06, 0.09, 0.72 if bgt else 1.0)
+	solid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(solid)
 	var title := Label.new()
-	title.text = "캐릭터 만들기"
-	title.position = Vector2(40, 24)
+	title.text = "영웅을 고르세요"
+	title.position = Vector2(48, 30)
 	title.add_theme_font_override("font", font_b)
-	title.add_theme_font_size_override("font_size", 30)
-	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
-	title.add_theme_constant_override("outline_size", 8)
+	title.add_theme_font_size_override("font_size", 34)
 	root.add_child(title)
 	var sub2 := Label.new()
-	sub2.text = "RAIDERS OF DUSKHOLD"
-	sub2.position = Vector2(42, 64)
-	sub2.add_theme_font_size_override("font_size", 14)
-	sub2.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
-	sub2.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
-	sub2.add_theme_constant_override("outline_size", 6)
+	sub2.text = "출격  ·  %s" % String(info["name"])
+	sub2.position = Vector2(50, 76)
+	sub2.add_theme_font_size_override("font_size", 16)
+	sub2.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
 	root.add_child(sub2)
 
-	# 가운데: 고른 영웅 (입체 모형을 도트로)
+	var hero: String = ModelActor.HEROES[_c_hero % ModelActor.HEROES.size()]
+	# 가운데: 고른 영웅 크게
 	var stage := Control.new()
 	stage.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	root.add_child(stage)
-	var shadow := Panel.new()
-	var shs := StyleBoxFlat.new()
-	shs.bg_color = Color(0, 0, 0, 0.38)
-	shs.set_corner_radius_all(40)
-	shadow.add_theme_stylebox_override("panel", shs)
-	shadow.size = Vector2(190, 46)
-	shadow.position = Vector2(-95, 128)
-	stage.add_child(shadow)
-	var hero: String = ModelActor.HEROES[_c_hero % ModelActor.HEROES.size()]
+	var glow := Panel.new()
+	var gs0 := StyleBoxFlat.new()
+	gs0.bg_color = Color(0.45, 0.75, 1.0, 0.12)
+	gs0.set_corner_radius_all(60)
+	glow.add_theme_stylebox_override("panel", gs0)
+	glow.size = Vector2(250, 56)
+	glow.position = Vector2(-125, 58)
+	stage.add_child(glow)
 	if ModelActor.available(hero):
 		_c_preview = ModelActor.new()
 		_c_preview.rotation.y = PI * 0.25
 		stage.add_child(_c_preview)
 		_c_preview.setup_model(hero)
-		_c_preview.vp.size = Vector2i(112, 112)
+		_c_preview.vp.size = Vector2i(120, 120)
 		_c_preview.quad.visible = false
 		_c_preview.shadow.visible = false
 		var ch := TextureRect.new()
@@ -1213,110 +1262,122 @@ func show_create() -> void:
 		ch.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ch.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ch.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ch.size = Vector2(448, 448)
-		ch.position = Vector2(-224, -270)
+		ch.size = Vector2(480, 480)
+		ch.position = Vector2(-240, -350)
 		ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stage.add_child(ch)
-	var pose_b := _btn("동작 보기", _next_pose, 130)
-	pose_b.custom_minimum_size = Vector2(130, 40)
-	pose_b.add_theme_font_size_override("font_size", 16)
-	_pill(pose_b, false, 20)
-	pose_b.position = Vector2(150, 76)
+	var pose_b := _btn("동작 보기", _next_pose, 120)
+	pose_b.custom_minimum_size = Vector2(120, 38)
+	pose_b.add_theme_font_size_override("font_size", 15)
+	_pill(pose_b, false, 19)
+	pose_b.position = Vector2(-126, 124)
 	stage.add_child(pose_b)
-	var turn_b := _btn("돌려 보기", _turn_preview, 130)
-	turn_b.custom_minimum_size = Vector2(130, 40)
-	turn_b.add_theme_font_size_override("font_size", 16)
-	_pill(turn_b, false, 20)
-	turn_b.position = Vector2(150, 126)
+	var turn_b := _btn("돌려 보기", _turn_preview, 120)
+	turn_b.custom_minimum_size = Vector2(120, 38)
+	turn_b.add_theme_font_size_override("font_size", 15)
+	_pill(turn_b, false, 19)
+	turn_b.position = Vector2(6, 124)
 	stage.add_child(turn_b)
 
-	# 왼쪽: 영웅 고르기
-	var lp := _side_panel(300)
-	var lpc: PanelContainer = lp[0]
-	var lvb: VBoxContainer = lp[1]
-	lpc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	lpc.position = Vector2(60, 0)
-	lpc.grow_vertical = Control.GROW_DIRECTION_BOTH
-	root.add_child(lpc)
-	_section(lvb, "영웅")
-	for i in ModelActor.HEROES.size():
-		var hn: String = ModelActor.HEROES[i]
-		var hb2 := _btn(String(ModelActor.HERO_NAMES[hn]), _set_hero.bind(i))
-		hb2.custom_minimum_size = Vector2(0, 46)
-		_pill(hb2, i == _c_hero)
-		lvb.add_child(hb2)
+	# 왼쪽: 영웅 소개 (크게)
+	var desc := {
+		"knight": ["기사", "방패의 수호자", "칼과 방패의 기본기.\n막고 버티며 싸우는 정석형."],
+		"barbarian": ["바바리안", "피에 굶주린 도끼", "도끼를 휘두르는 힘의 전사.\n맞으면서 더 세게 친다."],
+		"rogue": ["도적", "그림자 칼잡이", "두 자루 단검의 날쌘 사냥꾼.\n치고 빠지기가 특기."],
+		"mage": ["마법사", "별을 읽는 자", "지팡이와 마법의 학자.\n멀리서 몰아치는 힘."],
+	}
+	var d: Array = desc.get(hero, ["영웅", "", ""])
+	var lcol := VBoxContainer.new()
+	lcol.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	lcol.grow_vertical = Control.GROW_DIRECTION_BOTH
+	lcol.position = Vector2(64, -40)
+	lcol.add_theme_constant_override("separation", 4)
+	root.add_child(lcol)
+	var e1 := Label.new()
+	e1.text = String(d[1])
+	e1.add_theme_font_size_override("font_size", 17)
+	e1.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
+	lcol.add_child(e1)
+	var e2 := Label.new()
+	e2.text = String(d[0])
+	e2.add_theme_font_override("font", font_b)
+	e2.add_theme_font_size_override("font_size", 64)
+	lcol.add_child(e2)
+	var e3 := Label.new()
+	e3.text = String(d[2])
+	e3.add_theme_font_size_override("font_size", 17)
+	e3.add_theme_constant_override("line_spacing", 5)
+	e3.add_theme_color_override("font_color", Color(0.82, 0.85, 0.92))
+	lcol.add_child(e3)
+	var e4 := Label.new()
+	e4.text = "\n고유 기술은 준비 중 (지금은 모두 같은 기술)"
+	e4.add_theme_font_size_override("font_size", 13)
+	e4.add_theme_color_override("font_color", C_DIM)
+	lcol.add_child(e4)
 
-	# 오른쪽: 영웅 소개
+	# 오른쪽: 이번 출격 정보
 	var rp := _side_panel(300)
 	var rpc: PanelContainer = rp[0]
 	var rvb: VBoxContainer = rp[1]
 	rpc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	rpc.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	rpc.grow_vertical = Control.GROW_DIRECTION_BOTH
-	rpc.position.x -= 60
+	rpc.position += Vector2(-56, -40)
 	root.add_child(rpc)
-	_section(rvb, String(ModelActor.HERO_NAMES[hero]))
-	var desc := {
-		"knight": "칼과 방패의 기본기.\n막고 버티며 싸우는 정석형.",
-		"barbarian": "도끼를 휘두르는 힘의 전사.\n맞으면서 더 세게 친다.",
-		"rogue": "두 자루 단검의 날쌘 사냥꾼.\n치고 빠지기가 특기.",
-		"mage": "지팡이와 마법의 학자.\n멀리서 몰아치는 힘.",
-	}
-	var dl := Label.new()
-	dl.text = String(desc.get(hero, ""))
-	dl.add_theme_font_size_override("font_size", 16)
-	dl.add_theme_constant_override("line_spacing", 4)
-	dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rvb.add_child(dl)
-	var note := Label.new()
-	note.text = "영웅별 고유 기술은 준비 중\n(지금은 모두 검사 기술을 씀)"
-	note.add_theme_font_size_override("font_size", 13)
-	note.add_theme_color_override("font_color", C_DIM)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rvb.add_child(note)
+	_section(rvb, String(info["name"]))
+	var eq: Dictionary = Game.p["equip"]
+	var safe: Dictionary = Game.p.get("safe", {})
+	var il := Label.new()
+	il.text = "%s\n\n들고 가는 것\n장비 %d개 · 가방 %d/%d칸 · 물약 %d개\n무게 %d / %dkg\n\n안전 주머니\n%s" % [info["desc"], eq.size(), (Game.p["bag"] as Array).size(), Game.bag_size(), int(Game.p["potions"]), int(ceil(Game.carry_weight())), int(Game.max_carry()), ItemDB.title(safe) if not safe.is_empty() else "(비어 있음)"]
+	il.add_theme_font_size_override("font_size", 15)
+	il.add_theme_constant_override("line_spacing", 4)
+	il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	il.custom_minimum_size = Vector2(260, 0)
+	rvb.add_child(il)
+	var warn := Label.new()
+	warn.text = "쓰러지면 들고 간 것과\n이번 경험치를 잃습니다."
+	warn.add_theme_font_size_override("font_size", 14)
+	warn.add_theme_color_override("font_color", Color(1.0, 0.65, 0.55))
+	rvb.add_child(warn)
 
-	# 아래 가운데: 이름과 만들기
+	# 아래: 영웅 줄 + 출격
 	var bottom := VBoxContainer.new()
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bottom.position.y -= 34
-	bottom.add_theme_constant_override("separation", 12)
+	bottom.position.y -= 30
+	bottom.add_theme_constant_override("separation", 14)
 	root.add_child(bottom)
-	_c_name = LineEdit.new()
-	_c_name.placeholder_text = "이름 (8글자 이내)"
-	_c_name.max_length = 8
-	_c_name.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_c_name.custom_minimum_size = Vector2(300, 46)
-	_c_name.add_theme_color_override("font_color", Color(0.12, 0.14, 0.18))
-	_c_name.add_theme_color_override("font_placeholder_color", Color(0.4, 0.43, 0.5))
-	_c_name.add_theme_color_override("caret_color", Color(0.12, 0.14, 0.18))
-	var ls := StyleBoxFlat.new()
-	ls.bg_color = Color(0.96, 0.97, 0.99, 0.96)
-	ls.set_corner_radius_all(23)
-	ls.set_content_margin_all(10)
-	_c_name.add_theme_stylebox_override("normal", ls)
-	_c_name.add_theme_stylebox_override("focus", ls)
-	bottom.add_child(_c_name)
-	var go := _btn("모험 시작", _create_done, 300)
-	go.custom_minimum_size = Vector2(300, 58)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	bottom.add_child(row)
+	for i in ModelActor.HEROES.size():
+		var hn: String = ModelActor.HEROES[i]
+		var hb2 := _btn(String(ModelActor.HERO_NAMES[hn]), _set_hero.bind(i), 136)
+		hb2.custom_minimum_size = Vector2(136, 50)
+		_pill(hb2, i == _c_hero, 10)
+		row.add_child(hb2)
+	var go := _btn("출  격", _pick_go, 320)
+	go.custom_minimum_size = Vector2(320, 60)
+	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	go.add_theme_font_override("font", font_b)
-	go.add_theme_font_size_override("font_size", 24)
+	go.add_theme_font_size_override("font_size", 26)
 	for stn: String in ["normal", "hover", "pressed"]:
 		var gs := StyleBoxFlat.new()
 		gs.bg_color = Color(0.25, 0.55, 0.68) if stn == "normal" else Color(0.3, 0.63, 0.77)
-		gs.set_corner_radius_all(29)
+		gs.set_corner_radius_all(30)
 		gs.set_border_width_all(1)
 		gs.border_color = Color(0.8, 0.95, 1.0, 0.9)
 		go.add_theme_stylebox_override(stn, gs)
 	bottom.add_child(go)
-	var backb := _btn("타이틀로", show_title, 120)
+	var backb := _btn("돌아가기", close_modal, 120)
 	backb.custom_minimum_size = Vector2(120, 42)
 	backb.add_theme_font_size_override("font_size", 16)
 	_pill(backb, false, 21)
 	backb.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	backb.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	backb.position += Vector2(-30, 26)
+	backb.position += Vector2(-30, 30)
 	root.add_child(backb)
 	_open_modal(root, "create")
 
@@ -1334,22 +1395,10 @@ func _turn_preview() -> void:
 		_c_preview.rotation.y += PI * 0.25
 
 func _set_hero(i: int) -> void:
-	var keep := _c_name.text
 	_c_hero = i
-	show_create()
-	_c_name.text = keep
+	show_pick(_pick_map)
 
-func _set_hair(i: int) -> void:
-	var keep := _c_name.text
-	_c_hair = i
-	show_create()
-	_c_name.text = keep
-
-func _create_done() -> void:
-	var n := _c_name.text.strip_edges()
-	if n == "":
-		n = "모험가"
+func _pick_go() -> void:
+	Game.p["hero"] = String(ModelActor.HEROES[_c_hero % ModelActor.HEROES.size()])
 	close_modal()
-	Game.new_character(n, String(ModelActor.HEROES[_c_hero % ModelActor.HEROES.size()]), _c_hair)
-	main.start_game()
-	add_log("등불 신전에서 눈을 떴습니다. 교관에게 가서 기본을 배워 보세요.", C_BLUE)
+	main.start_raid(_pick_map)

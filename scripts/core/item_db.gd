@@ -3,8 +3,11 @@ class_name ItemDB
 
 const RARITY_NAMES := ["일반", "고급"]
 const RARITY_COLORS := [Color(0.84, 0.84, 0.8), Color(0.42, 0.86, 0.5)]
-const SLOT_NAMES := {"weapon": "무기", "shield": "방패", "armor": "갑옷", "helm": "투구"}
-const SLOTS := ["weapon", "shield", "armor", "helm"]
+const SLOT_NAMES := {"weapon": "무기", "shield": "방패", "armor": "갑옷", "helm": "투구", "bag": "가방"}
+const SLOTS := ["weapon", "shield", "armor", "helm", "bag"]
+## 물건 무게(kg): 부위별 기본값. 저장 파일에 넣지 않고 그때그때 계산한다.
+const SLOT_WEIGHT := {"weapon": 3.0, "shield": 4.0, "armor": 6.0, "helm": 2.0, "bag": 1.0}
+const POTION_WEIGHT := 0.5
 
 const BASES := {
 	"sword_worn": {"name": "낡은 검", "slot": "weapon", "atk": 4.0},
@@ -15,9 +18,14 @@ const BASES := {
 	"armor_chain": {"name": "사슬 갑옷", "slot": "armor", "def": 4.0, "hp": 24.0},
 	"helm_hood": {"name": "가죽 두건", "slot": "helm", "def": 1.0, "hp": 8.0},
 	"helm_iron": {"name": "철 투구", "slot": "helm", "def": 2.0, "hp": 14.0},
+	# 가방: 메면 칸과 들 수 있는 무게가 늘어난다. 큰 가방은 조금 느려진다.
+	"bag_pouch": {"name": "허리 주머니", "slot": "bag", "slots": 4, "carry": 4.0, "slow": 0.0},
+	"bag_satchel": {"name": "여행 가방", "slot": "bag", "slots": 8, "carry": 8.0, "slow": 0.03},
+	"bag_raider": {"name": "약탈자 배낭", "slot": "bag", "slots": 14, "carry": 14.0, "slow": 0.07},
 }
+const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
-const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron"}
+const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag", "bag_satchel": "bag", "bag_raider": "bag"}
 
 static func icon(it: Dictionary) -> String:
 	return String(ICONS.get(String(it.get("base", "")), "book"))
@@ -32,10 +40,25 @@ static func make(base_id: String, rarity: int, ilvl: int, uid: int) -> Dictionar
 		"def": roundf(float(b.get("def", 0.0)) * scale),
 		"hp": roundf(float(b.get("hp", 0.0)) * scale),
 	}
+	if String(b["slot"]) == "bag":
+		it["rarity"] = 1 if base_id == "bag_raider" else 0
+		it["slots"] = int(b["slots"])
+		it["carry"] = float(b["carry"])
+		it["slow"] = float(b["slow"])
 	return it
 
+static func weight(it: Dictionary) -> float:
+	return float(SLOT_WEIGHT.get(String(it.get("slot", "")), 2.0))
+
 static func random_drop(ilvl: int, uncommon_chance: float, uid: int) -> Dictionary:
-	var ids: Array = BASES.keys()
+	# 가방은 드물게 (8%), 좋은 상자·정예일수록 큰 가방
+	if randf() < 0.08:
+		var bx := randf() + uncommon_chance * 0.5
+		return make("bag_raider" if bx > 1.05 else ("bag_satchel" if bx > 0.6 else "bag_pouch"), 0, 1, uid)
+	var ids: Array = []
+	for k: String in BASES.keys():
+		if not k.begins_with("bag_"):
+			ids.append(k)
 	var base_id: String = ids[randi() % ids.size()]
 	var rarity := 1 if randf() < uncommon_chance else 0
 	return make(base_id, rarity, maxi(1, ilvl), uid)
@@ -45,6 +68,12 @@ static func stat_text(it: Dictionary) -> String:
 	if float(it.get("atk", 0)) > 0: parts.append("공격 +%d" % int(it["atk"]))
 	if float(it.get("def", 0)) > 0: parts.append("방어 +%d" % int(it["def"]))
 	if float(it.get("hp", 0)) > 0: parts.append("생명 +%d" % int(it["hp"]))
+	if int(it.get("slots", 0)) > 0:
+		parts.append("칸 +%d" % int(it["slots"]))
+		parts.append("무게 +%d" % int(it.get("carry", 0)))
+		if float(it.get("slow", 0)) > 0.0:
+			parts.append("이동 -%d%%" % int(round(float(it["slow"]) * 100.0)))
+	parts.append("%dkg" % int(weight(it)))
 	return "  ".join(parts)
 
 static func title(it: Dictionary) -> String:
@@ -54,7 +83,7 @@ static func color(it: Dictionary) -> Color:
 	return RARITY_COLORS[int(it["rarity"])]
 
 static func power(it: Dictionary) -> float:
-	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25
+	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(it.get("slots", 0)) * 3.0
 
 static func sell_price(it: Dictionary) -> int:
 	return int(4 + power(it) * (1.5 if int(it["rarity"]) >= 1 else 1.0))

@@ -130,9 +130,8 @@ func goto_zone(id: String, fl := 0) -> void:
 	slowmo_until = 0
 	respawns.clear()
 	match id:
-		"field": zone = FieldZone.new()
 		"dungeon": zone = DungeonZone.new()
-		_: zone = VillageZone.new()
+		_: zone = HomeZone.new()
 	zone.main = self
 	zone.floor_no = fl
 	sv.add_child(zone)
@@ -151,24 +150,17 @@ func goto_zone(id: String, fl := 0) -> void:
 
 # ───────── 출격 (탈출형) ─────────
 const RAID_INFO := {
-	"field": {"name": "묘지 들판", "oil": 300.0, "level": 1, "desc": "쉬움 · 랜턴 기름 5분\n쥐·해골·도둑, 가끔 정예"},
-	"dungeon": {"name": "어둠의 미궁", "oil": 420.0, "level": 3, "desc": "어려움 · 랜턴 기름 7분\n정예가 자주 나오고, 가끔 무덤지기가 산다"},
+	"dungeon": {"name": "어둠의 미궁", "oil": 420.0, "level": 2, "desc": "랜턴 기름 7분\n정예가 섞여 나오고, 가끔 무덤지기가 산다"},
 }
 var dark_spawn_t := 0.0
+var full_msg_ms := 0
 
 func ask_raid(map_id: String) -> void:
-	var info: Dictionary = RAID_INFO[map_id]
-	var eq: Dictionary = Game.p["equip"]
-	var carry := "들고 가는 것: 장비 %d개 · 가방 %d개 · 물약 %d개" % [eq.size(), (Game.p["bag"] as Array).size(), int(Game.p["potions"])]
-	var safe: Dictionary = Game.p.get("safe", {})
-	var safe_txt := "안전 주머니: " + (ItemDB.title(safe) if not safe.is_empty() else "(비어 있음)")
-	hud.show_dialog("출격 · " + String(info["name"]), "%s\n\n%s\n%s\n\n살아서 탈출구로 나와야 주운 것이 내 것이 됩니다.\n쓰러지면 들고 간 것과 이번 경험치를 잃습니다." % [info["desc"], carry, safe_txt], [
-		["출격한다", start_raid.bind(map_id)],
-		["준비를 더 한다", Callable()],
-	])
+	hud.show_pick(map_id)
 
 func start_raid(map_id: String) -> void:
 	var info: Dictionary = RAID_INFO[map_id]
+	player.rebuild_visual()
 	Game.start_raid(map_id, float(info["oil"]))
 	dark_spawn_t = 0.0
 	goto_zone(map_id, int(info["level"]))
@@ -605,10 +597,18 @@ func _pickup(d: Drop) -> void:
 				eq[it["slot"]] = it
 				Game.changed.emit()
 				Game.message.emit("%s 획득 · 바로 장착했습니다." % ItemDB.title(it), ItemDB.color(it))
+			elif (Game.p["bag"] as Array).size() >= Game.bag_size():
+				# 가방이 가득 차면 바닥에 둔다 (알림은 가끔만)
+				if Time.get_ticks_msec() - full_msg_ms > 2500:
+					full_msg_ms = Time.get_ticks_msec()
+					Game.message.emit("가방이 가득 찼습니다. (B: 가방에서 버리기)", Color(1, 0.6, 0.5))
+				return
 			elif Game.add_item(it):
 				Game.message.emit("%s 획득" % ItemDB.title(it), ItemDB.color(it))
 			else:
 				return
+			if Game.overweight():
+				Game.message.emit("짐이 너무 무겁다. 발이 느려진다.", Color(1.0, 0.7, 0.4))
 			sfx.play("item", -3.0)
 			if Game.in_raid():
 				Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
@@ -812,9 +812,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			attack_target = null
 			pending_interact = {}
 		KEY_B, KEY_I: hud.show_inventory()
-		KEY_T:
-			if zone.allow_auto:
-				hud._toggle_auto()
 		KEY_F1: hud.show_guide = not hud.show_guide
 		KEY_ESCAPE: hud.show_menu()
 
@@ -836,87 +833,64 @@ func _autotest() -> void:
 	await _wait(0.5)
 	if not Game.has_character:
 		await _shot("00a_title")
-		hud.show_create()
-		await _wait(0.3)
-		await _shot("00_create")
-		hud._c_hero = 2
-		hud.show_create()
-		await _wait(0.3)
-		await _shot("00b_create")
-		hud._c_hero = 0
 		hud.close_modal()
 		Game.new_character("모험가", "knight", 0)
 		start_game()
 	await _wait(1.0)
-	hud.show_menu()
+	await _shot("01_home")
+	move_path = zone.find_path(player.position, Vector3(8.5, 0, 8.0), Player.RADIUS)
+	await _wait(1.5)
+	await _shot("01b_home_move")
+	hud.show_keeper()
 	await _wait(0.3)
-	await _shot("00c_menu")
-	hud.show_settings()
-	await _wait(0.3)
-	await _shot("00d_settings")
-	hud.close_modal()
-	await _wait(0.2)
-	await _shot("01_village")
-	var t0 := player.position
-	move_path = zone.find_path(player.position, Vector3(20.5, 0, 10.5), Player.RADIUS)
-	print("PATH village n=", move_path.size())
-	marker_pos = Vector3(20.5, 0, 10.5)
-	marker_t = 0.0
-	await _wait(0.2)
-	await _shot("01b_moving")
-	await _wait(5.0)
-	print("MOVE from ", t0, " now ", player.position, " left=", player.position.distance_to(Vector3(20.5, 0, 10.5)))
-	await _shot("02_village_gate")
-	hud.show_inventory()
-	await _wait(0.3)
-	await _shot("03_bag")
-	hud.close_modal()
-	zone._talk_priest()
-	await _wait(0.3)
-	await _shot("04_dialog")
-	hud.close_modal()
-	ask_raid("field")
-	await _wait(0.3)
-	await _shot("04b_raid_ask")
-	hud.close_modal()
-	start_raid("field")
-	test_auto = true
-	await _wait(7.0)
-	await _shot("05_field")
-	extract()
-	await _wait(0.4)
-	await _shot("05b_extract")
-	hud.close_modal()
-	hud.show_inventory(true)
-	await _wait(0.3)
-	await _shot("05c_stash")
-	hud.close_modal()
-	start_raid("dungeon")
-	await _wait(1.0)
-	await _shot("06_dungeon_start")
-	var far: Vector3 = zone.random_open(18.0)
-	var tp: Array = zone.find_path(player.position, far, Player.RADIUS)
-	print("PATH dungeon n=", tp.size(), " to ", far)
-	await _wait(5.0)
-	for i in 8:
-		await _wait(0.12)
-		await _shot("07_fight_%d" % i)
-	await _shot("07_dungeon_fight")
-	player.orbs = 3.0
-	await _wait(2.5)
-	await _shot("08_awaken")
-	Game.raid["oil"] = 1.0
-	await _wait(4.0)
-	await _shot("09_dark")
-	test_auto = false
-	Game.p["hp"] = 0.0
-	player.invuln = 0.0
-	player.take_damage(99999.0, null, false)
-	await _wait(3.5)
-	await _shot("10_dead_summary")
+	await _shot("02_keeper")
 	hud.close_modal()
 	hud.show_shop()
 	await _wait(0.3)
-	await _shot("11_shop")
+	await _shot("03_shop")
+	hud.close_modal()
+	Game.p["gold"] = 400
+	Game.buy_bag()
+	hud.show_inventory()
+	await _wait(0.3)
+	await _shot("04_bag")
+	hud.close_modal()
+	ask_raid("dungeon")
+	await _wait(0.5)
+	await _shot("05_pick")
+	hud._c_hero = 1
+	hud.show_pick("dungeon")
+	await _wait(0.5)
+	await _shot("05b_pick2")
+	hud._pick_go()
+	test_auto = true
+	await _wait(1.0)
+	await _shot("06_dungeon_start")
+	await _wait(6.0)
+	await _shot("07_dungeon_fight")
+	for i in 14:
+		Game.add_item(ItemDB.random_drop(2, 0.3, Game.next_uid()))
+	hud.show_inventory()
+	await _wait(0.3)
+	await _shot("08_bag_full")
+	hud.close_modal()
+	await _wait(1.0)
+	await _shot("08b_overweight")
+	extract()
+	await _wait(0.5)
+	await _shot("09_extract")
+	hud.close_modal()
+	hud.show_inventory(true)
+	await _wait(0.3)
+	await _shot("10_stash")
+	hud.close_modal()
+	await _wait(0.3)
+	await _shot("11_home_after")
+	start_raid("dungeon")
+	await _wait(2.0)
+	player.invuln = 0.0
+	player.take_damage(99999.0, null, false)
+	await _wait(3.5)
+	await _shot("12_dead")
 	print("AUTOTEST DONE lv=", Game.level(), " gold=", Game.p["gold"], " bag=", (Game.p["bag"] as Array).size())
 	get_tree().quit()

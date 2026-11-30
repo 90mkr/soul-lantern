@@ -7,8 +7,80 @@ signal message(text: String, color: Color)
 signal level_up(level: int)
 
 const SAVE_VERSION := 1
-const BAG_SIZE := 20
-const STASH_SIZE := 60
+const BAG_BASE := 10        # 맨몸으로 들 수 있는 칸
+const CARRY_BASE := 30.0    # 맨몸으로 들 수 있는 무게(kg)
+const STASH_BASE := 30
+const BAG_UP_MAX := 5
+const STASH_UP_MAX := 7
+const BAG_PRICE := 120      # 허리 주머니 값
+
+func _bag_item() -> Dictionary:
+	var eq: Dictionary = p.get("equip", {})
+	return eq["bag"] if eq.has("bag") and typeof(eq["bag"]) == TYPE_DICTIONARY else {}
+
+## 지금 가방 칸 수 = 기본 + 멘 가방 + 은신처에서 늘린 칸
+func bag_size() -> int:
+	return BAG_BASE + int(_bag_item().get("slots", 0)) + int(p.get("bag_up", 0)) * 2
+
+func stash_size() -> int:
+	return STASH_BASE + int(p.get("stash_up", 0)) * 10
+
+func max_carry() -> float:
+	return CARRY_BASE + float(_bag_item().get("carry", 0.0)) + float(p.get("bag_up", 0)) * 2.0
+
+## 지금 든 무게: 착용 장비 + 가방 속 + 물약
+func carry_weight() -> float:
+	var w := float(p.get("potions", 0)) * ItemDB.POTION_WEIGHT
+	var eq: Dictionary = p.get("equip", {})
+	for slot in eq:
+		if typeof(eq[slot]) == TYPE_DICTIONARY:
+			w += ItemDB.weight(eq[slot])
+	for it: Dictionary in p.get("bag", []):
+		w += ItemDB.weight(it)
+	return w
+
+func overweight() -> bool:
+	return carry_weight() > max_carry() + 0.01
+
+## 이동 빠르기 배율: 큰 가방은 조금, 무게를 넘기면 많이 느려진다
+func move_mult() -> float:
+	var m := 1.0 - float(_bag_item().get("slow", 0.0))
+	if overweight():
+		m *= 0.68
+	return m
+
+func bag_up_price() -> int:
+	return 150 * (int(p.get("bag_up", 0)) + 1)
+
+func stash_up_price() -> int:
+	return 100 * (int(p.get("stash_up", 0)) + 1)
+
+func buy_bag_up() -> bool:
+	if int(p.get("bag_up", 0)) >= BAG_UP_MAX or int(p["gold"]) < bag_up_price():
+		return false
+	p["gold"] = int(p["gold"]) - bag_up_price()
+	p["bag_up"] = int(p.get("bag_up", 0)) + 1
+	save()
+	changed.emit()
+	return true
+
+func buy_stash_up() -> bool:
+	if int(p.get("stash_up", 0)) >= STASH_UP_MAX or int(p["gold"]) < stash_up_price():
+		return false
+	p["gold"] = int(p["gold"]) - stash_up_price()
+	p["stash_up"] = int(p.get("stash_up", 0)) + 1
+	save()
+	changed.emit()
+	return true
+
+func buy_bag() -> bool:
+	if int(p["gold"]) < BAG_PRICE or (p["bag"] as Array).size() >= bag_size():
+		return false
+	p["gold"] = int(p["gold"]) - BAG_PRICE
+	(p["bag"] as Array).append(ItemDB.make("bag_pouch", 0, 1, next_uid()))
+	save()
+	changed.emit()
+	return true
 const POTION_PRICE := 20
 const SCROLL_PRICE := 40
 const HAIR_COLORS := [Color(0.3, 0.2, 0.14), Color(0.1, 0.1, 0.12), Color(0.72, 0.6, 0.32), Color(0.55, 0.2, 0.15), Color(0.75, 0.76, 0.8), Color(0.85, 0.5, 0.25), Color(0.45, 0.32, 0.5), Color(0.3, 0.4, 0.55), Color(0.36, 0.45, 0.3), Color(0.8, 0.55, 0.6)]
@@ -62,10 +134,6 @@ func _migrate() -> void:
 		p["stash"] = []
 	if not p.has("safe"):
 		p["safe"] = {}
-	var bag: Array = p["bag"]
-	var stash: Array = p["stash"]
-	while bag.size() > BAG_SIZE:
-		stash.append(bag.pop_back())
 
 # ───────── 출격(탈출형) ─────────
 ## 이번 출격에서 얻은 것. 살아서 탈출해야 내 것이 된다.
@@ -121,6 +189,13 @@ func raid_gold(n: int) -> void:
 	raid["gold"] = int(raid.get("gold", 0)) + n
 	changed.emit()
 
+## 가방에서 버리기 (출격 중 자리 비우기)
+func discard(uid: int) -> void:
+	var i := find_bag(uid)
+	if i >= 0:
+		(p["bag"] as Array).remove_at(i)
+		changed.emit()
+
 # ───────── 창고 ─────────
 func find_stash(uid: int) -> int:
 	var st: Array = p["stash"]
@@ -134,7 +209,7 @@ func to_stash(uid: int) -> bool:
 	var st: Array = p["stash"]
 	if i < 0:
 		return false
-	if st.size() >= STASH_SIZE:
+	if st.size() >= stash_size():
 		message.emit("창고가 가득 찼습니다.", Color(1, 0.6, 0.5))
 		return false
 	st.append((p["bag"] as Array)[i])
@@ -148,7 +223,7 @@ func from_stash(uid: int) -> bool:
 	var bag: Array = p["bag"]
 	if i < 0:
 		return false
-	if bag.size() >= BAG_SIZE:
+	if bag.size() >= bag_size():
 		message.emit("가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
 		return false
 	bag.append((p["stash"] as Array)[i])
@@ -175,7 +250,7 @@ func from_safe() -> void:
 	var old: Dictionary = p.get("safe", {})
 	if old.is_empty():
 		return
-	if (p["bag"] as Array).size() >= BAG_SIZE:
+	if (p["bag"] as Array).size() >= bag_size():
 		message.emit("가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
 		return
 	(p["bag"] as Array).append(old)
@@ -194,7 +269,7 @@ func sell_stash(uid: int) -> void:
 
 func new_character(char_name: String, hero: String, hair := 0) -> void:
 	p = {
-		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {},
+		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "bag_up": 0, "stash_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
 		"bag": [], "equip": {}, "best_floor": 0,
@@ -271,7 +346,7 @@ func heal(n: float) -> void:
 
 func add_item(it: Dictionary) -> bool:
 	var bag: Array = p["bag"]
-	if bag.size() >= BAG_SIZE:
+	if bag.size() >= bag_size():
 		message.emit("가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
 		return false
 	bag.append(it)
