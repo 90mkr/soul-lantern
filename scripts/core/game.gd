@@ -189,6 +189,24 @@ func raid_gold(n: int) -> void:
 	raid["gold"] = int(raid.get("gold", 0)) + n
 	changed.emit()
 
+## 착용 장비를 벗어 가방에 넣기
+func unequip(uid: int) -> void:
+	var eq: Dictionary = p["equip"]
+	for k in eq.keys():
+		if typeof(eq[k]) == TYPE_DICTIONARY and int(eq[k]["uid"]) == uid:
+			# 가방을 벗으면 칸이 줄어드니, 벗은 뒤에도 자리가 남는지 본다
+			var room := bag_size() - (int(eq[k].get("slots", 0)) if k == "bag" else 0)
+			if (p["bag"] as Array).size() >= room:
+				message.emit("가방에 자리가 없습니다.", Color(1, 0.6, 0.5))
+				return
+			var it: Dictionary = eq[k]
+			eq.erase(k)
+			(p["bag"] as Array).append(it)
+			p["hp"] = minf(float(p["hp"]), max_hp())
+			changed.emit()
+			save()
+			return
+
 ## 가방에서 버리기 (출격 중 자리 비우기)
 func discard(uid: int) -> void:
 	var i := find_bag(uid)

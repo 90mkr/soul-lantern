@@ -871,142 +871,356 @@ func _item_list(parent: Control, items: Array, src: String, empty_text: String, 
 		list.add_child(_item_button(it, src, on))
 	return sel
 
-## 가방 (stash=true면 창고지기 앞: 왼쪽에 창고)
+# ───────── 가방 · 캐릭터 정보 창 (칸 격자 + 장비 칸) ─────────
+const SLOT_PX := 62.0
+const CAT_NAMES := {"weapon": "무기", "shield": "방어구", "armor": "방어구", "helm": "방어구", "bag": "가방"}
+const CAT_ORDER := ["무기", "방어구", "가방"]
+const C_WIN := Color(0.115, 0.11, 0.105, 0.97)
+const C_SLOT := Color(0.19, 0.18, 0.17)
+const C_SLOT_EMPTY := Color(0.15, 0.145, 0.14)
+var _inv_preview: ModelActor
+
+func _box(bg: Color, radius := 12, border := Color(0, 0, 0, 0), pad := 12) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(radius)
+	s.set_content_margin_all(pad)
+	if border.a > 0.0:
+		s.set_border_width_all(1)
+		s.border_color = border
+	return s
+
+## 물건 한 칸. it가 비어 있으면 빈 칸(empty_text는 칸 이름)
+func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(px, px)
+	b.clip_contents = true
+	var has := not it.is_empty()
+	var on := has and int(it["uid"]) == sel_uid and sel_src == src
+	var edge := Color(0.3, 0.29, 0.27)
+	if has:
+		edge = ItemDB.color(it).darkened(0.25) if int(it.get("rarity", 0)) > 0 else Color(0.4, 0.38, 0.35)
+	if on:
+		edge = Color(1.0, 0.92, 0.7)
+	var sb := _box(C_SLOT if has else C_SLOT_EMPTY, 9, edge, 0)
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(stn, sb)
+	if has:
+		var tex := Art.tex("icons/" + ItemDB.icon(it))
+		if tex:
+			var ic := TextureRect.new()
+			ic.texture = tex
+			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
+			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(ic)
+		else:
+			b.text = String(it["name"]).substr(0, 4)
+			b.add_theme_font_size_override("font_size", 12)
+			b.add_theme_color_override("font_color", ItemDB.color(it))
+		# 오른쪽 위 표시: 착용(E)·안전(안)
+		var tag := "E" if src == "equip" else ("안" if src == "safe" else "")
+		if tag != "":
+			var tg := Label.new()
+			tg.text = tag
+			tg.add_theme_font_override("font", font_b)
+			tg.add_theme_font_size_override("font_size", 11)
+			tg.add_theme_color_override("font_color", Color(0.1, 0.08, 0.05))
+			tg.add_theme_stylebox_override("normal", _box(Color(0.93, 0.6, 0.25) if tag == "E" else Color(0.55, 0.82, 1.0), 4, Color(0, 0, 0, 0), 0))
+			tg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			tg.size = Vector2(16, 16)
+			tg.position = Vector2(px - 19, 3)
+			tg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(tg)
+		b.pressed.connect(_select_item.bind(int(it["uid"]), src))
+	else:
+		b.disabled = true
+		b.text = empty_text
+		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_color_override("font_disabled_color", Color(0.42, 0.4, 0.37))
+	return b
+
+func _cat_header(parent: Control, text: String, right := "") -> void:
+	var hb := HBoxContainer.new()
+	var pc := PanelContainer.new()
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.add_theme_stylebox_override("panel", _box(Color(0.2, 0.19, 0.18), 7, Color(0, 0, 0, 0), 6))
+	var row := HBoxContainer.new()
+	pc.add_child(row)
+	var l := Label.new()
+	l.text = "  " + text
+	l.add_theme_font_override("font", font_b)
+	l.add_theme_font_size_override("font_size", 15)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(l)
+	if right != "":
+		var r := Label.new()
+		r.text = right + "  "
+		r.add_theme_font_size_override("font_size", 13)
+		r.add_theme_color_override("font_color", C_DIM)
+		row.add_child(r)
+	hb.add_child(pc)
+	parent.add_child(hb)
+
+## 종류별로 묶은 격자. free = 뒤에 그릴 빈 칸 수
+func _grid_panel(title: String, items: Array, src: String, cap: int, cols: int, h: float) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 12))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	pc.add_child(vb)
+	var top := HBoxContainer.new()
+	vb.add_child(top)
+	var tl := Label.new()
+	tl.text = title
+	tl.add_theme_font_override("font", font_b)
+	tl.add_theme_font_size_override("font_size", 18)
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(tl)
+	var cnt := Label.new()
+	cnt.text = "%d / %d" % [items.size(), cap]
+	cnt.add_theme_font_override("font", font_b)
+	cnt.add_theme_font_size_override("font_size", 16)
+	cnt.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4) if items.size() >= cap else Color(0.85, 0.83, 0.78))
+	cnt.add_theme_stylebox_override("normal", _box(Color(0.2, 0.19, 0.18), 12, Color(0, 0, 0, 0), 5))
+	top.add_child(cnt)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(cols * (SLOT_PX + 6.0) + 10.0, h)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(sc)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	sc.add_child(list)
+	for cat: String in CAT_ORDER:
+		var its: Array = []
+		for it: Dictionary in items:
+			if String(CAT_NAMES.get(String(it["slot"]), "방어구")) == cat:
+				its.append(it)
+		if its.is_empty():
+			continue
+		_cat_header(list, cat, str(its.size()))
+		var g := GridContainer.new()
+		g.columns = cols
+		g.add_theme_constant_override("h_separation", 6)
+		g.add_theme_constant_override("v_separation", 6)
+		list.add_child(g)
+		for it2: Dictionary in its:
+			g.add_child(_slot(it2, src))
+	var free := maxi(0, cap - items.size())
+	if free > 0:
+		_cat_header(list, "빈 칸", str(free))
+		var g2 := GridContainer.new()
+		g2.columns = cols
+		g2.add_theme_constant_override("h_separation", 6)
+		g2.add_theme_constant_override("v_separation", 6)
+		list.add_child(g2)
+		for i in mini(free, cols * 3):
+			g2.add_child(_slot({}, src))
+	return pc
+
+func _find_sel() -> Dictionary:
+	var eq: Dictionary = Game.p["equip"]
+	match sel_src:
+		"bag":
+			for it: Dictionary in Game.p["bag"]:
+				if int(it["uid"]) == sel_uid:
+					return it
+		"stash":
+			for it: Dictionary in Game.p.get("stash", []):
+				if int(it["uid"]) == sel_uid:
+					return it
+		"safe":
+			var s: Dictionary = Game.p.get("safe", {})
+			if not s.is_empty() and int(s["uid"]) == sel_uid:
+				return s
+		"equip":
+			for k in eq:
+				if typeof(eq[k]) == TYPE_DICTIONARY and int(eq[k]["uid"]) == sel_uid:
+					return eq[k]
+	return {}
+
+## 가방 (stash=true면 창고 앞: 왼쪽이 창고)
 func show_inventory(stash := false) -> void:
 	if main.player == null:
 		return
 	inv_stash = stash
-	var in_village: bool = main.zone != null and main.zone.zone_id == "village"
+	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
 	var bag: Array = Game.p["bag"]
 	var st: Array = Game.p.get("stash", [])
-	var wtxt := "무게 %d / %dkg%s" % [int(ceil(Game.carry_weight())), int(Game.max_carry()), "  (무거움 · 느려짐)" if Game.overweight() else ""]
-	var ttl := "창고 %d / %d   ·   가방 %d / %d   ·   %s" % [st.size(), Game.stash_size(), bag.size(), Game.bag_size(), wtxt] if stash else "가방 %d / %d   ·   %s" % [bag.size(), Game.bag_size(), wtxt]
-	var pv := _panel(ttl, 980)
-	var vb: VBoxContainer = pv[1]
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 26)
-	vb.add_child(hb)
 	var eq: Dictionary = Game.p["equip"]
-	var sel := {}
-	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(420, 0)
-	left.add_theme_constant_override("separation", 7)
-	hb.add_child(left)
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _box(C_WIN, 16, Color(0.33, 0.31, 0.28), 18))
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 12)
+	pc.add_child(root)
+	# 머리줄: 레벨·영웅 / 전투력 / 무게 / 닫기
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	root.add_child(head)
+	var hname := String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"))
+	var t1 := Label.new()
+	t1.text = "레벨 %d  %s" % [Game.level(), hname] if not stash else "창고"
+	t1.add_theme_font_override("font", font_b)
+	t1.add_theme_font_size_override("font_size", 24)
+	head.add_child(t1)
+	var powv := int(Game.atk() * 10.0 + Game.defense() * 8.0 + Game.max_hp())
+	var chips := [["전투력", str(powv), Color(1.0, 0.7, 0.3)], ["골드", str(int(Game.p["gold"])) + ("  +%d" % int(Game.raid.get("gold", 0)) if Game.in_raid() else ""), Color(1.0, 0.85, 0.4)], ["무게", "%d / %dkg" % [int(ceil(Game.carry_weight())), int(Game.max_carry())], Color(1.0, 0.55, 0.35) if Game.overweight() else Color(0.85, 0.83, 0.78)]]
+	var sp0 := Control.new()
+	sp0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp0)
+	for c: Array in chips:
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 10, Color(0.26, 0.25, 0.23), 8))
+		var cr := HBoxContainer.new()
+		cr.add_theme_constant_override("separation", 8)
+		chip.add_child(cr)
+		var c1 := Label.new()
+		c1.text = " " + String(c[0])
+		c1.add_theme_font_size_override("font_size", 13)
+		c1.add_theme_color_override("font_color", C_DIM)
+		cr.add_child(c1)
+		var c2 := Label.new()
+		c2.text = String(c[1]) + " "
+		c2.add_theme_font_override("font", font_b)
+		c2.add_theme_font_size_override("font_size", 17)
+		c2.add_theme_color_override("font_color", c[2])
+		cr.add_child(c2)
+		head.add_child(chip)
+	var xb := _btn("✕", close_modal, 44)
+	xb.custom_minimum_size = Vector2(44, 40)
+	xb.add_theme_font_size_override("font_size", 20)
+	head.add_child(xb)
+
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	root.add_child(body)
 	if stash:
-		var cap0 := Label.new()
-		cap0.text = "창고 (죽어도 잃지 않음)"
-		cap0.add_theme_color_override("font_color", C_DIM)
-		cap0.add_theme_font_size_override("font_size", 16)
-		left.add_child(cap0)
-		var s1 := _item_list(left, st, "stash", "창고가 비어 있습니다.\n가져온 장비를 맡겨 두세요.", 360.0)
-		if not s1.is_empty():
-			sel = s1
+		body.add_child(_grid_panel("창고  (쓰러져도 안전)", st, "stash", Game.stash_size(), 6, 372.0))
 	else:
-		var st_l := Label.new()
-		var gold_txt := "골드 %d" % int(Game.p["gold"])
-		if Game.in_raid():
-			gold_txt += "  (+주운 골드 %d)" % int(Game.raid.get("gold", 0))
-		st_l.text = "%s  ·  레벨 %d\n공격력 %d    방어력 %d    생명력 %d\n%s    물약 %d" % [ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"), Game.level(), int(Game.atk()), int(Game.defense()), int(Game.max_hp()), gold_txt, int(Game.p["potions"])]
-		st_l.add_theme_constant_override("line_spacing", 5)
-		left.add_child(st_l)
-		var cap := Label.new()
-		cap.text = "착용 중" + ("  (쓰러지면 잃음)" if Game.in_raid() else "")
-		cap.add_theme_color_override("font_color", C_DIM)
-		cap.add_theme_font_size_override("font_size", 15)
-		left.add_child(cap)
-		for slot: String in ItemDB.SLOTS:
-			var rowbox := HBoxContainer.new()
-			rowbox.add_theme_constant_override("separation", 10)
-			left.add_child(rowbox)
-			var ic := TextureRect.new()
-			ic.custom_minimum_size = Vector2(40, 40)
-			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			if eq.has(slot):
-				ic.texture = Art.tex("icons/" + ItemDB.icon(eq[slot]))
-			else:
-				ic.modulate = Color(1, 1, 1, 0.0)
-			rowbox.add_child(ic)
-			var row := Label.new()
-			row.add_theme_font_size_override("font_size", 16)
-			if eq.has(slot):
-				var it: Dictionary = eq[slot]
-				row.text = "%s  %s\n      %s" % [ItemDB.SLOT_NAMES[slot], ItemDB.title(it), ItemDB.stat_text(it)]
-				row.add_theme_color_override("font_color", ItemDB.color(it))
-			else:
-				row.text = "%s  (없음)" % ItemDB.SLOT_NAMES[slot]
-				row.add_theme_color_override("font_color", C_DIM)
-			rowbox.add_child(row)
-		# 안전 주머니
-		var cap2 := Label.new()
-		cap2.text = "안전 주머니 (쓰러져도 지켜지는 한 칸)"
-		cap2.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
-		cap2.add_theme_font_size_override("font_size", 15)
-		left.add_child(cap2)
-		var safe: Dictionary = Game.p.get("safe", {})
-		if safe.is_empty():
-			var se := Label.new()
-			se.text = "비어 있음 · 가방에서 고른 뒤 「안전 주머니」"
-			se.add_theme_color_override("font_color", C_DIM)
-			se.add_theme_font_size_override("font_size", 15)
-			left.add_child(se)
-		else:
-			var sb := _item_button(safe, "safe", sel_src == "safe" and int(safe["uid"]) == sel_uid)
-			left.add_child(sb)
-			if sel_src == "safe" and int(safe["uid"]) == sel_uid:
-				sel = safe
-	# 오른쪽: 가방
-	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.add_theme_constant_override("separation", 8)
-	hb.add_child(right)
-	var cap3 := Label.new()
-	cap3.text = "가방" + ("  (쓰러지면 잃음)" if Game.in_raid() else "  (출격할 때 들고 감)")
-	cap3.add_theme_color_override("font_color", C_DIM)
-	cap3.add_theme_font_size_override("font_size", 16)
-	right.add_child(cap3)
-	var s2 := _item_list(right, bag, "bag", "가방이 비어 있습니다.\n출격해서 몬스터와 상자에서 장비를 얻으세요.", 300.0 if not stash else 360.0)
-	if not s2.is_empty():
-		sel = s2
+		# 왼쪽: 장비 칸 + 영웅 모습
+		var lp := PanelContainer.new()
+		lp.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 14))
+		var lv := VBoxContainer.new()
+		lv.add_theme_constant_override("separation", 10)
+		lp.add_child(lv)
+		_cat_header(lv, "장비", "쓰러지면 잃음" if Game.in_raid() else "")
+		var erow := HBoxContainer.new()
+		erow.add_theme_constant_override("separation", 10)
+		erow.alignment = BoxContainer.ALIGNMENT_CENTER
+		lv.add_child(erow)
+		var colL := VBoxContainer.new()
+		colL.add_theme_constant_override("separation", 8)
+		erow.add_child(colL)
+		for sl: String in ["helm", "armor", "weapon"]:
+			colL.add_child(_slot(eq.get(sl, {}), "equip", String(ItemDB.SLOT_NAMES[sl]), 70.0))
+		# 가운데: 살아 있는 영웅 모습
+		var stage := Control.new()
+		stage.custom_minimum_size = Vector2(190, 226)
+		erow.add_child(stage)
+		var floor_p := Panel.new()
+		floor_p.add_theme_stylebox_override("panel", _box(Color(0.2, 0.19, 0.18), 40, Color(0, 0, 0, 0), 0))
+		floor_p.size = Vector2(150, 34)
+		floor_p.position = Vector2(20, 180)
+		stage.add_child(floor_p)
+		var hero := String(Game.p.get("hero", "knight"))
+		if ModelActor.available(hero):
+			_inv_preview = ModelActor.new()
+			_inv_preview.rotation.y = PI * 0.25
+			stage.add_child(_inv_preview)
+			_inv_preview.setup_model(hero)
+			_inv_preview.vp.size = Vector2i(96, 96)
+			_inv_preview.quad.visible = false
+			_inv_preview.shadow.visible = false
+			var ch := TextureRect.new()
+			ch.texture = _inv_preview.vp.get_texture()
+			ch.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			ch.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ch.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ch.size = Vector2(288, 288)
+			ch.position = Vector2(-49, -62)
+			ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			stage.add_child(ch)
+		var colR := VBoxContainer.new()
+		colR.add_theme_constant_override("separation", 8)
+		erow.add_child(colR)
+		colR.add_child(_slot(eq.get("shield", {}), "equip", "방패", 70.0))
+		colR.add_child(_slot(eq.get("bag", {}), "equip", "가방", 70.0))
+		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0))
+		# 능력치 줄
+		var stats := HBoxContainer.new()
+		stats.add_theme_constant_override("separation", 8)
+		lv.add_child(stats)
+		for sv2: Array in [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())], ["물약", int(Game.p["potions"])]]:
+			var sp := PanelContainer.new()
+			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sp.add_theme_stylebox_override("panel", _box(Color(0.2, 0.19, 0.18), 8, Color(0, 0, 0, 0), 7))
+			var sl2 := VBoxContainer.new()
+			sl2.add_theme_constant_override("separation", 0)
+			sp.add_child(sl2)
+			var a1 := Label.new()
+			a1.text = String(sv2[0])
+			a1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			a1.add_theme_font_size_override("font_size", 12)
+			a1.add_theme_color_override("font_color", C_DIM)
+			sl2.add_child(a1)
+			var a2 := Label.new()
+			a2.text = str(sv2[1])
+			a2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			a2.add_theme_font_override("font", font_b)
+			a2.add_theme_font_size_override("font_size", 19)
+			sl2.add_child(a2)
+			stats.add_child(sp)
+		body.add_child(lp)
+	body.add_child(_grid_panel("가방  (쓰러지면 잃음)" if Game.in_raid() else "가방  (출격 때 들고 감)", bag, "bag", Game.bag_size(), 6 if stash else 5, 372.0))
+
+	# 아래: 고른 물건 설명 + 할 일
+	var sel := _find_sel()
+	var foot := PanelContainer.new()
+	foot.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 12))
+	var fr := HBoxContainer.new()
+	fr.add_theme_constant_override("separation", 10)
+	foot.add_child(fr)
+	root.add_child(foot)
 	var detail := Label.new()
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail.custom_minimum_size = Vector2(500, 48)
-	detail.add_theme_font_size_override("font_size", 16)
-	right.add_child(detail)
-	var acts := HBoxContainer.new()
-	acts.add_theme_constant_override("separation", 10)
-	right.add_child(acts)
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail.add_theme_font_size_override("font_size", 15)
+	detail.add_theme_constant_override("line_spacing", 3)
+	detail.custom_minimum_size = Vector2(0, 44)
+	fr.add_child(detail)
 	if sel.is_empty():
-		detail.text = "물건을 누르면 할 수 있는 일이 나옵니다."
+		detail.text = "칸을 누르면 물건 설명과 할 수 있는 일이 나옵니다."
 		detail.add_theme_color_override("font_color", C_DIM)
 	else:
-		var diff := ItemDB.power(sel)
-		var cur_txt := "(착용 중인 것 없음)"
-		if eq.has(sel["slot"]):
-			cur_txt = "착용 중: %s  %s" % [ItemDB.title(eq[sel["slot"]]), ItemDB.stat_text(eq[sel["slot"]])]
-			diff -= ItemDB.power(eq[sel["slot"]])
-		detail.text = "%s  →  %s\n%s" % [ItemDB.title(sel), "더 좋음" if diff > 0.0 else ("비슷함" if diff == 0.0 else "더 약함"), cur_txt]
+		var line2 := ""
+		if sel_src != "equip" and eq.has(sel["slot"]):
+			var diff := ItemDB.power(sel) - ItemDB.power(eq[sel["slot"]])
+			line2 = "착용 중인 %s 보다 %s" % [String(eq[sel["slot"]]["name"]), "좋음 ▲" if diff > 0.0 else ("비슷함" if diff == 0.0 else "약함 ▼")]
+		elif sel_src == "equip":
+			line2 = "착용 중"
+		detail.text = "%s    %s\n%s" % [ItemDB.title(sel), ItemDB.stat_text(sel), line2]
+		detail.add_theme_color_override("font_color", ItemDB.color(sel))
 		match sel_src:
 			"bag":
-				acts.add_child(_btn("장착", _equip_sel, 100))
+				fr.add_child(_btn("장착", _equip_sel, 90))
 				if stash:
-					acts.add_child(_btn("창고에 맡기기", _inv_act.bind("to_stash"), 150))
+					fr.add_child(_btn("창고로", _inv_act.bind("to_stash"), 100))
 				else:
-					acts.add_child(_btn("안전 주머니", _inv_act.bind("to_safe"), 140))
-				if in_village:
-					acts.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _sell_sel, 130))
+					fr.add_child(_btn("안전 주머니", _inv_act.bind("to_safe"), 130))
+				if in_home:
+					fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _sell_sel, 120))
 				else:
-					acts.add_child(_btn("버리기", _inv_act.bind("discard"), 100))
+					fr.add_child(_btn("버리기", _inv_act.bind("discard"), 90))
 			"stash":
-				acts.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_stash"), 160))
-				acts.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _inv_act.bind("sell_stash"), 130))
+				fr.add_child(_btn("가방으로", _inv_act.bind("from_stash"), 110))
+				fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _inv_act.bind("sell_stash"), 120))
 			"safe":
-				acts.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_safe"), 160))
-	var fill := Control.new()
-	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	acts.add_child(fill)
-	acts.add_child(_btn("닫기", close_modal, 100))
-	_open_modal(pv[0], "inventory")
+				fr.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_safe"), 160))
+			"equip":
+				fr.add_child(_btn("벗기", _inv_act.bind("unequip"), 90))
+	_open_modal(pc, "inventory")
 
 func _select_item(uid: int, src := "bag") -> void:
 	sel_uid = uid
@@ -1021,6 +1235,7 @@ func _inv_act(what: String) -> void:
 		"from_safe": Game.from_safe()
 		"sell_stash": Game.sell_stash(sel_uid)
 		"discard": Game.discard(sel_uid)
+		"unequip": Game.unequip(sel_uid)
 	sel_uid = -1
 	show_inventory(inv_stash)
 
