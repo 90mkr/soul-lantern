@@ -62,7 +62,7 @@ func _build_rooms() -> void:
 	if randf() < 0.4 and order.size() > 0:
 		boss_room = order[0]
 		order.remove_at(0)
-	var exit_rooms: Array = order.slice(0, 2)
+	var exit_rooms: Array = order.slice(0, randi_range(1, 2))   # 탈출구는 1~2곳
 	for ei: int in exit_rooms:
 		add_exit(_center(rooms[ei]) + Vector3(0.0, 0, 0.0))
 	# 보물 상자: 방마다 35%
@@ -211,7 +211,9 @@ func on_boss_dead() -> void:
 	for m in monsters:
 		if is_instance_valid(m) and (m as Monster).is_boss:
 			pp = (m as Monster).position
-	add_exit(pp)
+	if exit_count < 2:
+		add_exit(pp)
+		Game.message.emit("그 자리에 탈출구가 열렸습니다.", Color(1.0, 0.85, 0.4))
 
 func _return_home() -> void:
 	main.goto_zone("village")

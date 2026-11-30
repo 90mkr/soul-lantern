@@ -476,7 +476,9 @@ func portal_visual(pos: Vector3, c: Color) -> void:
 
 # ───────── 출격 맵 공통: 탈출구 · 보물 상자 ─────────
 ## 탈출구: 여기로 나가야 주운 것이 내 것이 된다
+var exit_count := 0
 func add_exit(pos: Vector3) -> void:
+	exit_count += 1
 	portal_visual(pos, Color(1.0, 0.82, 0.45))
 	if has_models():
 		model("grave/lantern_standing", pos + Vector3(-1.3, 0, -0.4), 0.9)

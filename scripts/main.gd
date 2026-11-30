@@ -430,7 +430,7 @@ func on_monster_dead(m: Monster) -> void:
 		for i in 2:
 			spawn_drop("potion", m.position, 1)
 		add_shake(0.5)
-		Game.message.emit("무덤지기를 쓰러뜨렸습니다! 그 자리에 탈출구가 열립니다.", Color(1.0, 0.85, 0.4))
+		Game.message.emit("무덤지기를 쓰러뜨렸습니다!", Color(1.0, 0.85, 0.4))
 		if zone is DungeonZone:
 			(zone as DungeonZone).on_boss_dead()
 		Game.save()
