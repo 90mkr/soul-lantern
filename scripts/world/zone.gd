@@ -103,6 +103,10 @@ func patch(x0: float, z0: float, x1: float, z1: float, c: Color, tex_name := "di
 	put(Art.box(Vector3(x1 - x0 + 0.24, 0.03, z1 - z0 + 0.24), c.darkened(0.25)), Vector3((x0 + x1) * 0.5, -0.004, (z0 + z1) * 0.5))
 
 func lamp(pos: Vector3, with_light := false) -> void:
+	if has_models():
+		model("grave/post_lantern", pos, 0.85, 45.0 + 90.0 * float(_hash(pos) % 4))
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	if prop("lantern", pos, 2.3, 0.3):
 		set_block(int(pos.x), int(pos.z), true)
 		return
@@ -118,6 +122,55 @@ func lamp(pos: Vector3, with_light := false) -> void:
 		l.light_energy = 1.4
 		l.omni_range = 6.0
 		put(l, pos + Vector3(0, 1.8, 0))
+
+# ───────── 입체 모형 (공개 무료 모형 묶음 KayKit, CC0) ─────────
+static var _model_cache: Dictionary = {}
+
+static func has_models() -> bool:
+	return ResourceLoader.exists("res://assets/models/grave/crypt.gltf")
+
+static func _node_aabb(n: Node, xf: Transform3D) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack := [[n, xf]]
+	while not stack.is_empty():
+		var e: Array = stack.pop_back()
+		var node: Node = e[0]
+		var t: Transform3D = e[1]
+		if node is Node3D:
+			t = t * (node as Node3D).transform
+		if node is MeshInstance3D:
+			var a: AABB = t * (node as MeshInstance3D).get_aabb()
+			if first:
+				out = a
+				first = false
+			else:
+				out = out.merge(a)
+		for c in node.get_children():
+			stack.append([c, t])
+	return out
+
+## 모형을 놓는다. path 예: "grave/crypt", "village/barrel". center=true면 모형의 가운데를 pos에 맞춘다.
+func model(path: String, pos: Vector3, s := 1.0, rot_deg := 0.0, center := false, scale3 := Vector3.ZERO) -> Node3D:
+	var full := "res://assets/models/" + path + ".gltf"
+	if not _model_cache.has(full):
+		_model_cache[full] = load(full) if ResourceLoader.exists(full) else null
+	var ps: PackedScene = _model_cache[full]
+	if ps == null:
+		return null
+	var inst := ps.instantiate() as Node3D
+	var holder := Node3D.new()
+	holder.add_child(inst)
+	if center:
+		var a := _node_aabb(inst, Transform3D())
+		inst.position = -Vector3(a.position.x + a.size.x * 0.5, a.position.y, a.position.z + a.size.z * 0.5)
+	holder.scale = scale3 if scale3 != Vector3.ZERO else Vector3(s, s, s)
+	holder.rotation.y = deg_to_rad(rot_deg)
+	put(holder, pos)
+	return holder
+
+func _hash(pos: Vector3) -> int:
+	return absi(int(pos.x * 7.3) * 31 + int(pos.z * 5.1) * 17)
 
 ## 그림 소품(세워 놓는 그림). 그림이 없으면 false를 돌려주고, 부르는 쪽이 상자 모형으로 대신 그린다.
 func prop(pname: String, pos: Vector3, height: float, shadow_r := 0.6, flip := false) -> bool:
@@ -144,6 +197,13 @@ func prop(pname: String, pos: Vector3, height: float, shadow_r := 0.6, flip := f
 
 ## 둥근 잎의 나무
 func tree(pos: Vector3, h := 3.0, tone := 0.0) -> void:
+	if has_models():
+		var k := _hash(pos) % 5
+		var names := ["grave/tree_pine_orange_medium", "grave/tree_pine_yellow_medium", "grave/tree_pine_orange_small", "village/tree_single_A", "village/tree_single_B"]
+		var sc := h / 4.6 if k < 2 else (h / 3.4 if k == 2 else h * 1.25)
+		model(names[k], pos + Vector3(0, 0.3 * sc if k < 3 else 0.3, 0), sc, float(_hash(pos) % 360))
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	if prop("tree", pos, h * 1.5, h * 0.3, tone > 0.5):
 		set_block(int(pos.x), int(pos.z), true)
 		return
@@ -155,6 +215,10 @@ func tree(pos: Vector3, h := 3.0, tone := 0.0) -> void:
 	set_block(int(pos.x), int(pos.z), true)
 
 func dead_tree(pos: Vector3, h := 3.0) -> void:
+	if has_models():
+		model("grave/tree_dead_medium" if _hash(pos) % 2 == 0 else "grave/tree_dead_small", pos + Vector3(0, 0.25, 0), h / 3.6, float(_hash(pos) % 360))
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	if prop("pillar", pos, 2.2, 0.5, int(pos.z) % 2 == 0):
 		set_block(int(pos.x), int(pos.z), true)
 		return
@@ -169,12 +233,23 @@ func dead_tree(pos: Vector3, h := 3.0) -> void:
 	set_block(int(pos.x), int(pos.z), true)
 
 func bush(pos: Vector3, s := 1.0) -> void:
+	if has_models():
+		var rn := ["village/rock_single_C", "village/rock_single_E", "village/rock_single_B", "grave/pumpkin_orange"]
+		var k := _hash(pos) % 4
+		model(rn[k], pos, (3.2 if k < 3 else 0.55) * s, float(_hash(pos) % 360))
+		return
 	if prop("bush", pos, 1.1 * s, 0.35 * s, s > 1.0):
 		return
 	put(Art.ball(0.42 * s, Color(0.33, 0.58, 0.3), 0.75), pos + Vector3(0, 0.26 * s, 0))
 	put(Art.ball(0.3 * s, Color(0.42, 0.68, 0.34), 0.75), pos + Vector3(0.3 * s, 0.2 * s, 0.12))
 
 func flowers(pos: Vector3, c: Color, n := 5) -> void:
+	if has_models():
+		for i in n:
+			var o := Vector3(sin(i * 2.4) * 0.5, 0, cos(i * 1.7) * 0.45)
+			put(Art.box(Vector3(0.04, 0.22, 0.04), Color(0.3, 0.5, 0.26)), pos + o + Vector3(0, 0.11, 0))
+			put(Art.ball(0.08, c.lightened(0.12 * (i % 2))), pos + o + Vector3(0, 0.26, 0))
+		return
 	if Art.tex("props/bush"):
 		prop("bush", pos, 0.7, 0.25, int(pos.x) % 2 == 0)
 		return
@@ -184,6 +259,17 @@ func flowers(pos: Vector3, c: Color, n := 5) -> void:
 		put(Art.box(Vector3(0.13, 0.1, 0.13), c.lightened(0.15 * (i % 2))), pos + o + Vector3(0, 0.24, 0))
 
 func fence(x0: float, z0: float, x1: float, z1: float) -> void:
+	if has_models():
+		var fa := Vector3(x0, 0, z0)
+		var fb := Vector3(x1, 0, z1)
+		var flen := fa.distance_to(fb)
+		var cnt := maxi(1, int(round(flen / 2.3)))
+		var seg := flen / cnt
+		var horiz := absf(x1 - x0) > absf(z1 - z0)
+		for i in cnt:
+			var mid2 := fa.lerp(fb, (float(i) + 0.5) / cnt)
+			model("village/fence_wood_straight", mid2, 1.0, 90.0 if horiz else 0.0, true, Vector3(2.0, 2.0, seg / 1.15))
+		return
 	var wood := Color(0.62, 0.46, 0.3)
 	var a := Vector3(x0, 0, z0)
 	var b := Vector3(x1, 0, z1)
@@ -197,6 +283,13 @@ func fence(x0: float, z0: float, x1: float, z1: float) -> void:
 		put(Art.box(size, wood), mid + Vector3(0, y, 0))
 
 func barrel(pos: Vector3) -> void:
+	if has_models():
+		model("village/barrel", pos, 4.6, float(_hash(pos) % 360))
+		model("village/crate_A_big", pos + Vector3(0.95, 0, 0.2), 4.2, 20.0)
+		model("village/crate_B_small", pos + Vector3(0.75, 0.88, 0.25), 4.2, 50.0)
+		model("village/sack", pos + Vector3(0.1, 0, 0.9), 5.0, 70.0)
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	if prop("crates", pos, 1.5, 0.6, int(pos.x) % 2 == 0):
 		set_block(int(pos.x), int(pos.z), true)
 		return
@@ -206,6 +299,12 @@ func barrel(pos: Vector3) -> void:
 	set_block(int(pos.x), int(pos.z), true)
 
 func tombstone(pos: Vector3) -> void:
+	if has_models():
+		var gn := ["grave/gravestone", "grave/gravemarker_A", "grave/gravemarker_B", "grave/grave_A", "grave/grave_B"]
+		var k := _hash(pos) % 5
+		model(gn[k], pos, 0.62 if k < 3 else 0.5, -45.0 + float(_hash(pos) % 30))
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	if prop("grave", pos, 1.15, 0.3, randf() < 0.5):
 		set_block(int(pos.x), int(pos.z), true)
 		return
@@ -217,11 +316,24 @@ func tombstone(pos: Vector3) -> void:
 	set_block(int(pos.x), int(pos.z), true)
 
 ## 집: 돌 기단 + 회벽 + 나무 기둥 + 색 지붕
-func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.4) -> void:
+func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.4, mname := "", mrot := 0.0) -> void:
 	var w := float(x1 - x0)
 	var d := float(z1 - z0)
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
+	if has_models():
+		var hn := ["village/building_home_A_blue", "village/building_home_B_red", "village/building_home_A_red", "village/building_home_B_blue", "village/building_home_A_yellow", "village/building_home_B_green"]
+		var pick := mname if mname != "" else String(hn[absi(x0 * 3 + z0) % hn.size()])
+		var base_w := 0.85
+		if pick.contains("blacksmith") or pick.contains("tavern"):
+			base_w = 1.3
+		elif pick.contains("market"):
+			base_w = 1.8
+		elif pick.contains("barracks"):
+			base_w = 1.5
+		model(pick, Vector3(cx, 0, cz), (minf(w, d) - 0.6) / base_w, mrot, true)
+		block_rect(x0, z0, x1, z1)
+		return
 	if prop("house2" if (x0 + z0) % 2 == 1 and Art.tex("props/house2") else "house", Vector3(x1 - 1.0, 0, z1 - 1.0), maxf(w, d) * 1.5, w * 0.42):
 		block_rect(x0, z0, x1, z1)
 		return

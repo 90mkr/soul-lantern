@@ -1,0 +1,265 @@
+class_name ModelActor
+extends Humanoid
+## 입체 모형 캐릭터를 「도트처럼」 그린다.
+## 모형은 자기만의 작은 화면(SubViewport) 안에서 저해상도로 찍히고,
+## 그 화면을 큰 세상에 카메라를 바라보는 판으로 세운다 → 8방향·부드러운 동작인데 겉보기는 도트.
+## Humanoid와 같은 창구(moving, blocking, play_attack, die …)를 쓰므로 그대로 갈아 끼운다.
+
+const DIR := "res://assets/models/chars/"
+
+## 캐릭터 묶음: 모형 파일, 남길 부품, 덧붙일 무기, 키(m), 동작 이름
+const SETS := {
+	"knight": {"file": "Knight", "keep": ["1H_Sword", "Round_Shield"], "h": 1.8},
+	"rogue": {"file": "Rogue", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"]},
+	"skeleton": {"file": "Skeleton_Warrior", "h": 1.75, "add_r": "Skeleton_Blade", "add_l": "Skeleton_Shield_Small_A", "idle": "Idle_Combat", "run": "Running_C"},
+	"thief": {"file": "Skeleton_Minion", "h": 1.6, "add_r": "Skeleton_Axe", "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.86, 0.8, 1.0)},
+	"boss": {"file": "Skeleton_Warrior", "h": 4.4, "add_r": "Skeleton_Axe", "add_l": "Skeleton_Shield_Small_A", "idle": "Idle_Combat", "run": "Walking_D_Skeletons", "tint": Color(0.82, 0.92, 1.1), "px": 132},
+}
+
+## 도트 굵기: 키 1m당 화면 점 수. 작을수록 거친 도트.
+const TEXELS_PER_M := 24.0
+
+var set_name := ""
+var conf: Dictionary = {}
+var height := 1.8
+var vp: SubViewport
+var cam: Camera3D
+var model: Node3D
+var anim: AnimationPlayer
+var quad: MeshInstance3D
+var qmat: ShaderMaterial
+var shadow: MeshInstance3D
+var key_light: DirectionalLight3D
+var fill_light: DirectionalLight3D
+var world_env: WorldEnvironment
+var view_size := 3.2
+var cur := ""
+var lock_t := 0.0          # 공격·맞기 같은 한 번짜리 동작이 끝날 때까지 남은 시간
+var combo_i := 0
+
+static var _models: Dictionary = {}
+static var _shader: Shader
+
+static func available(n: String) -> bool:
+	return SETS.has(n) and ResourceLoader.exists(DIR + String(SETS[n]["file"]) + ".glb")
+
+static func _scene(file: String, ext := ".glb") -> PackedScene:
+	var p := DIR + file + ext
+	if not _models.has(p):
+		_models[p] = load(p) if ResourceLoader.exists(p) else null
+	return _models[p]
+
+func setup(_c: Dictionary) -> void:
+	pass
+
+func setup_model(n: String) -> void:
+	set_name = n
+	conf = SETS[n]
+	height = float(conf["h"])
+	base_s = height / 1.7
+	view_size = height * 1.75
+	var px := int(conf.get("px", int(view_size * TEXELS_PER_M)))
+	# 작은 화면 (자기만의 세상)
+	vp = SubViewport.new()
+	vp.own_world_3d = true
+	vp.transparent_bg = true
+	vp.size = Vector2i(px, px)
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.positional_shadow_atlas_size = 0
+	add_child(vp)
+	# 모형
+	var ps := _scene(String(conf["file"]))
+	model = ps.instantiate() as Node3D
+	vp.add_child(model)
+	var keep: Array = conf.get("keep", [])
+	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		if m.get_parent() is BoneAttachment3D and not String(m.name).contains("Helmet") and not String(m.name).contains("Cape") and not keep.has(String(m.name)):
+			m.visible = false
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sk: Skeleton3D = model.find_child("Skeleton3D", true, false)
+	if sk:
+		if conf.has("add_r"):
+			_attach(sk, "handslot.r", String(conf["add_r"]))
+		if conf.has("add_l"):
+			_attach(sk, "handslot.l", String(conf["add_l"]))
+	# 키 맞추기
+	var a := Zone._node_aabb(model, Transform3D())
+	var ms := height / maxf(0.1, a.size.y)
+	model.scale = Vector3(ms, ms, ms)
+	anim = model.find_child("AnimationPlayer", true, false)
+	for an: String in [_idle(), _run(), "Blocking"]:
+		if anim and anim.has_animation(an):
+			anim.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+	# 조명 (손그림풍 배경과 어울리게: 따뜻한 주광 + 푸른 보조광)
+	key_light = DirectionalLight3D.new()
+	key_light.light_color = Color(1.0, 0.94, 0.84)
+	key_light.light_energy = 1.05
+	vp.add_child(key_light)
+	fill_light = DirectionalLight3D.new()
+	fill_light.light_color = Color(0.62, 0.72, 0.95)
+	fill_light.light_energy = 0.35
+	vp.add_child(fill_light)
+	world_env = WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.78, 0.76, 0.82)
+	env.ambient_light_energy = 0.55
+	world_env.environment = env
+	vp.add_child(world_env)
+	cam = Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = view_size
+	cam.near = 0.05
+	cam.far = 60.0
+	vp.add_child(cam)
+	# 큰 세상에 세우는 판
+	if _shader == null:
+		_shader = load("res://scripts/actors/pixel_actor.gdshader")
+	qmat = ShaderMaterial.new()
+	qmat.shader = _shader
+	qmat.set_shader_parameter("tex", vp.get_texture())
+	qmat.set_shader_parameter("texel", Vector2(1.0 / px, 1.0 / px))
+	qmat.set_shader_parameter("tint", conf.get("tint", Color(1, 1, 1)))
+	var qm := QuadMesh.new()
+	qm.size = Vector2(view_size, view_size)
+	quad = MeshInstance3D.new()
+	quad.mesh = qm
+	quad.material_override = qmat
+	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	quad.position = Vector3(0, _center_y(), 0)
+	add_child(quad)
+	shadow = Art.fan(height * 0.24, 360.0, Color(0, 0, 0, 0.36))
+	shadow.scale = Vector3(1.0, 1.0, 0.6)
+	shadow.position.y = 0.03
+	add_child(shadow)
+	_play(_idle())
+
+func _center_y() -> float:
+	return height * 0.5
+
+func _attach(sk: Skeleton3D, bone: String, file: String) -> void:
+	var ps := _scene(file, ".gltf")
+	if ps == null or sk.find_bone(bone) < 0:
+		return
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = bone
+	sk.add_child(ba)
+	ba.add_child(ps.instantiate())
+
+func _idle() -> String:
+	return String(conf.get("idle", "Idle"))
+
+func _run() -> String:
+	return String(conf.get("run", "Running_A"))
+
+func _play(n: String, speed := 1.0, blend := 0.12) -> void:
+	if anim == null or not anim.has_animation(n):
+		return
+	if cur == n and anim.is_playing() and lock_t <= 0.0:
+		anim.speed_scale = speed
+		return
+	cur = n
+	anim.play(n, blend)
+	anim.speed_scale = speed
+
+func _one_shot(n: String, dur: float, speed: float) -> void:
+	if anim == null or not anim.has_animation(n):
+		return
+	cur = n
+	anim.play(n, 0.05)
+	anim.seek(0.0, true)
+	anim.speed_scale = speed
+	lock_t = dur
+
+func set_lit(dark: bool) -> void:
+	if key_light == null:
+		return
+	key_light.light_energy = 0.75 if dark else 1.05
+	key_light.light_color = Color(0.72, 0.86, 1.0) if dark else Color(1.0, 0.94, 0.84)
+	(world_env.environment as Environment).ambient_light_energy = 0.42 if dark else 0.55
+
+func play_attack(dur: float) -> void:
+	var list: Array = conf.get("attacks", ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Chop", "1H_Melee_Attack_Slice_Horizontal"])
+	var n: String = list[combo_i % list.size()]
+	combo_i += 1
+	# 칼이 닿는 순간(동작의 약 40%)이 실제 판정 시간(dur)과 맞도록 빠르기를 맞춘다
+	var len := anim.get_animation(n).length if anim and anim.has_animation(n) else 1.0
+	var spd := clampf((len * 0.4) / maxf(0.06, dur), 1.0, 4.0)
+	_one_shot(n, len / spd, spd)
+
+func play_spin() -> void:
+	_one_shot("2H_Melee_Attack_Spin", 0.5, 2.4 / 0.5)
+
+func flash() -> void:
+	flash_t = 0.1
+
+func hit_react(power: float) -> void:
+	punch = maxf(punch, power)
+	if lock_t <= 0.0 and not dead:
+		_one_shot("Hit_A" if randf() < 0.5 else "Hit_B", 0.3, 2.2)
+
+func die() -> void:
+	dead = true
+	dead_t = 0.0
+	_one_shot("Death_A", 99.0, 1.4)
+
+func revive() -> void:
+	dead = false
+	dead_t = 0.0
+	lock_t = 0.0
+	qmat.set_shader_parameter("dim", 0.0)
+	_play(_idle(), 1.0, 0.0)
+
+func set_flame_scale(_s: float) -> void:
+	pass
+
+func _process(delta: float) -> void:
+	if vp == null:
+		return
+	# 작은 화면 카메라를 큰 화면 카메라와 같은 각도로
+	var main_cam := get_viewport().get_camera_3d()
+	var cb := main_cam.global_transform.basis if main_cam else Basis.from_euler(Vector3(deg_to_rad(-42), deg_to_rad(45), 0))
+	var tgt := Vector3(0, _center_y() / maxf(0.01, model.scale.y) * model.scale.y, 0)
+	cam.global_transform = Transform3D(cb, tgt + cb.z * 20.0)
+	key_light.global_transform.basis = cb * Basis.from_euler(Vector3(deg_to_rad(-30), deg_to_rad(-40), 0))
+	fill_light.global_transform.basis = cb * Basis.from_euler(Vector3(deg_to_rad(-10), deg_to_rad(150), 0))
+	# 모형이 캐릭터가 보는 방향을 따라 돈다
+	model.rotation.y = global_rotation.y
+	# 맞을 때 찌그러짐
+	var sq := Vector3.ONE
+	if punch > 0.0:
+		punch = maxf(0.0, punch - delta * 6.5)
+		var pw := punch * punch
+		sq = Vector3(1.0 + 0.22 * pw, 1.0 - 0.16 * pw, 1.0 + 0.22 * pw)
+	var ms := height / maxf(0.1, _base_h())
+	model.scale = sq * ms
+	# 번쩍임
+	if flash_t > 0.0:
+		flash_t -= delta
+	qmat.set_shader_parameter("flash", 1.0 if flash_t > 0.0 else 0.0)
+	if dead:
+		dead_t += delta
+		qmat.set_shader_parameter("dim", minf(1.0, maxf(0.0, dead_t - 0.5) / 0.6))
+		shadow.scale = Vector3(1.0, 1.0, 0.6) * maxf(0.4, 1.0 - dead_t)
+		return
+	if lock_t > 0.0:
+		lock_t -= delta
+		if lock_t > 0.0:
+			return
+	if blocking:
+		_play("Blocking", 1.0, 0.08)
+	elif moving:
+		_play(_run(), 1.15)
+	else:
+		_play(_idle())
+
+var _bh := -1.0
+func _base_h() -> float:
+	if _bh < 0.0:
+		var keep := model.scale
+		model.scale = Vector3.ONE
+		_bh = Zone._node_aabb(model, Transform3D()).size.y
+		model.scale = keep
+	return _bh

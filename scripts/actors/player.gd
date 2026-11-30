@@ -53,6 +53,13 @@ func setup(m: Node) -> void:
 func rebuild_visual() -> void:
 	if vis:
 		vis.queue_free()
+	var mset := "rogue" if int(Game.p.get("gender", 0)) == 1 else "knight"
+	if ModelActor.available(mset):
+		var ma := ModelActor.new()
+		add_child(ma)
+		ma.setup_model(mset)
+		vis = ma
+		return
 	var set_name := "hero_f" if int(Game.p.get("gender", 0)) == 1 else "hero_m"
 	if SpriteActor.available(set_name):
 		var sa := SpriteActor.new()
@@ -79,6 +86,8 @@ func refresh_light() -> void:
 	vis.set_flame_scale(minf(1.8, 1.0 + lv * 0.05) * k)
 	if vis is SpriteActor:
 		(vis as SpriteActor).set_lit(dark)
+	elif vis is ModelActor:
+		(vis as ModelActor).set_lit(dark)
 	light.visible = dark
 
 func atk_mult() -> float:

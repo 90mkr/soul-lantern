@@ -54,7 +54,7 @@ func build() -> void:
 	add_interact(Vector3(22.8, 0, 18.5), 2.0, "사제와 대화", _talk_priest)
 
 	# 대장간
-	house(7, 9, 13, 14, WALL, ROOF2)
+	house(7, 9, 13, 14, WALL, ROOF2, 2.4, "village/building_blacksmith_blue")
 	if not art: put(Art.box(Vector3(1.0, 0.8, 1.0), Color(1.0, 0.45, 0.15), 2.5), Vector3(13.8, 0.4, 12.5))
 	set_block(13, 12, true)
 	var fl := OmniLight3D.new()
@@ -66,7 +66,7 @@ func build() -> void:
 	add_interact(Vector3(12.5, 0, 15.0), 2.0, "대장장이와 대화", _talk_smith)
 
 	# 잡화점
-	house(27, 9, 33, 14, WALL2, ROOF)
+	house(27, 9, 33, 14, WALL2, ROOF, 2.4, "village/building_tavern_red")
 	if not art: put(Art.box(Vector3(2.4, 0.7, 0.8), Color(0.36, 0.26, 0.18)), Vector3(29.5, 0.35, 14.6))
 	if not art: put(Art.box(Vector3(0.3, 0.3, 0.3), Color(0.8, 0.2, 0.2)), Vector3(28.8, 0.85, 14.6))
 	if not art: put(Art.box(Vector3(0.3, 0.3, 0.3), Color(0.3, 0.5, 0.9)), Vector3(29.4, 0.85, 14.6))
@@ -161,7 +161,64 @@ func build() -> void:
 	barrel(Vector3(33.6, 0, 9.5))
 	fence(3, 28.2, 8, 28.2)
 	fence(31, 28.2, 36, 28.2)
-	if art:
+	if Zone.has_models():
+		# 등불 신전: 돌 단 위의 제단과 영혼 불꽃
+		put(Art.cyl(2.3, 0.3, Color(0.62, 0.63, 0.66)), Vector3(20.5, 0.15, 16.5))
+		put(Art.cyl(1.6, 0.3, Color(0.7, 0.71, 0.74)), Vector3(20.5, 0.45, 16.5))
+		model("grave/shrine_candles", Vector3(20.5, 0.6, 16.5), 1.25, 45.0)
+		var orb := Art.ball(0.42, Color(0.55, 0.85, 1.0), 1.25)
+		var om := StandardMaterial3D.new()
+		om.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		om.albedo_color = Color(0.62, 0.9, 1.0)
+		orb.material_override = om
+		put(orb, Vector3(20.5, 3.35, 16.5))
+		var ol := OmniLight3D.new()
+		ol.light_color = Color(0.55, 0.82, 1.0)
+		ol.light_energy = 0.8
+		ol.omni_range = 5.0
+		put(ol, Vector3(20.5, 3.4, 16.5))
+		for la: float in [45.0, 135.0, 225.0, 315.0]:
+			model("grave/lantern_standing", Vector3(20.5 + cos(deg_to_rad(la)) * 1.95, 0.3, 16.5 + sin(deg_to_rad(la)) * 1.95), 0.8, la)
+		# 서고 탑
+		model("village/building_tower_A_blue", Vector3(32, 0, 22), 4.2, 0.0, true)
+		# 미궁 입구: 지하 묘당과 무너진 성당
+		model("grave/crypt", Vector3(20.5, 0, 1.2), 0.82, 0.0)
+		model("village/building_destroyed", Vector3(15.0, 0, 3.5), 3.6, 0.0, true)
+		model("village/building_church_blue", Vector3(26.0, 0, 3.4), 4.6, 0.0, true)
+		model("grave/pillar", Vector3(17.6, 0, 6.6), 0.8)
+		model("grave/pillar", Vector3(23.4, 0, 6.6), 0.8)
+		# 남문
+		model("grave/arch_gate", Vector3(20.5, 0, 35.6), 1.15, 0.0)
+		fence(8, 35.6, 17.6, 35.6)
+		fence(23.4, 35.6, 33, 35.6)
+		# 대장간 앞마당
+		model("village/weaponrack", Vector3(13.9, 0, 13.6), 5.0, -30.0)
+		model("village/resource_lumber", Vector3(6.2, 0, 15.0), 3.0, 20.0)
+		model("village/wheelbarrow", Vector3(9.5, 0, 15.2), 4.0, 120.0)
+		model("village/bucket_water", Vector3(13.2, 0, 14.6), 5.0)
+		# 잡화점 앞 가판
+		model("village/tent", Vector3(29.6, 0, 15.0), 3.4, 0.0)
+		model("village/crate_long_A", Vector3(28.4, 0, 15.6), 4.0, 10.0)
+		model("village/crate_open", Vector3(30.6, 0, 15.7), 4.0, -15.0)
+		model("village/sack", Vector3(27.6, 0, 15.2), 5.0, 40.0)
+		# 창고 옆 짐
+		model("village/crate_A_big", Vector3(10.6, 0, 21.2), 4.4, 10.0)
+		model("village/crate_B_big", Vector3(10.7, 0, 22.3), 4.4, -8.0)
+		model("village/crate_A_small", Vector3(10.6, 0.92, 21.7), 4.4, 30.0)
+		model("village/barrel", Vector3(10.6, 0, 23.4), 4.6)
+		model("village/pallet", Vector3(11.4, 0, 20.4), 4.0, 15.0)
+		# 훈련터
+		for i in 3:
+			model("village/target", Vector3(13.5 + i * 2.0, 0, 30.5), 5.0, 180.0)
+		model("village/weaponrack", Vector3(18.2, 0, 28.0), 5.0, 90.0)
+		# 광장 꾸밈
+		model("grave/bench", Vector3(16.4, 0, 21.5), 0.8, 90.0)
+		model("grave/bench", Vector3(24.6, 0, 21.5), 0.8, -90.0)
+		model("village/building_well_blue", Vector3(24.6, 0, 26.0), 3.2, 0.0, true)
+		set_block(24, 25, true)
+		set_block(24, 26, true)
+		prop("board", Vector3(26.6, 0, 26.9), 2.6, 0.7)
+	elif art:
 		prop("shrine", Vector3(21.9, 0, 17.9), 5.2, 1.6)
 		prop("library", Vector3(33.6, 0, 23.6), 8.5, 1.6)
 		prop("crypt", Vector3(22.6, 0, 4.4), 8.5, 2.4)
@@ -176,10 +233,14 @@ func build() -> void:
 			prop("dummy", Vector3(13.5 + i * 2.0, 0, 30.5), 2.1, 0.35, i == 1)
 		prop("lantern", Vector3(18.0, 0, 35.5), 2.8, 0.35)
 		prop("lantern", Vector3(23.0, 0, 35.5), 2.8, 0.35)
-	if prop("tower", Vector3(8.5, 0, 12.0), 7.0, 1.2):
+	if not Zone.has_models() and prop("tower", Vector3(8.5, 0, 12.0), 7.0, 1.2):
 		block_rect(7, 11, 10, 13)
 	for rp: Vector3 in [Vector3(14.3, 0, 22.6), Vector3(24.6, 0, 13.4), Vector3(9.5, 0, 19.6), Vector3(27.0, 0, 28.5)]:
-		if prop("rock", rp, 1.5, 0.7, int(rp.x) % 2 == 0):
+		if Zone.has_models():
+			model("village/rock_single_E", rp, 4.0, rp.x * 40.0)
+			model("village/rock_single_C", rp + Vector3(0.9, 0, 0.3), 3.0, rp.z * 30.0)
+			set_block(int(rp.x), int(rp.z), true)
+		elif prop("rock", rp, 1.5, 0.7, int(rp.x) % 2 == 0):
 			set_block(int(rp.x), int(rp.z), true)
 	# 가로등
 	lamp(Vector3(15.5, 0, 19.5), true)
