@@ -163,7 +163,7 @@ static func tex_mat(name: String, tint: Color, tile_m := 2.0, vcol := false) -> 
 	m.albedo_color = tint
 	if t:
 		m.albedo_texture = t
-		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		m.uv1_triplanar = true
 		m.uv1_world_triplanar = true
 		m.uv1_scale = Vector3.ONE / tile_m

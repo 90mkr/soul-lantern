@@ -1,7 +1,7 @@
 extends Node
 ## 게임 진행 총괄: 화면(저해상도 3D → 도트 느낌으로 확대), 지역 전환, 전투 판정, 전리품, 카메라.
 
-const SHRINK := 2          # 3D 화면을 1/2 해상도로 그려 도트 느낌을 낸다
+const SHRINK := 1          # 원래 해상도로 선명하게 그린다 (2로 하면 절반 해상도 도트 느낌)
 const CAM_DIST := 30.0
 const CAM_YAW := 45.0      # 대각선에서 내려다보는 시점
 
@@ -62,14 +62,14 @@ func _build_view() -> void:
 	svc = SubViewportContainer.new()
 	svc.stretch = true
 	svc.stretch_shrink = SHRINK
-	svc.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	svc.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	svc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(svc)
 	sv = SubViewport.new()
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	sv.handle_input_locally = false
-	sv.msaa_3d = Viewport.MSAA_DISABLED
+	sv.msaa_3d = Viewport.MSAA_4X
 	svc.add_child(sv)
 	cam = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL

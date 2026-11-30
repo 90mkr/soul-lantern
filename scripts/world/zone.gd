@@ -132,8 +132,8 @@ func prop(pname: String, pos: Vector3, height: float, shadow_r := 0.6, flip := f
 	var sp := Sprite3D.new()
 	sp.texture = t
 	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	sp.shaded = false
 	sp.flip_h = flip
 	sp.pixel_size = height / float(t.get_height())
@@ -155,6 +155,9 @@ func tree(pos: Vector3, h := 3.0, tone := 0.0) -> void:
 	set_block(int(pos.x), int(pos.z), true)
 
 func dead_tree(pos: Vector3, h := 3.0) -> void:
+	if prop("pillar", pos, 2.2, 0.5, int(pos.z) % 2 == 0):
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	var c := Color(0.45, 0.36, 0.3)
 	put(Art.box(Vector3(0.26, h, 0.26), c), pos + Vector3(0, h * 0.5, 0))
 	var b1 := Art.box(Vector3(1.2, 0.13, 0.13), c)
@@ -194,12 +197,18 @@ func fence(x0: float, z0: float, x1: float, z1: float) -> void:
 		put(Art.box(size, wood), mid + Vector3(0, y, 0))
 
 func barrel(pos: Vector3) -> void:
+	if prop("crates", pos, 1.5, 0.6, int(pos.x) % 2 == 0):
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	put(Art.cyl(0.3, 0.7, Color(0.6, 0.42, 0.26)), pos + Vector3(0, 0.35, 0))
 	put(Art.cyl(0.31, 0.06, Color(0.35, 0.35, 0.38)), pos + Vector3(0, 0.56, 0))
 	put(Art.cyl(0.31, 0.06, Color(0.35, 0.35, 0.38)), pos + Vector3(0, 0.16, 0))
 	set_block(int(pos.x), int(pos.z), true)
 
 func tombstone(pos: Vector3) -> void:
+	if prop("grave", pos, 1.15, 0.3, randf() < 0.5):
+		set_block(int(pos.x), int(pos.z), true)
+		return
 	var c := Color(0.72, 0.73, 0.76).darkened(randf() * 0.12)
 	var t := Art.box(Vector3(0.5, 0.75, 0.16), c)
 	t.rotation.z = randf_range(-0.08, 0.08)
@@ -213,7 +222,7 @@ func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.
 	var d := float(z1 - z0)
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
-	if prop("house", Vector3(x1 - 1.0, 0, z1 - 1.0), maxf(w, d) * 1.5, w * 0.42, (x0 + z0) % 2 == 1):
+	if prop("house2" if (x0 + z0) % 2 == 1 and Art.tex("props/house2") else "house", Vector3(x1 - 1.0, 0, z1 - 1.0), maxf(w, d) * 1.5, w * 0.42):
 		block_rect(x0, z0, x1, z1)
 		return
 	var wood := Color(0.42, 0.29, 0.2)
