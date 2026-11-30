@@ -739,6 +739,15 @@ func _autotest() -> void:
 	await _wait(0.5)
 	if not Game.has_character:
 		await _shot("00_create")
+		hud._c_gender = 1
+		hud._c_hair = 5
+		hud._c_pose = 1
+		hud.show_create()
+		await _wait(0.3)
+		await _shot("00b_create")
+		hud._c_gender = 0
+		hud._c_hair = 4
+		hud._c_pose = 0
 		hud.close_modal()
 		Game.new_character("모험가", 0, 0)
 		start_game()

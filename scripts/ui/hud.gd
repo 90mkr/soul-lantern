@@ -567,10 +567,7 @@ func _open_modal(panel: Control, kind := "") -> void:
 func _center(panel: Control) -> void:
 	if not is_instance_valid(panel):
 		return
-	if modal_kind == "create" and not (panel is PanelContainer):
-		var pc: Control = panel.get_child(panel.get_child_count() - 1)
-		pc.reset_size()
-		pc.position = Vector2(size.x - pc.size.x - 60, (size.y - pc.size.y) * 0.5)
+	if modal_kind == "create":
 		return
 	panel.reset_size()
 	panel.position = ((size - panel.size) * 0.5).max(Vector2(8, 8))
@@ -817,95 +814,227 @@ var _c_name: LineEdit
 var _c_gender := 0
 var _c_hair := 0
 
+var _c_pose := 0
+
+func _section(parent: Control, title: String) -> void:
+	var l := Label.new()
+	l.text = title
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", font_b)
+	l.add_theme_font_size_override("font_size", 19)
+	parent.add_child(l)
+	var line := ColorRect.new()
+	line.color = Color(1, 1, 1, 0.28)
+	line.custom_minimum_size = Vector2(0, 1)
+	parent.add_child(line)
+
+func _side_panel(w: float) -> Array:
+	var pc := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.05, 0.06, 0.09, 0.62)
+	st.set_corner_radius_all(10)
+	st.set_content_margin_all(20)
+	pc.add_theme_stylebox_override("panel", st)
+	pc.custom_minimum_size = Vector2(w, 0)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	pc.add_child(vb)
+	return [pc, vb]
+
+func _pill(b: Button, selected: bool, radius := 24) -> void:
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.set_corner_radius_all(radius)
+		sb.bg_color = Color(0.2, 0.42, 0.62, 0.95) if selected else Color(0.1, 0.12, 0.16, 0.9)
+		if stn == "hover" and not selected:
+			sb.bg_color = Color(0.16, 0.2, 0.27, 0.95)
+		if stn == "disabled":
+			sb.bg_color = Color(0.08, 0.09, 0.12, 0.7)
+		sb.border_color = Color(0.75, 0.9, 1.0) if selected else Color(1, 1, 1, 0.22)
+		sb.set_border_width_all(1)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		b.add_theme_stylebox_override(stn, sb)
+
 func show_create() -> void:
-	var pv := _panel("SOUL LANTERN  ·  캐릭터 만들기", 620)
-	var vb: VBoxContainer = pv[1]
-	var intro := Label.new()
-	intro.text = "하늘의 빛이 꺼진 세상.\n당신은 영혼을 담은 랜턴 하나를 들고 어둠의 미궁으로 내려갑니다."
-	intro.add_theme_color_override("font_color", C_DIM)
-	intro.add_theme_constant_override("line_spacing", 6)
-	vb.add_child(intro)
-	var l1 := Label.new()
-	l1.text = "이름"
-	vb.add_child(l1)
-	_c_name = LineEdit.new()
-	_c_name.text = "모험가"
-	_c_name.max_length = 8
-	_c_name.custom_minimum_size = Vector2(0, 48)
-	vb.add_child(_c_name)
-	var l2 := Label.new()
-	l2.text = "성별"
-	vb.add_child(l2)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bgt := Art.tex("ui/bg_create")
+	if bgt == null:
+		bgt = Art.tex("ui/bg_title")
+	if bgt:
+		root.add_child(_cover_img(bgt))
+	else:
+		var solid := ColorRect.new()
+		solid.color = Color(0.1, 0.12, 0.16)
+		solid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		root.add_child(solid)
+	# 위 제목
+	var title := Label.new()
+	title.text = "캐릭터 만들기"
+	title.position = Vector2(40, 24)
+	title.add_theme_font_override("font", font_b)
+	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	title.add_theme_constant_override("outline_size", 8)
+	root.add_child(title)
+	var sub2 := Label.new()
+	sub2.text = "SOUL LANTERN"
+	sub2.position = Vector2(42, 64)
+	sub2.add_theme_font_size_override("font_size", 14)
+	sub2.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
+	sub2.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	sub2.add_theme_constant_override("outline_size", 6)
+	root.add_child(sub2)
+
+	# 가운데: 캐릭터
+	var set_name := "hero_f" if _c_gender == 1 else "hero_m"
+	var poses := ["idle", "attack", "block"]
+	var hair_c: Color = Game.HAIR_COLORS[_c_hair % Game.HAIR_COLORS.size()]
+	var ptex := Art.hair_tex("portraits/%s_%s" % [set_name, poses[_c_pose % 3]], _c_hair, hair_c)
+	var stage := Control.new()
+	stage.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	root.add_child(stage)
+	var shadow := Panel.new()
+	var shs := StyleBoxFlat.new()
+	shs.bg_color = Color(0, 0, 0, 0.38)
+	shs.set_corner_radius_all(40)
+	shadow.add_theme_stylebox_override("panel", shs)
+	shadow.size = Vector2(190, 46)
+	shadow.position = Vector2(-95, 148)
+	stage.add_child(shadow)
+	if ptex:
+		var ch := TextureRect.new()
+		ch.texture = ptex
+		ch.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ch.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ch.size = Vector2(420, 400)
+		ch.position = Vector2(-210, -225)
+		ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stage.add_child(ch)
+	var pose_b := _btn("동작 보기", _next_pose, 130)
+	pose_b.custom_minimum_size = Vector2(130, 40)
+	pose_b.add_theme_font_size_override("font_size", 16)
+	_pill(pose_b, false, 20)
+	pose_b.position = Vector2(150, 96)
+	stage.add_child(pose_b)
+
+	# 왼쪽: 직업·성별
+	var lp := _side_panel(300)
+	var lpc: PanelContainer = lp[0]
+	var lvb: VBoxContainer = lp[1]
+	lpc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	lpc.position = Vector2(60, 0)
+	lpc.grow_vertical = Control.GROW_DIRECTION_BOTH
+	root.add_child(lpc)
+	_section(lvb, "성별")
 	var gh := HBoxContainer.new()
-	gh.add_theme_constant_override("separation", 10)
-	vb.add_child(gh)
-	var gnames := ["남자 검사", "여자 검사"]
+	gh.alignment = BoxContainer.ALIGNMENT_CENTER
+	gh.add_theme_constant_override("separation", 12)
+	lvb.add_child(gh)
+	var gnames := ["남자", "여자"]
 	for i in 2:
-		var b := _btn(gnames[i], _set_gender.bind(i), 180)
-		if i == _c_gender:
-			b.add_theme_stylebox_override("normal", theme.get_stylebox("pressed", "Button"))
-		gh.add_child(b)
-	var l3 := Label.new()
-	l3.text = "머리 색"
-	vb.add_child(l3)
-	var hh := HBoxContainer.new()
-	hh.add_theme_constant_override("separation", 10)
-	vb.add_child(hh)
+		var gb := _btn(gnames[i], _set_gender.bind(i), 110)
+		gb.custom_minimum_size = Vector2(110, 48)
+		_pill(gb, i == _c_gender)
+		gh.add_child(gb)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 6)
+	lvb.add_child(gap)
+	_section(lvb, "직업")
+	var jobs := [["검사", true], ["궁수", false], ["마법사", false]]
+	for j: Array in jobs:
+		var jb := Button.new()
+		jb.focus_mode = Control.FOCUS_NONE
+		jb.custom_minimum_size = Vector2(0, 46)
+		jb.text = String(j[0]) if bool(j[1]) else String(j[0]) + "  ·  준비 중"
+		jb.disabled = not bool(j[1])
+		_pill(jb, bool(j[1]))
+		lvb.add_child(jb)
+	var jd := Label.new()
+	jd.text = "칼과 방패로 싸우는 근접 직업.\n검기를 모아 검신으로 각성합니다."
+	jd.add_theme_font_size_override("font_size", 15)
+	jd.add_theme_color_override("font_color", C_DIM)
+	jd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lvb.add_child(jd)
+
+	# 오른쪽: 머리 색
+	var rp := _side_panel(300)
+	var rpc: PanelContainer = rp[0]
+	var rvb: VBoxContainer = rp[1]
+	rpc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	rpc.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	rpc.grow_vertical = Control.GROW_DIRECTION_BOTH
+	rpc.position.x -= 60
+	root.add_child(rpc)
+	_section(rvb, "머리 색")
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	rvb.add_child(grid)
 	for i in Game.HAIR_COLORS.size():
 		var hb := Button.new()
 		hb.focus_mode = Control.FOCUS_NONE
-		hb.custom_minimum_size = Vector2(64, 50)
+		hb.custom_minimum_size = Vector2(44, 44)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Game.HAIR_COLORS[i]
-		sb.set_corner_radius_all(4)
-		sb.set_border_width_all(1)
-		sb.border_color = C_BLUE if i == _c_hair else Color(0, 0, 0, 0.6)
-		if i == _c_hair:
-			sb.set_border_width_all(1)
-			sb.shadow_color = Color(0.5, 0.82, 1.0, 0.5)
-			sb.shadow_size = 5
-		for st: String in ["normal", "hover", "pressed"]:
-			hb.add_theme_stylebox_override(st, sb)
+		sb.set_corner_radius_all(22)
+		sb.set_border_width_all(1 if i != _c_hair else 3)
+		sb.border_color = Color(1, 1, 1, 0.95) if i == _c_hair else Color(0, 0, 0, 0.55)
+		for stn: String in ["normal", "hover", "pressed"]:
+			hb.add_theme_stylebox_override(stn, sb)
 		hb.pressed.connect(_set_hair.bind(i))
-		hh.add_child(hb)
+		grid.add_child(hb)
 	var note := Label.new()
-	note.text = "직업: 검사 (칼과 방패)  ·  다른 직업은 준비 중"
+	note.text = "머리 모양·옷은 준비 중"
+	note.add_theme_font_size_override("font_size", 14)
 	note.add_theme_color_override("font_color", C_DIM)
-	note.add_theme_font_size_override("font_size", 16)
-	vb.add_child(note)
-	vb.add_child(_btn("미궁으로 떠나기", _create_done))
-	var bgt := Art.tex("ui/bg_title")
-	if bgt:
-		var root := Control.new()
-		root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		root.add_child(_cover_img(bgt))
-		var logo := Label.new()
-		logo.text = "SOUL LANTERN"
-		logo.position = Vector2(56, 44)
-		logo.add_theme_font_override("font", font_b)
-		logo.add_theme_font_size_override("font_size", 64)
-		logo.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
-		logo.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-		logo.add_theme_constant_override("outline_size", 12)
-		root.add_child(logo)
-		var sub2 := Label.new()
-		sub2.text = "소울 랜턴"
-		sub2.position = Vector2(62, 128)
-		sub2.add_theme_font_size_override("font_size", 26)
-		sub2.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
-		sub2.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-		sub2.add_theme_constant_override("outline_size", 8)
-		root.add_child(sub2)
-		var pc: PanelContainer = pv[0]
-		var st := theme.get_stylebox("panel", "PanelContainer").duplicate() as StyleBoxFlat
-		st.bg_color = Color(0.04, 0.05, 0.08, 0.86)
-		pc.add_theme_stylebox_override("panel", st)
-		pc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-		pc.custom_minimum_size = Vector2(520, 0)
-		root.add_child(pc)
-		_open_modal(root, "create")
-		return
-	_open_modal(pv[0], "create")
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rvb.add_child(note)
+
+	# 아래 가운데: 이름과 만들기
+	var bottom := VBoxContainer.new()
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom.position.y -= 34
+	bottom.add_theme_constant_override("separation", 12)
+	root.add_child(bottom)
+	_c_name = LineEdit.new()
+	_c_name.placeholder_text = "이름 (8글자 이내)"
+	_c_name.max_length = 8
+	_c_name.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_c_name.custom_minimum_size = Vector2(300, 46)
+	_c_name.add_theme_color_override("font_color", Color(0.12, 0.14, 0.18))
+	_c_name.add_theme_color_override("font_placeholder_color", Color(0.4, 0.43, 0.5))
+	_c_name.add_theme_color_override("caret_color", Color(0.12, 0.14, 0.18))
+	var ls := StyleBoxFlat.new()
+	ls.bg_color = Color(0.96, 0.97, 0.99, 0.96)
+	ls.set_corner_radius_all(23)
+	ls.set_content_margin_all(10)
+	_c_name.add_theme_stylebox_override("normal", ls)
+	_c_name.add_theme_stylebox_override("focus", ls)
+	bottom.add_child(_c_name)
+	var go := _btn("모험 시작", _create_done, 300)
+	go.custom_minimum_size = Vector2(300, 58)
+	go.add_theme_font_override("font", font_b)
+	go.add_theme_font_size_override("font_size", 24)
+	for stn: String in ["normal", "hover", "pressed"]:
+		var gs := StyleBoxFlat.new()
+		gs.bg_color = Color(0.25, 0.55, 0.68) if stn == "normal" else Color(0.3, 0.63, 0.77)
+		gs.set_corner_radius_all(29)
+		gs.set_border_width_all(1)
+		gs.border_color = Color(0.8, 0.95, 1.0, 0.9)
+		go.add_theme_stylebox_override(stn, gs)
+	bottom.add_child(go)
+	_open_modal(root, "create")
+
+func _next_pose() -> void:
+	var keep := _c_name.text
+	_c_pose += 1
+	show_create()
+	_c_name.text = keep
 
 func _set_gender(i: int) -> void:
 	var keep := _c_name.text

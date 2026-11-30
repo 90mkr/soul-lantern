@@ -180,3 +180,48 @@ static func ball(radius: float, c: Color, squash := 1.0) -> MeshInstance3D:
 	mi.mesh = sm
 	mi.material_override = mat(c)
 	return mi
+
+static var _hair_cache: Dictionary = {}
+
+## 캐릭터 그림의 머리카락 색을 바꾼 그림을 돌려준다 (0번 = 원래 갈색 그대로).
+## 머리 부분(그림 위쪽)의 어두운 갈색 픽셀만 골라 밝기를 유지한 채 새 색으로 칠한다.
+static func hair_tex(path: String, hair_idx: int, color: Color) -> Texture2D:
+	var base := tex(path)
+	if base == null or hair_idx <= 0:
+		return base
+	var key := "%s|%d" % [path, hair_idx]
+	if _hair_cache.has(key):
+		return _hair_cache[key]
+	var img := base.get_image()
+	if img == null:
+		return base
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var w := img.get_width()
+	var h := img.get_height()
+	# 머리 시작 줄: 머리카락 색 픽셀이 처음으로 여러 개 나오는 줄 (치켜든 칼 같은 것은 건너뛴다)
+	var top := h
+	for y in h:
+		var n := 0
+		for x in w:
+			var c0 := img.get_pixel(x, y)
+			var l0 := c0.r * 0.3 + c0.g * 0.59 + c0.b * 0.11
+			if c0.a > 0.5 and l0 < 0.4 and l0 > 0.05 and c0.r > c0.b * 1.2 and c0.r >= c0.g:
+				n += 1
+		if n >= maxi(4, w / 40):
+			top = y
+			break
+	var limit := top + int(float(h) * 0.2)
+	for y in range(top, mini(h, limit)):
+		for x in w:
+			var c := img.get_pixel(x, y)
+			if c.a < 0.5:
+				continue
+			var lum := c.r * 0.3 + c.g * 0.59 + c.b * 0.11
+			if lum < 0.4 and lum > 0.05 and c.r > c.b * 1.2 and c.r >= c.g:
+				var k := lum / 0.22
+				img.set_pixel(x, y, Color(clampf(color.r * k, 0, 1), clampf(color.g * k, 0, 1), clampf(color.b * k, 0, 1), c.a))
+	var t := ImageTexture.create_from_image(img)
+	_hair_cache[key] = t
+	return t

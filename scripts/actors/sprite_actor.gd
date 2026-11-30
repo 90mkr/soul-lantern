@@ -34,6 +34,9 @@ func setup_sprite(set_name: String) -> void:
 	for k: String in ["idle", "walk", "attack", "block"]:
 		if s.has(k):
 			var t := Art.tex("sprites/" + String(s[k]))
+			if t and set_name.begins_with("hero"):
+				var hi := int(Game.p.get("hair", 0)) % Game.HAIR_COLORS.size()
+				t = Art.hair_tex("sprites/" + String(s[k]), hi, Game.HAIR_COLORS[hi])
 			if t:
 				frames[k] = t
 	height = float(s["h"])
