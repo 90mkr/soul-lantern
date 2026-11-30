@@ -103,6 +103,9 @@ func _move(dir: Vector3, speed: float, delta: float) -> void:
 func _process(delta: float) -> void:
 	if dead:
 		dead_t += delta
+		if knock.length() > 0.05:
+			position = zone.slide(position, knock * delta, radius)
+			knock = knock.lerp(Vector3.ZERO, minf(1.0, delta * 6.0))
 		if dead_t > 1.3:
 			queue_free()
 		return
@@ -210,6 +213,7 @@ func _resolve_attack(pl: Player) -> void:
 	if attack_kind == "slam":
 		main.fx_ring(slam_pos, 2.7, Color(1.0, 0.5, 0.3, 0.6), 0.3)
 		main.add_shake(0.35)
+		main.sfx.play("slam")
 		if pl.position.distance_to(slam_pos) < 2.7 + 0.3:
 			pl.take_damage(atk * 1.4, self, false)
 		return
@@ -229,9 +233,11 @@ func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock
 	hp -= dmg
 	show_hp_t = 5.0
 	vis.flash()
-	main.add_floater(position + Vector3(randf_range(-0.2, 0.2), 1.3 * vis.scale.y, 0), str(int(dmg)), Color(1.0, 0.85, 0.3) if crit else Color(1, 1, 1), crit)
+	vis.hit_react(1.0 if (crit or knock_power >= 5.0) else 0.7)
+	main.add_floater(position + Vector3(randf_range(-0.35, 0.35), 1.3 * vis.base_s, 0), (str(int(dmg)) + "!") if crit else str(int(dmg)), Color(1.0, 0.8, 0.25) if crit else Color(1, 1, 1), crit)
 	if not is_boss:
 		knock += from_dir * knock_power
+		stun = maxf(stun, 0.13)
 		if stun_t > 0.0:
 			stun = maxf(stun, stun_t)
 			if state == "windup":
@@ -249,6 +255,7 @@ func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock
 	if hp <= 0.0:
 		dead = true
 		_clear_tele()
+		knock = from_dir * maxf(6.0, knock_power * 1.6) if not is_boss else Vector3.ZERO
 		vis.die()
 		zone.monsters.erase(self)
 		main.on_monster_dead(self)

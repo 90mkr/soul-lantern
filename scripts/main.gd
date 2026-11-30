@@ -20,10 +20,29 @@ var shake := 0.0
 var auto_hunt := false
 var test_auto := false
 var cam_target := Vector3.ZERO
+var cam_kick := Vector3.ZERO
+var sfx: Sfx
+var sparks: Array = []     # {node, vel, t, dur, grav}
+var hitstop_until := 0
+var slowmo_until := 0
+var hurt_flash := 0.0
+# 마우스 조작(PC)
+var move_path: Array = []
+var auto_path: Array = []
+var attack_target: Monster = null
+var pending_interact: Dictionary = {}
+var hover: Monster = null
+var world_hold := false
+var last_hold_ms := 0
+var last_repath_ms := 0
+var marker_pos := Vector3.ZERO
+var marker_t := 9.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	_build_view()
+	sfx = Sfx.new()
+	add_child(sfx)
 	var layer := CanvasLayer.new()
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(layer)
@@ -95,6 +114,14 @@ func goto_zone(id: String, fl := 0) -> void:
 	drops.clear()
 	floaters.clear()
 	fxs.clear()
+	sparks.clear()
+	move_path.clear()
+	auto_path.clear()
+	attack_target = null
+	pending_interact = {}
+	hover = null
+	hitstop_until = 0
+	slowmo_until = 0
 	respawns.clear()
 	match id:
 		"field": zone = FieldZone.new()
@@ -135,7 +162,85 @@ func nearest_monster(pos: Vector3, max_d: float) -> Monster:
 
 func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) -> void:
 	var r := Game.roll(Game.atk() * player.atk_mult(), mult, m.def)
-	m.take_damage(float(r["dmg"]), bool(r["crit"]), dir, stun_t, knock)
+	var crit := bool(r["crit"])
+	var hit_pos := m.position + Vector3(0, 0.95 * m.vis.base_s, 0)
+	var boss := m.is_boss
+	m.take_damage(float(r["dmg"]), crit, dir, stun_t, knock)
+	_hit_feedback(hit_pos, dir, mult >= 1.4, crit, m.dead, boss)
+
+## 타격감: 순간 멈춤 + 화면 흔들림 + 불꽃 + 번쩍임 + 소리를 타격 무게에 맞춰 한꺼번에 준다.
+func _hit_feedback(pos: Vector3, dir: Vector3, heavy: bool, crit: bool, killed: bool, boss: bool) -> void:
+	var d := dir
+	d.y = 0
+	if d.length() < 0.01:
+		d = Vector3(0, 0, 1)
+	d = d.normalized()
+	if crit:
+		fx_impact(pos, Color(1.0, 0.85, 0.4, 1.0), 2.0)
+		fx_sparks(pos, d, 12, Color(1.0, 0.85, 0.4), 8.0)
+		add_shake(0.24)
+		cam_kick += d * 0.34
+		hitstop(0.11)
+		sfx.play("crit")
+	elif heavy:
+		fx_impact(pos, Color(1.0, 0.95, 0.8, 1.0), 1.6)
+		fx_sparks(pos, d, 9, Color(1.0, 0.9, 0.65), 7.0)
+		add_shake(0.18)
+		cam_kick += d * 0.26
+		hitstop(0.085)
+		sfx.play("hit_heavy")
+	else:
+		fx_impact(pos, Color(1.0, 1.0, 1.0, 0.95), 1.1)
+		fx_sparks(pos, d, 5, Color(1.0, 0.95, 0.8), 5.5)
+		add_shake(0.09)
+		cam_kick += d * 0.13
+		hitstop(0.05)
+		sfx.play("hit")
+	if killed:
+		fx_sparks(pos, Vector3.ZERO, 7, Color(0.5, 0.82, 1.0), 2.2, -3.0, 0.75)
+		fx_ring(pos * Vector3(1, 0, 1), 1.5, Color(0.5, 0.82, 1.0, 0.45), 0.3)
+		sfx.play("kill")
+		hitstop(0.12)
+		add_shake(0.2)
+		if boss:
+			slowmo_until = Time.get_ticks_msec() + 1100
+			add_shake(0.7)
+
+func hitstop(sec: float) -> void:
+	hitstop_until = maxi(hitstop_until, Time.get_ticks_msec() + int(sec * 1000.0))
+
+func on_player_hurt(ratio: float) -> void:
+	hurt_flash = clampf(0.45 + ratio * 3.0, 0.45, 1.0)
+	add_shake(0.16 + minf(0.25, ratio * 1.2))
+	hitstop(0.06)
+	sfx.play("hurt")
+
+func fx_impact(pos: Vector3, c: Color, size: float) -> void:
+	var n := Art.flash_quad(Color(c.r, c.g, c.b, 0.8))
+	n.position = pos
+	zone.add_child(n)
+	fxs.append({"node": n, "t": 0.0, "dur": 0.09, "grow": false, "a": 0.8, "s0": size * 0.5, "s1": size * 0.12, "uniform": true})
+	# 가로·세로로 길게 뻗는 빛줄기
+	for k in 2:
+		var st := Art.flash_quad(Color(c.r, c.g, c.b, 0.7))
+		st.position = pos
+		zone.add_child(st)
+		var e := {"node": st, "t": 0.0, "dur": 0.13, "grow": false, "a": 0.7, "streak": k, "len": size * 1.1}
+		st.scale = Vector3(0.1, 0.1, 0.1)
+		fxs.append(e)
+
+func fx_sparks(pos: Vector3, dir: Vector3, count: int, c: Color, speed: float, grav := 16.0, dur := 0.38) -> void:
+	for i in count:
+		var s := randf_range(0.07, 0.15)
+		var n := Art.box(Vector3(s, s, s), c, 3.0)
+		n.material_override = Art.mat(c, 0.0, true)
+		n.position = pos + Vector3(randf_range(-0.15, 0.15), randf_range(-0.2, 0.2), randf_range(-0.15, 0.15))
+		zone.add_child(n)
+		var spread := Vector3(randf_range(-1, 1), randf_range(-0.2, 1.0), randf_range(-1, 1))
+		var v := (dir * randf_range(0.5, 1.2) + spread * 0.6) * speed
+		if grav > 0.0:
+			v.y = absf(v.y) * 0.6 + randf_range(1.0, 3.5)
+		sparks.append({"node": n, "vel": v, "t": 0.0, "dur": dur * randf_range(0.7, 1.2), "grav": grav})
 
 func hit_cone(origin: Vector3, dir: Vector3, rng: float, angle_deg: float, mult: float, stun_t: float, knock: float) -> int:
 	var n := 0
@@ -224,6 +329,8 @@ func _revive() -> void:
 func _on_level_up(_lv: int) -> void:
 	if player:
 		player.refresh_light()
+		sfx.play("levelup")
+		fx_sparks(player.position + Vector3(0, 1.0, 0), Vector3.ZERO, 14, Color(0.55, 0.85, 1.0), 3.0, -4.0, 0.9)
 		fx_ring(player.position, 3.0, Color(0.55, 0.85, 1.0, 0.7), 0.5)
 
 func use_return_scroll() -> void:
@@ -234,12 +341,30 @@ func use_return_scroll() -> void:
 	goto_zone("village")
 	Game.message.emit("귀환 주문서를 사용했습니다.", Color(0.75, 0.85, 1.0))
 
-func fx_slash(pos: Vector3, dir: Vector3, radius: float, angle: float, c: Color) -> void:
-	var n := Art.fan(radius, angle, c)
-	n.position = pos + Vector3(0, 0.1, 0)
+func fx_slash(pos: Vector3, dir: Vector3, radius: float, angle: float, c: Color, side := 1.0, heavy := false) -> void:
+	# 바닥의 범위 표시(옅게)
+	var n := Art.fan(radius, minf(angle, 360.0), Color(c.r, c.g, c.b, c.a * 0.22))
+	n.position = pos + Vector3(0, 0.08, 0)
 	n.rotation.y = atan2(dir.x, dir.z)
 	zone.add_child(n)
-	fxs.append({"node": n, "t": 0.0, "dur": 0.18, "grow": false, "a": c.a})
+	fxs.append({"node": n, "t": 0.0, "dur": 0.16, "grow": false, "a": c.a * 0.22})
+	# 허리 높이에서 휘둘러지는 칼자국
+	var base := atan2(dir.x, dir.z)
+	var sweep := deg_to_rad(70.0 if not heavy else 95.0) * side
+	if angle > 300.0:
+		sweep = TAU * 0.6
+	var arc := Art.arc(radius * 0.98, radius * (0.42 if heavy else 0.3), minf(angle, 340.0) * 0.8, c)
+	arc.position = pos + Vector3(0, 0.95, 0)
+	zone.add_child(arc)
+	fxs.append({"node": arc, "t": 0.0, "dur": 0.2 if heavy else 0.15, "grow": false, "a": c.a, "s0": 0.82, "s1": 1.08, "r0": base + sweep * 0.5, "r1": base - sweep * 0.5})
+	if angle > 300.0:
+		(arc.material_override as StandardMaterial3D).albedo_color.a = c.a * 0.55
+		fxs[fxs.size() - 1]["a"] = c.a * 0.55
+		return
+	var arc2 := Art.arc(radius * 0.8, radius * 0.14, minf(angle, 340.0) * 0.6, Color(1, 1, 1, c.a))
+	arc2.position = pos + Vector3(0, 1.0, 0)
+	zone.add_child(arc2)
+	fxs.append({"node": arc2, "t": 0.0, "dur": 0.12, "grow": false, "a": c.a, "s0": 0.9, "s1": 1.12, "r0": base + sweep * 0.5, "r1": base - sweep * 0.5})
 
 func fx_ring(pos: Vector3, radius: float, c: Color, dur: float) -> void:
 	var n := Art.fan(radius, 360.0, c)
@@ -271,14 +396,51 @@ func nearest_interact() -> Dictionary:
 func _process(delta: float) -> void:
 	if player == null or zone == null:
 		return
+	# 순간 멈춤(타격감)·느린 화면(보스 처치)
+	var now := Time.get_ticks_msec()
+	if now < hitstop_until:
+		Engine.time_scale = 0.04
+	elif now < slowmo_until:
+		Engine.time_scale = 0.3
+	else:
+		Engine.time_scale = 1.0
+	hurt_flash = maxf(0.0, hurt_flash - delta * 2.6)
+	marker_t += delta
 	_update_intent()
 	# 카메라
 	cam_target = cam_target.lerp(player.position, minf(1.0, delta * 8.0))
+	cam_kick = cam_kick.lerp(Vector3.ZERO, minf(1.0, delta * 11.0))
+	if cam_kick.length() > 0.6:
+		cam_kick = cam_kick.normalized() * 0.6
 	var off := Vector3.ZERO
 	if shake > 0.0:
-		shake = maxf(0.0, shake - delta * 1.4)
-		off = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.5
-	cam.position = cam_target + Vector3(0, 0.8, 0) + cam.basis.z * CAM_DIST + cam.basis * off
+		shake = maxf(0.0, shake - delta * 1.9)
+		off = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.55
+	cam.position = cam_target + cam_kick + Vector3(0, 0.8, 0) + cam.basis.z * CAM_DIST + cam.basis * off
+	# 불꽃 조각
+	for sp: Dictionary in sparks.duplicate():
+		var sn: MeshInstance3D = sp["node"]
+		if not is_instance_valid(sn):
+			sparks.erase(sp)
+			continue
+		sp["t"] = float(sp["t"]) + delta
+		var sv2: Vector3 = sp["vel"]
+		sv2.y -= float(sp["grav"]) * delta
+		if float(sp["grav"]) > 0.0:
+			sv2.x *= 1.0 - minf(1.0, delta * 3.0)
+			sv2.z *= 1.0 - minf(1.0, delta * 3.0)
+		sp["vel"] = sv2
+		sn.position += sv2 * delta
+		if sn.position.y < 0.05 and float(sp["grav"]) > 0.0:
+			sn.position.y = 0.05
+			sv2.y = absf(sv2.y) * 0.35
+			sp["vel"] = sv2
+		var sk := float(sp["t"]) / float(sp["dur"])
+		var ss := maxf(0.0, 1.0 - sk * sk)
+		sn.scale = Vector3(ss, ss, ss)
+		if sk >= 1.0:
+			sparks.erase(sp)
+			sn.queue_free()
 	# 효과
 	for f: Dictionary in fxs.duplicate():
 		var node: MeshInstance3D = f["node"]
@@ -288,7 +450,17 @@ func _process(delta: float) -> void:
 		f["t"] = float(f["t"]) + delta
 		var k := clampf(float(f["t"]) / float(f["dur"]), 0.0, 1.0)
 		var m: StandardMaterial3D = node.material_override
-		m.albedo_color.a = float(f["a"]) * (1.0 - k)
+		m.albedo_color.a = float(f["a"]) * (1.0 - k * k)
+		if f.has("s0"):
+			var e := 1.0 - (1.0 - k) * (1.0 - k)
+			var sc := lerpf(float(f["s0"]), float(f["s1"]), e)
+			node.scale = Vector3(sc, sc, sc) if f.has("uniform") else Vector3(sc, 1, sc)
+		if f.has("streak"):
+			var ln := float(f["len"]) * (0.4 + 0.6 * k)
+			var th := 0.09 * (1.0 - k)
+			node.scale = Vector3(ln, th, 1) if int(f["streak"]) == 0 else Vector3(th, ln, 1)
+		if f.has("r0"):
+			node.rotation.y = lerpf(float(f["r0"]), float(f["r1"]), 1.0 - (1.0 - k) * (1.0 - k))
 		if bool(f["grow"]):
 			var s := lerpf(0.35, 1.0, k)
 			node.scale = Vector3(s, 1, s)
@@ -318,9 +490,11 @@ func _pickup(d: Drop) -> void:
 	match d.kind:
 		"gold":
 			Game.add_gold(d.amount)
+			sfx.play("coin", -5.0)
 			add_floater(d.position + Vector3(0, 0.8, 0), "+%d 골드" % d.amount, Color(1.0, 0.85, 0.35), false)
 		"potion":
 			Game.p["potions"] = int(Game.p["potions"]) + 1
+			sfx.play("coin", -5.0, 0.8)
 			Game.changed.emit()
 			add_floater(d.position + Vector3(0, 0.8, 0), "생명 물약", Color(1.0, 0.5, 0.5), false)
 		"item":
@@ -334,38 +508,179 @@ func _pickup(d: Drop) -> void:
 				Game.message.emit("%s 획득" % ItemDB.title(it), ItemDB.color(it))
 			else:
 				return
+			sfx.play("item", -3.0)
 	drops.erase(d)
 	d.queue_free()
 
+# ───────── 마우스 조작(PC): 찍은 곳으로 이동, 몬스터를 찍으면 따라가 공격 ─────────
+func mouse_ground() -> Vector3:
+	var mp := get_viewport().get_mouse_position() / float(SHRINK)
+	var o := cam.project_ray_origin(mp)
+	var d := cam.project_ray_normal(mp)
+	if absf(d.y) < 0.001:
+		return player.position
+	var g := o + d * (-o.y / d.y)
+	g.y = 0
+	return g
+
+func pick_monster(screen_pos: Vector2) -> Monster:
+	var best: Monster = null
+	var bd := 1e9
+	for m: Monster in zone.monsters:
+		var s: float = m.vis.base_s
+		var sp := world_to_screen(m.position + Vector3(0, 0.75 * s, 0))
+		var d := sp.distance_to(screen_pos)
+		if d < 34.0 + 30.0 * s and d < bd:
+			bd = d
+			best = m
+	return best
+
+func _valid_target() -> bool:
+	return attack_target != null and is_instance_valid(attack_target) and not attack_target.dead
+
+func _world_click(screen_pos: Vector2, fresh: bool) -> void:
+	var m := pick_monster(screen_pos) if fresh else null
+	pending_interact = {}
+	if m:
+		attack_target = m
+		move_path.clear()
+		world_hold = false
+		return
+	attack_target = null
+	var g := mouse_ground()
+	for it: Dictionary in zone.interactables:
+		if (it["pos"] as Vector3).distance_to(g) < 1.4:
+			pending_interact = it
+			g = it["pos"]
+			break
+	move_path = zone.find_path(player.position, g, Player.RADIUS)
+	if fresh and not move_path.is_empty():
+		marker_pos = move_path[move_path.size() - 1]
+		marker_t = 0.0
+
+func _follow(path: Array) -> Vector2:
+	while not path.is_empty():
+		var d: Vector3 = path[0] - player.position
+		d.y = 0
+		if d.length() < 0.2:
+			path.pop_front()
+			continue
+		return Vector2(d.x, d.z).normalized()
+	return Vector2.ZERO
+
+func _path_dir() -> Vector2:
+	return _follow(move_path)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if player == null or zone == null or not hud.pc_mode or hud.has_modal() or player.dead:
+		return
+	var mb := event as InputEventMouseButton
+	if mb == null or not mb.pressed:
+		return
+	if mb.button_index != MOUSE_BUTTON_LEFT and mb.button_index != MOUSE_BUTTON_RIGHT:
+		return
+	if hud.point_on_button(mb.position):
+		return
+	world_hold = true
+	last_hold_ms = Time.get_ticks_msec()
+	_world_click(mb.position, true)
+
 func _update_intent() -> void:
 	var it: Dictionary = player.intent
+	it["aim"] = Vector3.ZERO
+	it["aim_atk"] = Vector3.ZERO
 	if hud.has_modal():
 		it["move"] = Vector2.ZERO
 		it["attack"] = false
 		it["block"] = false
+		world_hold = false
 		return
+	var pc: bool = hud.pc_mode
 	var mv: Vector2 = hud.touch_move
 	var attack: bool = hud.attack_held or Input.is_physical_key_pressed(KEY_J)
-	var block: bool = hud.block_held or Input.is_physical_key_pressed(KEY_K) or Input.is_physical_key_pressed(KEY_SPACE) or (hud.pc_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	var block: bool = hud.block_held or Input.is_physical_key_pressed(KEY_K) or Input.is_physical_key_pressed(KEY_SPACE)
+	var manual := false
+	var now := Time.get_ticks_msec()
+	# 방향키 이동(찍어 둔 이동은 취소)
 	if mv.length() < 0.1:
-		var kx := float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
-		var kz := float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
+		var kx := float(Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_LEFT))
+		var kz := float(Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_UP))
 		mv = Vector2(kx, kz)
 		if mv.length() > 1.0:
 			mv = mv.normalized()
-	if mv.length() < 0.1 and not attack and not block and ((auto_hunt and zone.allow_auto) or test_auto) and not player.dead:
+	if mv.length() >= 0.1:
+		move_path.clear()
+		attack_target = null
+		pending_interact = {}
+		manual = true
+	if pc and not player.dead:
+		var mg := mouse_ground()
+		var to_m := mg - player.position
+		to_m.y = 0
+		var aim := to_m.normalized() if to_m.length() > 0.2 else player.facing
+		hover = pick_monster(get_viewport().get_mouse_position())
+		# 누르고 있으면 계속 따라온다
+		var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		if not held:
+			world_hold = false
+		elif world_hold and now - last_hold_ms > 120:
+			last_hold_ms = now
+			_world_click(get_viewport().get_mouse_position(), false)
+		if Input.is_physical_key_pressed(KEY_A):
+			attack = true
+			move_path.clear()
+			attack_target = null
+			it["aim_atk"] = aim
+			manual = true
+		if block:
+			move_path.clear()
+			manual = true
+		if _valid_target():
+			manual = true
+			var d := attack_target.position - player.position
+			d.y = 0
+			var dist := d.length() - attack_target.radius
+			if dist > 1.55:
+				if now - last_repath_ms > 200 or move_path.is_empty():
+					last_repath_ms = now
+					move_path = zone.find_path(player.position, attack_target.position, Player.RADIUS)
+				if mv.length() < 0.1:
+					mv = _path_dir()
+			else:
+				move_path.clear()
+				attack = true
+				it["aim_atk"] = d.normalized() if d.length() > 0.05 else aim
+		else:
+			attack_target = null
+			if not move_path.is_empty() and mv.length() < 0.1:
+				manual = true
+				mv = _path_dir()
+		if not pending_interact.is_empty():
+			var ip: Vector3 = pending_interact["pos"]
+			if player.position.distance_to(ip) <= float(pending_interact["radius"]):
+				move_path.clear()
+				mv = Vector2.ZERO
+				hud.cur_interact = pending_interact
+				pending_interact = {}
+				hud.do_interact()
+				return
+		it["aim"] = aim
+	if mv.length() < 0.1 and not attack and not block and not manual and ((auto_hunt and zone.allow_auto) or test_auto) and not player.dead:
+		it["aim"] = Vector3.ZERO
 		var m := nearest_monster(player.position, 28.0)
 		if m:
-			var d := m.position - player.position
-			d.y = 0
-			var dist := d.length() - m.radius
-			if dist > 1.5:
-				var dn := d.normalized()
-				mv = Vector2(dn.x, dn.z)
+			var d2 := m.position - player.position
+			d2.y = 0
+			var dist2 := d2.length() - m.radius
+			if dist2 > 1.5:
+				if now - last_repath_ms > 250 or auto_path.is_empty():
+					last_repath_ms = now
+					auto_path = zone.find_path(player.position, m.position, Player.RADIUS)
+				mv = _follow(auto_path)
 			else:
 				attack = true
 				for i in 4:
-					if player.skill_cd[i] <= 0.0 and (i != 1 or dist > 0.8):
+					if player.skill_cd[i] <= 0.0 and (i != 1 or dist2 > 0.8):
 						it["skill"] = i
 						break
 				if player.orbs >= 3.0:
@@ -381,13 +696,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == null or not k.pressed or k.echo or player == null or hud.has_modal():
 		return
 	match k.physical_keycode:
-		KEY_1: player.intent["skill"] = 0
-		KEY_2: player.intent["skill"] = 1
-		KEY_3: player.intent["skill"] = 2
-		KEY_4: player.intent["skill"] = 3
-		KEY_Q: player.intent["awaken"] = true
-		KEY_R: player.intent["potion"] = true
-		KEY_E: hud.do_interact()
+		KEY_Q: player.intent["skill"] = 0
+		KEY_W: player.intent["skill"] = 1
+		KEY_E: player.intent["skill"] = 2
+		KEY_R: player.intent["skill"] = 3
+		KEY_D: player.intent["awaken"] = true
+		KEY_1: player.intent["potion"] = true
+		KEY_F: hud.do_interact()
+		KEY_S:
+			move_path.clear()
+			attack_target = null
+			pending_interact = {}
 		KEY_B, KEY_I: hud.show_inventory()
 		KEY_T:
 			if zone.allow_auto:
@@ -417,8 +736,15 @@ func _autotest() -> void:
 		start_game()
 	await _wait(1.0)
 	await _shot("01_village")
-	player.position = Vector3(20.5, 0, 10.5)
-	await _wait(0.8)
+	var t0 := player.position
+	move_path = zone.find_path(player.position, Vector3(20.5, 0, 10.5), Player.RADIUS)
+	print("PATH village n=", move_path.size())
+	marker_pos = Vector3(20.5, 0, 10.5)
+	marker_t = 0.0
+	await _wait(0.2)
+	await _shot("01b_moving")
+	await _wait(5.0)
+	print("MOVE from ", t0, " now ", player.position, " left=", player.position.distance_to(Vector3(20.5, 0, 10.5)))
 	await _shot("02_village_gate")
 	hud.show_inventory()
 	await _wait(0.3)
@@ -437,7 +763,13 @@ func _autotest() -> void:
 	test_auto = true
 	await _wait(1.0)
 	await _shot("06_dungeon_start")
-	await _wait(7.0)
+	var far: Vector3 = zone.random_open(18.0)
+	var tp: Array = zone.find_path(player.position, far, Player.RADIUS)
+	print("PATH dungeon n=", tp.size(), " to ", far)
+	await _wait(5.0)
+	for i in 8:
+		await _wait(0.12)
+		await _shot("07_fight_%d" % i)
 	await _shot("07_dungeon_fight")
 	player.orbs = 3.0
 	await _wait(2.5)

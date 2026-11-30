@@ -173,8 +173,6 @@ func _input(event: InputEvent) -> void:
 				if rb.visible and rb.get_global_rect().grow(6).has_point(e.position):
 					return
 			if pc_mode:
-				btn_touch[e.index] = "attack"
-				attack_held = true
 				return
 			if joy_id == -1 and e.position.x < size.x * 0.5 and e.position.y > 110.0:
 				joy_id = e.index
@@ -199,6 +197,14 @@ func _input(event: InputEvent) -> void:
 				v = v.normalized()
 				joy_pos = joy_origin + v * 72.0
 			touch_move = v
+
+func point_on_button(pos: Vector2) -> bool:
+	var bs := _buttons()
+	for bname: String in bs:
+		var b: Array = bs[bname]
+		if pos.distance_to(b[0]) <= float(b[1]) + 8.0:
+			return true
+	return false
 
 func _press(bname: String) -> void:
 	var p: Player = main.player
@@ -254,7 +260,7 @@ func _process(delta: float) -> void:
 		cur_interact = main.nearest_interact() if modal == null else {}
 		btn_prompt.visible = not cur_interact.is_empty()
 		if btn_prompt.visible:
-			btn_prompt.text = String(cur_interact["label"]) + ("   [E]" if pc_mode else "")
+			btn_prompt.text = String(cur_interact["label"]) + ("   [F]" if pc_mode else "")
 			btn_prompt.size = Vector2(maxf(300.0, btn_prompt.get_minimum_size().x), 58)
 			btn_prompt.position = Vector2((size.x - btn_prompt.size.x) * 0.5, size.y - 150.0)
 	else:
@@ -317,6 +323,11 @@ func _draw() -> void:
 		for i in 4:
 			draw_rect(Rect2(i * 6, i * 6, w - i * 12, h - i * 12), Color(1.0, 0.15, 0.1, (0.2 - i * 0.045) * pulse), false, 6.0)
 
+	if main.hurt_flash > 0.0:
+		for i in 5:
+			draw_rect(Rect2(i * 7, i * 7, w - i * 14, h - i * 14), Color(1.0, 0.1, 0.08, (0.3 - i * 0.055) * main.hurt_flash), false, 7.0)
+	if pc_mode and not p.dead:
+		_draw_mouse_marks()
 	# 이름표(대화 상대·출입구)
 	var see := 9.5 if z.is_dark else 16.0
 	for lb: Dictionary in z.labels:
@@ -336,7 +347,8 @@ func _draw() -> void:
 		var fp: Vector2 = main.world_to_screen(f["pos"]) + Vector2(0, -t * 52.0)
 		var c: Color = f["color"]
 		c.a = clampf(1.6 - t * 1.8, 0.0, 1.0)
-		_txt(fp, String(f["text"]), 30 if bool(f["big"]) else 22, c, 1, true, 6)
+		var pop := 1.0 + 0.9 * maxf(0.0, 1.0 - t / 0.13)
+		_txt(fp, String(f["text"]), int((36.0 if bool(f["big"]) else 22.0) * pop), c, 1, true, 6)
 
 	# 왼쪽 위: 내 정보
 	draw_rect(Rect2(16, 14, 318, 84), Color(0.04, 0.05, 0.075, 0.78))
@@ -387,6 +399,23 @@ func _draw() -> void:
 		_draw_joystick(h)
 	_draw_buttons(p)
 
+func _ground_ring(world: Vector3, radius_px: float, c: Color, width := 2.0) -> void:
+	var sp: Vector2 = main.world_to_screen(world)
+	draw_set_transform(sp, 0.0, Vector2(1.0, 0.55))
+	draw_arc(Vector2.ZERO, radius_px, 0, TAU, 28, c, width, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_mouse_marks() -> void:
+	var tgt: Monster = main.attack_target
+	if tgt != null and is_instance_valid(tgt) and not tgt.dead:
+		_ground_ring(tgt.position, 30.0 + 26.0 * tgt.radius, Color(1.0, 0.3, 0.25, 0.95), 2.5)
+	var hv: Monster = main.hover
+	if hv != null and is_instance_valid(hv) and not hv.dead and hv != tgt:
+		_ground_ring(hv.position, 30.0 + 26.0 * hv.radius, Color(1.0, 0.6, 0.5, 0.6))
+	if main.marker_t < 0.45:
+		var k: float = main.marker_t / 0.45
+		_ground_ring(main.marker_pos, 26.0 * (1.0 - k) + 5.0, Color(0.55, 0.9, 1.0, 1.0 - k), 2.5)
+
 func _draw_joystick(h: float) -> void:
 	var jo := joy_origin if joy_id != -1 else Vector2(150, h - 150)
 	var jp := joy_pos if joy_id != -1 else jo
@@ -394,7 +423,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "W A S D"], ["공격", "마우스 왼쪽 · J"], ["방어", "마우스 오른쪽 · 스페이스"], ["기술", "1  2  3  4"], ["각성·강화", "Q"], ["물약", "R"], ["말 걸기", "E"], ["가방", "B"], ["자동 사냥", "T (들판)"], ["창 닫기", "Esc"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["방어", "스페이스"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["자동 사냥", "T (들판)"]]
 
 func _draw_guide(h: float) -> void:
 	if not show_guide:
@@ -402,9 +431,9 @@ func _draw_guide(h: float) -> void:
 		return
 	var rows := GUIDE.size()
 	var top := h - 30.0 - rows * 22.0
-	draw_rect(Rect2(14, top - 30, 268, rows * 22.0 + 46), Color(0.03, 0.04, 0.06, 0.62))
+	draw_rect(Rect2(14, top - 30, 300, rows * 22.0 + 46), Color(0.03, 0.04, 0.06, 0.62))
 	_txt(Vector2(26, top - 8), "조작 안내", 15, C_BLUE, 0, true)
-	_txt(Vector2(270, top - 8), "F1 숨기기", 12, C_DIM, 2)
+	_txt(Vector2(302, top - 8), "F1 숨기기", 12, C_DIM, 2)
 	for i in rows:
 		var y := top + 18.0 + i * 22.0
 		_txt(Vector2(26, y), String(GUIDE[i][0]), 14, C_DIM)
@@ -448,7 +477,7 @@ func _draw_buttons(p: Player) -> void:
 			draw_circle(oc, 9.0 * sqrt(fill), Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
 		draw_arc(oc, 10, 0, TAU, 20, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
 	if pc_mode:
-		var keys := {"attack": "J", "s0": "1", "s1": "2", "s2": "3", "s3": "4", "block": "Space", "awaken": "Q", "potion": "R"}
+		var keys := {"attack": "A", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "block": "Space", "awaken": "D", "potion": "1"}
 		for bn: String in keys:
 			var bt: Array = bs[bn]
 			_key_badge(Vector2(bt[0]) + Vector2(float(bt[1]) * 0.72, float(bt[1]) * 0.72), keys[bn])

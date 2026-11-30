@@ -74,3 +74,51 @@ static func fan(radius: float, angle_deg: float, c: Color) -> MeshInstance3D:
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+## 칼이 지나간 자국(초승달 모양). +Z 방향을 향하고, 양 끝이 가늘어진다.
+static func arc(outer: float, width: float, angle_deg: float, c: Color) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := maxi(6, int(angle_deg / 9.0))
+	var half := deg_to_rad(angle_deg) * 0.5
+	for i in steps:
+		var u0 := float(i) / float(steps)
+		var u1 := float(i + 1) / float(steps)
+		var a0 := -half + 2.0 * half * u0
+		var a1 := -half + 2.0 * half * u1
+		var i0 := outer - width * sin(PI * u0)
+		var i1 := outer - width * sin(PI * u1)
+		var o0 := Vector3(sin(a0) * outer, 0, cos(a0) * outer)
+		var o1 := Vector3(sin(a1) * outer, 0, cos(a1) * outer)
+		var n0 := Vector3(sin(a0) * i0, 0, cos(a0) * i0)
+		var n1 := Vector3(sin(a1) * i1, 0, cos(a1) * i1)
+		st.add_vertex(n0); st.add_vertex(o1); st.add_vertex(o0)
+		st.add_vertex(n0); st.add_vertex(n1); st.add_vertex(o1)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = glow_mat(c)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+static func glow_mat(c: Color, billboard := false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.no_depth_test = true
+	if billboard:
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.billboard_keep_scale = true
+	return m
+
+## 맞는 순간 번쩍이는 빛(항상 화면을 향한다).
+static func flash_quad(c: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	mi.mesh = q
+	mi.material_override = glow_mat(c, true)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi

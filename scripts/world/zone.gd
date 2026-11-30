@@ -154,3 +154,98 @@ func portal_visual(pos: Vector3, c: Color) -> void:
 	l.light_energy = 1.6
 	l.omni_range = 5.0
 	put(l, pos + Vector3(0, 1.2, 0))
+
+# ───────── 길 찾기 (마우스로 찍어 이동) ─────────
+func line_clear(a: Vector3, b: Vector3, r: float) -> bool:
+	var d := b - a
+	d.y = 0
+	var n := int(ceil(d.length() / 0.25))
+	for i in range(1, n + 1):
+		if not can_stand(a + d * (float(i) / float(n)), r):
+			return false
+	return true
+
+func nearest_open(p: Vector3, from: Vector3) -> Vector3:
+	var gx := int(floor(p.x))
+	var gz := int(floor(p.z))
+	if not is_blocked(gx, gz):
+		return p
+	var best := Vector3.INF
+	var bd := 1e9
+	for dz in range(-4, 5):
+		for dx in range(-4, 5):
+			if not is_blocked(gx + dx, gz + dz):
+				var c := Vector3(gx + dx + 0.5, 0, gz + dz + 0.5)
+				var sc := c.distance_to(p) + c.distance_to(from) * 0.05
+				if sc < bd:
+					bd = sc
+					best = c
+	return best
+
+func find_path(from: Vector3, to: Vector3, r: float) -> Array:
+	var goal := nearest_open(to, from)
+	if goal == Vector3.INF:
+		return []
+	if not can_stand(goal, r):
+		goal = Vector3(floor(goal.x) + 0.5, 0, floor(goal.z) + 0.5)
+	if line_clear(from, goal, r):
+		return [goal]
+	var sx := int(floor(from.x))
+	var sz := int(floor(from.z))
+	var gx := int(floor(goal.x))
+	var gz := int(floor(goal.z))
+	if is_blocked(sx, sz):
+		return []
+	var prev := PackedInt32Array()
+	prev.resize(gw * gh)
+	prev.fill(-1)
+	var start := sz * gw + sx
+	var target := gz * gw + gx
+	prev[target] = target
+	var queue := PackedInt32Array([target])
+	var head := 0
+	var found := false
+	while head < queue.size():
+		var cur := queue[head]
+		head += 1
+		if cur == start:
+			found = true
+			break
+		var cx := cur % gw
+		var cz := cur / gw
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dz == 0:
+					continue
+				var nx := cx + dx
+				var nz := cz + dz
+				if is_blocked(nx, nz):
+					continue
+				if dx != 0 and dz != 0 and (is_blocked(cx + dx, cz) or is_blocked(cx, cz + dz)):
+					continue
+				var ni := nz * gw + nx
+				if prev[ni] == -1:
+					prev[ni] = cur
+					queue.append(ni)
+	if not found:
+		return []
+	var path: Array = []
+	var c := prev[start]
+	var guard := 0
+	while c != target and guard < 4000:
+		path.append(Vector3(c % gw + 0.5, 0, c / gw + 0.5))
+		c = prev[c]
+		guard += 1
+	path.append(goal)
+	# 지그재그를 펴서 곧게 만든다
+	var out: Array = []
+	var cur := from
+	var i := 0
+	while i < path.size():
+		var j := mini(path.size() - 1, i + 14)
+		while j > i and not line_clear(cur, path[j], r):
+			j -= 1
+		out.append(path[j])
+		cur = path[j]
+		i = j + 1
+	return out

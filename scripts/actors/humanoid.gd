@@ -22,6 +22,8 @@ var spin_t := -1.0
 var flash_t := 0.0
 var dead_t := 0.0
 var _flash_mat: StandardMaterial3D
+var base_s := 1.0
+var punch := 0.0
 
 func setup(c: Dictionary) -> void:
 	cfg = c
@@ -32,6 +34,7 @@ func setup(c: Dictionary) -> void:
 	else:
 		_build_human()
 	var s := float(c.get("scale", 1.0))
+	base_s = s
 	scale = Vector3(s, s, s)
 	_flash_mat = StandardMaterial3D.new()
 	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -165,8 +168,11 @@ func play_attack(dur: float) -> void:
 func play_spin() -> void:
 	spin_t = 0.0
 
+func hit_react(power: float) -> void:
+	punch = maxf(punch, power)
+
 func flash() -> void:
-	flash_t = 0.1
+	flash_t = 0.12
 	for mi in parts:
 		mi.material_overlay = _flash_mat
 
@@ -189,6 +195,10 @@ func _process(delta: float) -> void:
 		if flash_t <= 0.0:
 			for mi in parts:
 				mi.material_overlay = null
+	if punch > 0.0:
+		punch = maxf(0.0, punch - delta * 6.5)
+		var pw := punch * punch
+		scale = Vector3(base_s * (1.0 + 0.3 * pw), base_s * (1.0 - 0.22 * pw), base_s * (1.0 + 0.3 * pw))
 	if dead:
 		dead_t += delta
 		body.rotation.x = lerpf(body.rotation.x, -PI * 0.5, minf(1.0, delta * 8.0))
