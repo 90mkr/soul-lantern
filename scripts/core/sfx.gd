@@ -26,7 +26,10 @@ func play(sname: String, vol_db := 0.0, pitch := 1.0, jitter := 0.07) -> void:
 	var p := players[idx]
 	idx = (idx + 1) % players.size()
 	p.stream = streams[sname]
-	p.volume_db = -7.0 + vol_db
+	var vol := float(Game.settings.get("sfx", 0.8))
+	if vol <= 0.01:
+		return
+	p.volume_db = -7.0 + vol_db + linear_to_db(vol / 0.8)
 	p.pitch_scale = maxf(0.3, pitch + randf_range(-jitter, jitter))
 	p.play()
 

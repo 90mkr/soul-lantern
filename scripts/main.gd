@@ -53,8 +53,7 @@ func _ready() -> void:
 	Game.level_up.connect(_on_level_up)
 	if Game.has_character:
 		start_game()
-	else:
-		hud.show_create()
+	hud.show_title()
 	if OS.get_cmdline_user_args().has("--autotest"):
 		_autotest()
 
@@ -383,7 +382,8 @@ func add_floater(pos: Vector3, text: String, c: Color, big: bool) -> void:
 	floaters.append({"pos": pos, "text": text, "color": c, "t": 0.0, "big": big})
 
 func add_shake(v: float) -> void:
-	shake = maxf(shake, v)
+	if bool(Game.settings.get("shake", true)):
+		shake = maxf(shake, v)
 
 func world_to_screen(p: Vector3) -> Vector2:
 	return cam.unproject_position(p) * float(SHRINK)
@@ -720,6 +720,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if zone.allow_auto:
 				hud._toggle_auto()
 		KEY_F1: hud.show_guide = not hud.show_guide
+		KEY_ESCAPE: hud.show_menu()
 
 # ───────── 자동 점검(개발용): 화면을 찍어 확인한다 ─────────
 func _shot(shot_name: String) -> void:
@@ -738,6 +739,9 @@ func _wait(sec: float) -> void:
 func _autotest() -> void:
 	await _wait(0.5)
 	if not Game.has_character:
+		await _shot("00a_title")
+		hud.show_create()
+		await _wait(0.3)
 		await _shot("00_create")
 		hud._c_gender = 1
 		hud._c_hair = 5
@@ -752,6 +756,14 @@ func _autotest() -> void:
 		Game.new_character("모험가", 0, 0)
 		start_game()
 	await _wait(1.0)
+	hud.show_menu()
+	await _wait(0.3)
+	await _shot("00c_menu")
+	hud.show_settings()
+	await _wait(0.3)
+	await _shot("00d_settings")
+	hud.close_modal()
+	await _wait(0.2)
 	await _shot("01_village")
 	var t0 := player.position
 	move_path = zone.find_path(player.position, Vector3(20.5, 0, 10.5), Player.RADIUS)

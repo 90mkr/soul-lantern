@@ -16,7 +16,36 @@ var saver: SaveService
 var p: Dictionary = {}
 var has_character := false
 
+## 기기별 설정(소리·화면). 캐릭터 저장과 따로 보관한다.
+const SETTINGS_PATH := "user://settings.json"
+var settings := {"sfx": 0.8, "shake": true, "guide": true, "fullscreen": false}
+
+func load_settings() -> void:
+	if FileAccess.file_exists(SETTINGS_PATH):
+		var f := FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+		if f:
+			var d: Variant = JSON.parse_string(f.get_as_text())
+			if d is Dictionary:
+				for k: String in settings.keys():
+					if (d as Dictionary).has(k):
+						settings[k] = d[k]
+	apply_settings()
+
+func save_settings() -> void:
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(settings))
+	apply_settings()
+
+func apply_settings() -> void:
+	if OS.has_feature("web") or OS.has_feature("mobile") or DisplayServer.get_name() == "headless":
+		return
+	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if bool(settings["fullscreen"]) else DisplayServer.WINDOW_MODE_WINDOWED
+	if DisplayServer.window_get_mode() != want:
+		DisplayServer.window_set_mode(want)
+
 func _ready() -> void:
+	load_settings()
 	saver = LocalSaveService.new()
 	var d := saver.load_data()
 	if int(d.get("version", 0)) == SAVE_VERSION and d.has("player"):

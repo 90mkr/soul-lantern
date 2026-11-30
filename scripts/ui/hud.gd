@@ -33,6 +33,8 @@ var title_t := 99.0
 var sel_uid := -1
 var pc_mode := not (OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")) and not OS.get_cmdline_user_args().has("--mobile-ui")
 var show_guide := true
+var btn_menu: Button
+var _settings_back := Callable()
 var modal_kind := ""
 var intro: Control
 var intro_img: TextureRect
@@ -46,6 +48,8 @@ func _ready() -> void:
 	font = load("res://fonts/Pretendard-Regular.otf")
 	font_b = load("res://fonts/Pretendard-Bold.otf")
 	theme = _make_theme()
+	btn_menu = _top_button("메뉴", show_menu)
+	show_guide = bool(Game.settings.get("guide", true))
 	btn_bag = _top_button("가방", show_inventory)
 	btn_auto = _top_button("자동 사냥", _toggle_auto)
 	btn_return = _top_button("귀환", _ask_return)
@@ -202,7 +206,7 @@ func _release_all() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = (event as InputEventKey).physical_keycode
-		if modal != null and kc == KEY_ESCAPE and modal_kind != "create":
+		if modal != null and kc == KEY_ESCAPE and modal_kind != "create" and modal_kind != "title":
 			close_modal()
 			get_viewport().set_input_as_handled()
 			return
@@ -226,7 +230,7 @@ func _input(event: InputEvent) -> void:
 					btn_touch[e.index] = bname
 					_press(bname)
 					return
-			for rb: Button in [btn_bag, btn_auto, btn_return, btn_prompt]:
+			for rb: Button in [btn_menu, btn_bag, btn_auto, btn_return, btn_prompt]:
 				if rb.visible and rb.get_global_rect().grow(6).has_point(e.position):
 					return
 			if pc_mode:
@@ -300,6 +304,7 @@ func _process(delta: float) -> void:
 			logs.erase(l)
 	var playing: bool = main.player != null and main.zone != null
 	btn_bag.visible = playing and modal == null
+	btn_menu.visible = playing and modal == null
 	btn_auto.visible = playing and modal == null and main.zone.allow_auto
 	btn_return.visible = playing and modal == null and main.zone.zone_id != "village"
 	if playing:
@@ -308,7 +313,7 @@ func _process(delta: float) -> void:
 			btn_auto.text += "  T"
 			btn_bag.text = "가방  B"
 		var x := size.x - 20.0
-		for b: Button in [btn_bag, btn_return, btn_auto]:
+		for b: Button in [btn_menu, btn_bag, btn_return, btn_auto]:
 			if b.visible:
 				b.size = b.custom_minimum_size
 				x -= b.size.x
@@ -567,7 +572,7 @@ func _open_modal(panel: Control, kind := "") -> void:
 func _center(panel: Control) -> void:
 	if not is_instance_valid(panel):
 		return
-	if modal_kind == "create":
+	if modal_kind == "create" or modal_kind == "title":
 		return
 	panel.reset_size()
 	panel.position = ((size - panel.size) * 0.5).max(Vector2(8, 8))
@@ -816,6 +821,195 @@ var _c_hair := 0
 
 var _c_pose := 0
 
+# ───────── 메뉴 · 설정 · 타이틀 ─────────
+func show_menu() -> void:
+	if main.player == null or main.player.dead:
+		return
+	var pv := _panel("메뉴", 380)
+	var vb: VBoxContainer = pv[1]
+	vb.add_child(_btn("계속하기", close_modal))
+	vb.add_child(_btn("가방", show_inventory))
+	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
+	vb.add_child(_btn("타이틀 화면으로", _to_title))
+	var info := Label.new()
+	info.text = "진행 상황은 자동으로 저장됩니다."
+	info.add_theme_font_size_override("font_size", 14)
+	info.add_theme_color_override("font_color", C_DIM)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(info)
+	_open_modal(pv[0], "menu")
+
+func _to_title() -> void:
+	Game.save()
+	main.auto_hunt = false
+	show_title()
+
+func _toggle_row(parent: Control, label: String, key: String) -> void:
+	var hb := HBoxContainer.new()
+	var l := Label.new()
+	l.text = label
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(l)
+	var on := bool(Game.settings.get(key, false))
+	var b := _btn("켜짐" if on else "꺼짐", _toggle_setting.bind(key), 110)
+	b.custom_minimum_size = Vector2(110, 42)
+	_pill(b, on, 21)
+	hb.add_child(b)
+	parent.add_child(hb)
+
+func _toggle_setting(key: String) -> void:
+	Game.settings[key] = not bool(Game.settings.get(key, false))
+	Game.save_settings()
+	if key == "guide":
+		show_guide = bool(Game.settings["guide"])
+	show_settings(_settings_back)
+
+func show_settings(back := Callable()) -> void:
+	_settings_back = back
+	var pv := _panel("설정", 460)
+	var vb: VBoxContainer = pv[1]
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	var l := Label.new()
+	l.text = "효과음 크기"
+	l.custom_minimum_size = Vector2(120, 0)
+	hb.add_child(l)
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.05
+	sl.value = float(Game.settings.get("sfx", 0.8))
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.custom_minimum_size = Vector2(200, 28)
+	var pct := Label.new()
+	pct.text = "%d%%" % int(sl.value * 100.0)
+	pct.custom_minimum_size = Vector2(56, 0)
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sl.value_changed.connect(_sfx_changed.bind(pct))
+	sl.drag_ended.connect(_sfx_done)
+	hb.add_child(sl)
+	hb.add_child(pct)
+	vb.add_child(hb)
+	_toggle_row(vb, "화면 흔들림", "shake")
+	if pc_mode:
+		_toggle_row(vb, "조작 안내 표시", "guide")
+	if not (OS.has_feature("web") or OS.has_feature("mobile")):
+		_toggle_row(vb, "전체 화면", "fullscreen")
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 4)
+	vb.add_child(sp)
+	vb.add_child(_btn("닫기", _settings_close))
+	_open_modal(pv[0], "settings")
+
+func _sfx_changed(v: float, pct: Label) -> void:
+	Game.settings["sfx"] = v
+	pct.text = "%d%%" % int(v * 100.0)
+
+func _sfx_done(_changed: bool) -> void:
+	Game.save_settings()
+	main.sfx.play("coin")
+
+func _settings_close() -> void:
+	Game.save_settings()
+	if _settings_back.is_valid():
+		_settings_back.call()
+	else:
+		close_modal()
+
+func show_title() -> void:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bgt := Art.tex("ui/bg_create")
+	if bgt == null:
+		bgt = Art.tex("ui/bg_title")
+	if bgt:
+		root.add_child(_cover_img(bgt))
+	var shade := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.02, 0.03, 0.05, 0.86))
+	grad.set_color(1, Color(0.02, 0.03, 0.05, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0, 0.5)
+	gt.fill_to = Vector2(0.62, 0.5)
+	shade.texture = gt
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	var col := VBoxContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	col.grow_vertical = Control.GROW_DIRECTION_BOTH
+	col.position.x = 84
+	col.add_theme_constant_override("separation", 12)
+	root.add_child(col)
+	var small := Label.new()
+	small.text = "영혼을 담은 랜턴 하나로 미궁을 내려가다"
+	small.add_theme_font_size_override("font_size", 17)
+	small.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
+	col.add_child(small)
+	var logo := Label.new()
+	logo.text = "SOUL LANTERN"
+	logo.add_theme_font_override("font", font_b)
+	logo.add_theme_font_size_override("font_size", 76)
+	logo.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	logo.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	logo.add_theme_constant_override("outline_size", 10)
+	col.add_child(logo)
+	var kr := Label.new()
+	kr.text = "소울 랜턴"
+	kr.add_theme_font_size_override("font_size", 28)
+	kr.add_theme_color_override("font_color", Color(0.85, 0.88, 0.95))
+	col.add_child(kr)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 34)
+	col.add_child(gap)
+	if Game.has_character:
+		var cont := _btn("이어하기   Lv.%d %s" % [Game.level(), String(Game.p["name"])], close_modal, 340)
+		cont.add_theme_font_override("font", font_b)
+		cont.add_theme_font_size_override("font_size", 22)
+		cont.custom_minimum_size = Vector2(340, 60)
+		_pill(cont, true, 30)
+		col.add_child(cont)
+	var newb := _btn("새로 시작", _title_new, 340)
+	newb.custom_minimum_size = Vector2(340, 52)
+	_pill(newb, not Game.has_character, 26)
+	col.add_child(newb)
+	var setb := _btn("설정", show_settings.bind(show_title), 340)
+	setb.custom_minimum_size = Vector2(340, 52)
+	_pill(setb, false, 26)
+	col.add_child(setb)
+	if not (OS.has_feature("web") or OS.has_feature("mobile")):
+		var quitb := _btn("게임 종료", _quit_game, 340)
+		quitb.custom_minimum_size = Vector2(340, 52)
+		_pill(quitb, false, 26)
+		col.add_child(quitb)
+	var ver := Label.new()
+	ver.text = "시험판 0.3"
+	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ver.position -= Vector2(24, 16)
+	ver.add_theme_font_size_override("font_size", 14)
+	ver.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+	root.add_child(ver)
+	_open_modal(root, "title")
+
+func _title_new() -> void:
+	if Game.has_character:
+		show_dialog("새로 시작", "지금 캐릭터(Lv.%d %s)는 지워지고 처음부터 다시 시작합니다.\n계속할까요?" % [Game.level(), String(Game.p["name"])], [
+			["새로 시작한다", show_create],
+			["취소", show_title],
+		])
+	else:
+		show_create()
+
+func _quit_game() -> void:
+	Game.save()
+	get_tree().quit()
+
 func _section(parent: Control, title: String) -> void:
 	var l := Label.new()
 	l.text = title
@@ -1028,6 +1222,14 @@ func show_create() -> void:
 		gs.border_color = Color(0.8, 0.95, 1.0, 0.9)
 		go.add_theme_stylebox_override(stn, gs)
 	bottom.add_child(go)
+	var backb := _btn("타이틀로", show_title, 120)
+	backb.custom_minimum_size = Vector2(120, 42)
+	backb.add_theme_font_size_override("font_size", 16)
+	_pill(backb, false, 21)
+	backb.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	backb.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	backb.position += Vector2(-30, 26)
+	root.add_child(backb)
 	_open_modal(root, "create")
 
 func _next_pose() -> void:
