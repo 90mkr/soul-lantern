@@ -122,3 +122,34 @@ static func flash_quad(c: Color) -> MeshInstance3D:
 	mi.material_override = glow_mat(c, true)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+static var _tex: Dictionary = {}
+
+## res://assets/ 아래 그림을 불러온다. 없으면 null (그림이 없을 때는 상자 모형으로 대신 그린다).
+static func tex(path: String) -> Texture2D:
+	if _tex.has(path):
+		return _tex[path]
+	var t: Texture2D = null
+	for ext: String in [".png", ".jpg"]:
+		var full := "res://assets/" + path + ext
+		if ResourceLoader.exists(full):
+			t = load(full)
+			break
+	_tex[path] = t
+	return t
+
+## 바닥·벽용 질감 재질. 세계 좌표 기준으로 반복해서 깐다.
+static func tex_mat(name: String, tint: Color, tile_m := 2.0, vcol := false) -> StandardMaterial3D:
+	var t := tex("tex/" + name)
+	var m := StandardMaterial3D.new()
+	m.roughness = 1.0
+	m.metallic_specular = 0.0
+	m.albedo_color = tint
+	if t:
+		m.albedo_texture = t
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE / tile_m
+	m.vertex_color_use_as_albedo = vcol
+	return m

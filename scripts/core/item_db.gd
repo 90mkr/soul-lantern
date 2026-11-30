@@ -17,6 +17,11 @@ const BASES := {
 	"helm_iron": {"name": "철 투구", "slot": "helm", "def": 2.0, "hp": 14.0},
 }
 
+const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron"}
+
+static func icon(it: Dictionary) -> String:
+	return String(ICONS.get(String(it.get("base", "")), "book"))
+
 static func make(base_id: String, rarity: int, ilvl: int, uid: int) -> Dictionary:
 	var b: Dictionary = BASES[base_id]
 	var scale := (1.0 + 0.14 * float(ilvl - 1)) * (1.35 if rarity >= 1 else 1.0)

@@ -196,8 +196,9 @@ func _build_meshes() -> void:
 					wall_cells.append(Vector2i(x, z))
 				elif near:
 					open_cells.append(Vector2i(x, z))
-	_multi(open_cells, Vector3(1, 0.1, 1), -0.05, Color(0.34, 0.35, 0.42), 0.14)
-	_multi(wall_cells, Vector3(1, 0.55, 1), 0.275, Color(0.5, 0.52, 0.62), 0.12)
+	var textured := Art.tex("tex/dfloor") != null
+	_multi(open_cells, Vector3(1, 0.1, 1), -0.05, Color(1.15, 1.15, 1.2) if textured else Color(0.34, 0.35, 0.42), 0.14, "dfloor")
+	_multi(wall_cells, Vector3(1, 0.55, 1), 0.275, Color(1.3, 1.3, 1.35) if textured else Color(0.5, 0.52, 0.62), 0.12, "dwall")
 
 func _is_wall_cell(x: int, z: int) -> bool:
 	# 사방이 모두 열려 있으면 방 안의 장식물(기둥 등)
@@ -207,7 +208,7 @@ func _is_wall_cell(x: int, z: int) -> bool:
 			open_n += 1
 	return open_n < 4
 
-func _multi(cells: Array[Vector2i], size: Vector3, y: float, base: Color, vary: float) -> void:
+func _multi(cells: Array[Vector2i], size: Vector3, y: float, base: Color, vary: float, tex_name := "") -> void:
 	if cells.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -224,9 +225,6 @@ func _multi(cells: Array[Vector2i], size: Vector3, y: float, base: Color, vary: 
 		mm.set_instance_color(i, base.darkened(h * vary).lightened(float((c.x + c.y) % 2) * 0.02))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	m.metallic_specular = 0.0
+	var m := Art.tex_mat(tex_name, Color(1, 1, 1), 2.0, true)
 	mi.material_override = m
 	add_child(mi)

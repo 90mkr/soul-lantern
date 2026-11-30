@@ -53,6 +53,13 @@ func setup(m: Node) -> void:
 func rebuild_visual() -> void:
 	if vis:
 		vis.queue_free()
+	var set_name := "hero_f" if int(Game.p.get("gender", 0)) == 1 else "hero_m"
+	if SpriteActor.available(set_name):
+		var sa := SpriteActor.new()
+		sa.setup_sprite(set_name)
+		vis = sa
+		add_child(vis)
+		return
 	vis = Humanoid.new()
 	var hair_i := int(Game.p.get("hair", 0)) % Game.HAIR_COLORS.size()
 	vis.setup({

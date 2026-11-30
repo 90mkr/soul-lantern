@@ -85,11 +85,15 @@ func ground(c: Color) -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(gw + 60, gh + 60)
 	mi.mesh = pm
-	mi.material_override = Art.mat(c)
+	mi.material_override = Art.tex_mat("grass", Color(1.25, 1.3, 1.25), 3.0) if Art.tex("tex/grass") else Art.mat(c)
 	put(mi, Vector3(gw * 0.5, 0, gh * 0.5))
 
 func patch(x0: float, z0: float, x1: float, z1: float, c: Color) -> void:
-	put(Art.box(Vector3(x1 - x0, 0.04, z1 - z0), c), Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5))
+	var b := Art.box(Vector3(x1 - x0, 0.04, z1 - z0), c)
+	if Art.tex("tex/cobble"):
+		var k := 2.4 / maxf(0.2, (c.r + c.g + c.b) / 3.0) * 0.36
+		b.material_override = Art.tex_mat("cobble", Color(c.r * k * 2.0, c.g * k * 2.0, c.b * k * 2.0), 2.0)
+	put(b, Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5))
 
 func lamp(pos: Vector3, with_light := false) -> void:
 	put(Art.box(Vector3(0.12, 1.5, 0.12), Color(0.16, 0.16, 0.18)), pos + Vector3(0, 0.75, 0))
@@ -135,9 +139,20 @@ func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.
 	put(Art.box(Vector3(0.6, 0.5, 0.1), Color(1.0, 0.72, 0.35), 1.6), Vector3(cx - w * 0.28, 1.4, z1 - 0.12))
 	block_rect(x0, z0, x1, z1)
 
+const NPC_SPRITES := {"사제": "npc_priest", "대장장이": "npc_smith", "상인": "npc_merchant", "학자": "npc_scholar", "창고지기": "npc_keeper", "교관": "npc_instructor", "문지기": "npc_gatekeeper"}
+
 func npc(pos: Vector3, npc_name: String, cfg: Dictionary, face := 0.0) -> Humanoid:
-	var h := Humanoid.new()
-	h.setup(cfg)
+	var h: Humanoid
+	var sname: String = NPC_SPRITES.get(npc_name, "")
+	if sname != "" and SpriteActor.available(sname):
+		var sa := SpriteActor.new()
+		sa.setup_sprite(sname)
+		h = sa
+		face = 0.0 if pos.x < gw * 0.5 else PI
+		pos += Vector3(0.001, 0, 0)
+	else:
+		h = Humanoid.new()
+		h.setup(cfg)
 	h.rotation.y = face
 	put(h, pos)
 	add_label(pos + Vector3(0, 1.75, 0), npc_name, Color(0.98, 0.9, 0.62))

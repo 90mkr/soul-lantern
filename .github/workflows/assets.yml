@@ -1,0 +1,32 @@
+name: 그림 받기
+# assets/manifest.txt 에 적힌 그림 묶음을 받아 저장소에 넣는다 (작업 환경에서 그림 서버에 직접 못 가서 이 길로 받는다)
+on:
+  push:
+    paths: [assets/manifest.txt]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 그림 묶음 받아 풀기
+        run: |
+          while read -r url; do
+            [ -z "$url" ] && continue
+            curl -sSfL -o /tmp/a.zip "$url"
+            unzip -o -q /tmp/a.zip -d assets
+          done < assets/manifest.txt
+          ls -R assets | head -80
+      - name: 저장소에 넣기
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add assets
+          git diff --cached --quiet || git commit -m "그림 묶음 받기"
+          git push
+      - name: 게임 다시 만들기
+        run: gh workflow run build.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -63,8 +63,13 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 	home = pos
 	position = pos
 	wander_to = pos
-	vis = Humanoid.new()
-	vis.setup(t["vis"])
+	if SpriteActor.available(tid):
+		var sa := SpriteActor.new()
+		sa.setup_sprite(tid)
+		vis = sa
+	else:
+		vis = Humanoid.new()
+		vis.setup(t["vis"])
 	add_child(vis)
 	facing = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
 	if is_boss:

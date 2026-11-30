@@ -7,6 +7,7 @@ var amount := 0
 var item: Dictionary = {}
 var t := 0.0
 var core: MeshInstance3D
+var icon_spr: Sprite3D
 
 func setup(k: String, pos: Vector3, amt := 0, it := {}) -> void:
 	kind = k
@@ -21,8 +22,25 @@ func setup(k: String, pos: Vector3, amt := 0, it := {}) -> void:
 	elif k == "item":
 		c = ItemDB.color(it)
 		size = Vector3(0.34, 0.34, 0.34)
+	var icon_t: Texture2D = null
+	if k == "item":
+		icon_t = Art.tex("icons/" + ItemDB.icon(it))
+	elif k == "potion":
+		icon_t = Art.tex("icons/potion_red")
+	if icon_t:
+		var sp := Sprite3D.new()
+		sp.texture = icon_t
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		sp.shaded = false
+		sp.pixel_size = 0.6 / float(icon_t.get_height())
+		icon_spr = sp
+		sp.position.y = 0.45
+		add_child(sp)
 	core = Art.box(size, c, 1.6)
 	core.position.y = 0.35
+	core.visible = icon_t == null
 	add_child(core)
 	if k == "item":
 		var beam := Art.box(Vector3(0.08, 2.4, 0.08), Color(c.r, c.g, c.b, 0.45), 2.0)
@@ -34,3 +52,5 @@ func _process(delta: float) -> void:
 	t += delta
 	core.position.y = 0.35 + sin(t * 3.0) * 0.08
 	core.rotation.y = t * 1.5
+	if icon_spr:
+		icon_spr.position.y = 0.5 + sin(t * 3.0) * 0.08

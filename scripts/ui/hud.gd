@@ -31,9 +31,14 @@ var cur_interact: Dictionary = {}
 var zone_title := ""
 var title_t := 99.0
 var sel_uid := -1
-var pc_mode := not OS.has_feature("mobile") and not OS.get_cmdline_user_args().has("--mobile-ui")
+var pc_mode := not (OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")) and not OS.get_cmdline_user_args().has("--mobile-ui")
 var show_guide := true
 var modal_kind := ""
+var intro: Control
+var intro_img: TextureRect
+var intro_lbl: Label
+var intro_tw: Tween
+const PORTRAITS := {"사제": "npc_priest", "교관": "npc_instructor", "대장장이": "npc_smith", "학자": "npc_scholar", "창고지기": "npc_keeper", "문지기": "npc_gatekeeper", "잡화점": "npc_merchant", "상인": "npc_merchant"}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -55,6 +60,31 @@ func _ready() -> void:
 	btn_prompt.visible = false
 	add_child(btn_prompt)
 	Game.message.connect(add_log)
+	intro = Control.new()
+	intro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	intro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro.modulate.a = 0.0
+	add_child(intro)
+	intro_img = _cover_img(null)
+	intro.add_child(intro_img)
+	var shade := ColorRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0, 0, 0, 0.25)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro.add_child(shade)
+	intro_lbl = Label.new()
+	intro_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	intro_lbl.offset_top = -170
+	intro_lbl.offset_bottom = -110
+	intro_lbl.offset_left = -500
+	intro_lbl.offset_right = 500
+	intro_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	intro_lbl.add_theme_font_override("font", font_b)
+	intro_lbl.add_theme_font_size_override("font_size", 46)
+	intro_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	intro_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	intro_lbl.add_theme_constant_override("outline_size", 10)
+	intro.add_child(intro_lbl)
 
 func _make_theme() -> Theme:
 	var th := Theme.new()
@@ -110,9 +140,36 @@ func _top_button(text: String, fn: Callable) -> Button:
 func has_modal() -> bool:
 	return modal != null
 
+func _cover_img(t: Texture2D) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = t
+	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
 func on_zone(z: Zone) -> void:
 	zone_title = z.title
 	title_t = 0.0
+	var bg := "bg_village"
+	if z.zone_id == "field":
+		bg = "bg_field"
+	elif z.zone_id == "dungeon":
+		bg = "bg_boss" if z.floor_no % 5 == 0 else "bg_dungeon"
+	var t := Art.tex("ui/" + bg)
+	if t:
+		title_t = 99.0
+		intro_img.texture = t
+		intro_lbl.text = z.title
+		move_child(intro, get_child_count() - 1)
+		if intro_tw:
+			intro_tw.kill()
+		intro.modulate.a = 1.0
+		intro_tw = create_tween()
+		intro_tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		intro_tw.tween_interval(0.9)
+		intro_tw.tween_property(intro, "modulate:a", 0.0, 0.8)
 	_release_all()
 
 func add_log(text: String, color := C_TEXT) -> void:
@@ -294,8 +351,21 @@ func _pie(center: Vector2, radius: float, k: float, c: Color) -> void:
 	if pts.size() >= 3:
 		draw_colored_polygon(pts, c)
 
-func _round_btn(center: Vector2, radius: float, label: String, held: bool, ring: Color, fsize := 16) -> void:
+func _icon_circle(center: Vector2, radius: float, t: Texture2D, mod := Color(1, 1, 1)) -> void:
+	var pts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	for i in 32:
+		var a := TAU * float(i) / 32.0
+		var v := Vector2(cos(a), sin(a))
+		pts.append(center + v * radius)
+		uvs.append(Vector2(0.5, 0.5) + v * 0.46)
+	draw_colored_polygon(pts, mod, uvs, t)
+
+func _round_btn(center: Vector2, radius: float, label: String, held: bool, ring: Color, fsize := 16, icon: Texture2D = null) -> void:
 	draw_circle(center, radius, Color(0.05, 0.065, 0.09, 0.72))
+	if icon:
+		_icon_circle(center, radius - 3.0, icon, Color(1.25, 1.25, 1.25) if held else Color(1, 1, 1, 0.95))
+		label = ""
 	if held:
 		draw_circle(center, radius, Color(ring.r, ring.g, ring.b, 0.3))
 	draw_arc(center, radius, 0, TAU, 40, ring, 2.0, true)
@@ -454,21 +524,23 @@ func _draw_buttons(p: Player) -> void:
 		var sb: Array = bs["s%d" % i]
 		var cdk := p.skill_cd[i] / float(Player.SKILLS[i]["cd"])
 		var ring := Color(1.0, 0.82, 0.45, 0.9) if p.empower else Color(0.6, 0.7, 0.85, 0.9)
-		_round_btn(sb[0], sb[1], String(Player.SKILLS[i]["name"]) if cdk <= 0.0 else "", false, ring, 14)
+		_round_btn(sb[0], sb[1], String(Player.SKILLS[i]["name"]) if cdk <= 0.0 else "", false, ring, 14, Art.tex("icons/skill_%d" % i))
 		if cdk > 0.0:
 			_pie(sb[0], float(sb[1]) - 1.0, cdk, Color(0, 0, 0, 0.62))
 			_txt(Vector2(sb[0]) + Vector2(0, 9), "%.0f" % ceilf(p.skill_cd[i]), 24, Color(1, 1, 1), 1, true, 4)
 	var bb: Array = bs["block"]
-	_round_btn(bb[0], bb[1], "방어", block_held, Color(0.75, 0.8, 0.9, 0.9), 19)
+	_round_btn(bb[0], bb[1], "방어", block_held, Color(0.75, 0.8, 0.9, 0.9), 19, Art.tex("icons/shield_wood"))
 	var pb: Array = bs["potion"]
-	_round_btn(pb[0], pb[1], "물약", false, Color(0.9, 0.35, 0.35, 0.9), 15)
+	_round_btn(pb[0], pb[1], "물약", false, Color(0.9, 0.35, 0.35, 0.9), 15, Art.tex("icons/skill_potion"))
 	_txt(Vector2(pb[0]) + Vector2(26, -22), str(int(Game.p["potions"])), 17, Color(1, 1, 1), 1, true, 4)
 	var wb: Array = bs["awaken"]
 	var ready := p.orbs >= 3.0
 	var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
 	if ready:
 		draw_circle(wb[0], float(wb[1]) + 6.0, Color(0.4, 0.75, 1.0, 0.25 + 0.25 * glow))
-	_round_btn(wb[0], wb[1], "각성" if ready or p.orbs < 1.0 else "강화", false, C_BLUE if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17)
+	_round_btn(wb[0], wb[1], "각성" if ready or p.orbs < 1.0 else "강화", false, C_BLUE if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17, Art.tex("icons/skill_awaken"))
+	if p.orbs < 1.0 and Art.tex("icons/skill_awaken"):
+		draw_circle(wb[0], float(wb[1]) - 3.0, Color(0, 0, 0, 0.5))
 	for i in 3:
 		var oc := Vector2(wb[0]) + Vector2(-26 + i * 26, -float(wb[1]) - 16.0)
 		draw_circle(oc, 10, Color(0.04, 0.06, 0.09, 0.85))
@@ -494,6 +566,11 @@ func _open_modal(panel: Control, kind := "") -> void:
 
 func _center(panel: Control) -> void:
 	if not is_instance_valid(panel):
+		return
+	if modal_kind == "create" and not (panel is PanelContainer):
+		var pc: Control = panel.get_child(panel.get_child_count() - 1)
+		pc.reset_size()
+		pc.position = Vector2(size.x - pc.size.x - 60, (size.y - pc.size.y) * 0.5)
 		return
 	panel.reset_size()
 	panel.position = ((size - panel.size) * 0.5).max(Vector2(8, 8))
@@ -523,6 +600,13 @@ func _panel(title: String, min_w: float) -> Array:
 	vb.add_child(line)
 	return [pc, vb]
 
+func _set_icon(b: Button, t: Texture2D, w := 36) -> void:
+	if t:
+		b.icon = t
+		b.expand_icon = false
+		b.add_theme_constant_override("icon_max_width", w)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+
 func _btn(text: String, fn: Callable, min_w := 0.0) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -534,13 +618,33 @@ func _btn(text: String, fn: Callable, min_w := 0.0) -> Button:
 	b.pressed.connect(fn)
 	return b
 
+func _with_portrait(pv: Array, who: String) -> void:
+	var pt := Art.tex("portraits/" + String(PORTRAITS.get(who, "")))
+	if pt == null:
+		return
+	var pc: PanelContainer = pv[0]
+	var vb: VBoxContainer = pv[1]
+	pc.remove_child(vb)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 22)
+	pc.add_child(hb)
+	var img := TextureRect.new()
+	img.texture = pt
+	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	img.custom_minimum_size = Vector2(190, 260)
+	img.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	img.size_flags_vertical = Control.SIZE_SHRINK_END
+	hb.add_child(img)
+	hb.add_child(vb)
+
 func show_dialog(title: String, text: String, options: Array) -> void:
-	var pv := _panel(title, 640)
+	var pv := _panel(title, 560)
 	var vb: VBoxContainer = pv[1]
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(590, 0)
+	l.custom_minimum_size = Vector2(540, 0)
 	l.add_theme_constant_override("line_spacing", 6)
 	vb.add_child(l)
 	var sp := Control.new()
@@ -548,6 +652,7 @@ func show_dialog(title: String, text: String, options: Array) -> void:
 	vb.add_child(sp)
 	for o: Array in options:
 		vb.add_child(_btn(String(o[0]), _pick.bind(o[1])))
+	_with_portrait(pv, title)
 	_open_modal(pv[0])
 
 func _pick(fn: Callable) -> void:
@@ -569,9 +674,14 @@ func show_shop() -> void:
 	var upd := func() -> void:
 		info.text = "골드 %d   ·   생명 물약 %d개   ·   귀환 주문서 %d장" % [int(Game.p["gold"]), int(Game.p["potions"]), int(Game.p["scrolls"])]
 	upd.call()
-	vb.add_child(_btn("생명 물약 구매  (%d 골드)" % Game.POTION_PRICE, _shop_buy.bind(true, upd)))
-	vb.add_child(_btn("귀환 주문서 구매  (%d 골드)" % Game.SCROLL_PRICE, _shop_buy.bind(false, upd)))
+	var b1 := _btn("생명 물약 구매  (%d 골드)" % Game.POTION_PRICE, _shop_buy.bind(true, upd))
+	_set_icon(b1, Art.tex("icons/potion_red"))
+	vb.add_child(b1)
+	var b2 := _btn("귀환 주문서 구매  (%d 골드)" % Game.SCROLL_PRICE, _shop_buy.bind(false, upd))
+	_set_icon(b2, Art.tex("icons/scroll"))
+	vb.add_child(b2)
 	vb.add_child(_btn("나가기", _shop_close))
+	_with_portrait(pv, "잡화점")
 	_open_modal(pv[0])
 
 func _shop_buy(potion: bool, upd: Callable) -> void:
@@ -609,6 +719,18 @@ func show_inventory() -> void:
 	left.add_child(cap)
 	var eq: Dictionary = Game.p["equip"]
 	for slot: String in ItemDB.SLOTS:
+		var rowbox := HBoxContainer.new()
+		rowbox.add_theme_constant_override("separation", 10)
+		left.add_child(rowbox)
+		var ic := TextureRect.new()
+		ic.custom_minimum_size = Vector2(44, 44)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		if eq.has(slot):
+			ic.texture = Art.tex("icons/" + ItemDB.icon(eq[slot]))
+		else:
+			ic.modulate = Color(1, 1, 1, 0.0)
+		rowbox.add_child(ic)
 		var row := Label.new()
 		row.add_theme_font_size_override("font_size", 18)
 		if eq.has(slot):
@@ -618,7 +740,7 @@ func show_inventory() -> void:
 		else:
 			row.text = "%s  (없음)" % ItemDB.SLOT_NAMES[slot]
 			row.add_theme_color_override("font_color", C_DIM)
-		left.add_child(row)
+		rowbox.add_child(row)
 	# 오른쪽: 가방 목록
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -646,6 +768,7 @@ func show_inventory() -> void:
 		b.add_theme_color_override("font_color", ItemDB.color(it))
 		b.add_theme_font_size_override("font_size", 18)
 		b.pressed.connect(_select_item.bind(int(it["uid"])))
+		_set_icon(b, Art.tex("icons/" + ItemDB.icon(it)), 40)
 		if int(it["uid"]) == sel_uid:
 			sel = it
 			b.add_theme_stylebox_override("normal", theme.get_stylebox("pressed", "Button"))
@@ -751,6 +874,37 @@ func show_create() -> void:
 	note.add_theme_font_size_override("font_size", 16)
 	vb.add_child(note)
 	vb.add_child(_btn("미궁으로 떠나기", _create_done))
+	var bgt := Art.tex("ui/bg_title")
+	if bgt:
+		var root := Control.new()
+		root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		root.add_child(_cover_img(bgt))
+		var logo := Label.new()
+		logo.text = "SOUL LANTERN"
+		logo.position = Vector2(56, 44)
+		logo.add_theme_font_override("font", font_b)
+		logo.add_theme_font_size_override("font_size", 64)
+		logo.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
+		logo.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		logo.add_theme_constant_override("outline_size", 12)
+		root.add_child(logo)
+		var sub2 := Label.new()
+		sub2.text = "소울 랜턴"
+		sub2.position = Vector2(62, 128)
+		sub2.add_theme_font_size_override("font_size", 26)
+		sub2.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
+		sub2.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		sub2.add_theme_constant_override("outline_size", 8)
+		root.add_child(sub2)
+		var pc: PanelContainer = pv[0]
+		var st := theme.get_stylebox("panel", "PanelContainer").duplicate() as StyleBoxFlat
+		st.bg_color = Color(0.04, 0.05, 0.08, 0.86)
+		pc.add_theme_stylebox_override("panel", st)
+		pc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+		pc.custom_minimum_size = Vector2(520, 0)
+		root.add_child(pc)
+		_open_modal(root, "create")
+		return
 	_open_modal(pv[0], "create")
 
 func _set_gender(i: int) -> void:
