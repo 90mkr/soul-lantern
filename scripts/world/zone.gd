@@ -516,10 +516,15 @@ func add_chest(pos: Vector3, tier := 0) -> void:
 	it["action"] = _open_chest.bind(it, pos)
 
 ## 상자를 열면 속이 정해지고(처음 한 번), 상자 창이 뜬다. 남긴 물건은 상자에 그대로 있다.
+const CHEST_OPEN_SEC := 2.5
 func _open_chest(it: Dictionary, pos: Vector3) -> void:
+	# 여는 데 2.5초가 걸린다. 그동안 움직이거나 맞으면 끊긴다
+	main.start_channel(CHEST_OPEN_SEC, "%s 여는 중…" % CHEST_NAMES[int(it["tier"])], _chest_opened.bind(it, pos))
+
+func _chest_opened(it: Dictionary, pos: Vector3) -> void:
 	if not it.has("items"):
 		it["items"] = main.roll_chest(pos, int(it["tier"]))
-		it["label"] = "%s 다시 보기" % CHEST_NAMES[int(it["tier"])]
+		it["label"] = "%s 다시 열기" % CHEST_NAMES[int(it["tier"])]
 	main.hud.show_loot(it["items"], int(it["tier"]))
 
 # ───────── 길 찾기 (마우스로 찍어 이동) ─────────

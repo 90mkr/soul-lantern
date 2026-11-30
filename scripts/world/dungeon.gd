@@ -26,14 +26,14 @@ func _center(r: Rect2i) -> Vector3:
 	return Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
 
 func _build_rooms() -> void:
-	init_grid(69, 69, true)   # 미궁 크기 1.5배
+	init_grid(138, 138, true)   # 미궁 크기 (처음의 3배)
 	rooms.clear()
-	var want := 14
-	for t in 900:
+	var want := 24
+	for t in 3000:
 		if rooms.size() >= want:
 			break
-		var w := randi_range(6, 10)
-		var h := randi_range(6, 9)
+		var w := randi_range(9, 17)
+		var h := randi_range(8, 15)
 		var r := Rect2i(randi_range(2, gw - w - 2), randi_range(2, gh - h - 2), w, h)
 		var ok := true
 		for o in rooms:
@@ -58,10 +58,15 @@ func _build_rooms() -> void:
 	for i in range(1, rooms.size()):
 		order.append(i)
 	order.sort_custom(func(a: int, b: int) -> bool: return _center(rooms[a]).distance_to(spawn) > _center(rooms[b]).distance_to(spawn))
+	# 무덤지기(커다란 몹)는 넓은 방에서만, 일정 확률로 나온다
 	var boss_room := -1
-	if randf() < 0.4 and order.size() > 0:
-		boss_room = order[0]
-		order.remove_at(0)
+	var big_rooms: Array = []
+	for bi: int in order:
+		if rooms[bi].size.x >= 14 and rooms[bi].size.y >= 12:
+			big_rooms.append(bi)
+	if big_rooms.size() > 0 and randf() < 0.4:
+		boss_room = big_rooms[0]   # 넓은 방 중 시작 방에서 가장 먼 곳
+		order.erase(boss_room)
 	var exit_rooms: Array = order.slice(0, randi_range(1, 2))   # 탈출구는 1~2곳
 	for ei: int in exit_rooms:
 		add_exit(_center(rooms[ei]) + Vector3(0.0, 0, 0.0))
@@ -71,7 +76,7 @@ func _build_rooms() -> void:
 		if not exit_rooms.has(i) and i != boss_room:
 			cand2.append(i)
 	cand2.shuffle()
-	for ti: int in cand2.slice(0, 2):   # 보물 방은 2곳, 방마다 상자 1~2개
+	for ti: int in cand2.slice(0, 4):   # 보물 방은 4곳(미궁이 넓어진 만큼), 방마다 상자 1~2개
 		var r2: Rect2i = rooms[ti]
 		var spots := [Vector3(r2.position.x + 1.5, 0, r2.position.y + 1.5), Vector3(r2.end.x - 1.5, 0, r2.position.y + 1.5), Vector3(r2.position.x + r2.size.x * 0.5, 0, r2.position.y + 1.5)]
 		var n_ch := randi_range(1, 2)

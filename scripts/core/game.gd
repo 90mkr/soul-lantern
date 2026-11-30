@@ -30,20 +30,64 @@ func stash_rows() -> int:
 var loot: Array = []
 const LOOT_DIMS := Vector2i(5, 4)
 
-## 바닥 칸: 가방 창 아래에 임시로 내려놓는 넉넉한 자리. 창을 닫으면 상자 속(없으면 땅바닥)으로 간다
-var floor_items: Array = []
-const FLOOR_DIMS := Vector2i(16, 2)
+## 일괄 판매 칸: 상인에게 팔 물건을 올려 두는 곳 (상인 창에서만 쓴다)
+var sell_items: Array = []
+const SELL_DIMS := Vector2i(16, 2)
+
+func sell_total() -> int:
+	var n := 0
+	for it: Dictionary in sell_items:
+		n += ItemDB.sell_price(it)
+	return n
+
+## 판매 칸에 올린 것을 한꺼번에 판다
+func sell_all() -> int:
+	var n := sell_total()
+	if sell_items.is_empty():
+		return 0
+	sell_items.clear()
+	add_gold(n)
+	save()
+	return n
+
+## 가방·창고 → 판매 칸 / 판매 칸 → 가방 (빈자리 자동)
+func to_sell(uid: int, src: String) -> bool:
+	for o: Dictionary in _list(src):
+		if int(o["uid"]) == uid:
+			var sp := find_spot_rot(sell_items, o, SELL_DIMS)
+			if sp.x < 0:
+				message.emit("판매 칸이 가득 찼습니다. 먼저 판매하세요.", Color(1, 0.6, 0.5))
+				return false
+			return move_item(uid, src, "sell", sp.x, sp.y)
+	return false
+
+func from_sell(uid: int) -> bool:
+	for o: Dictionary in sell_items:
+		if int(o["uid"]) == uid:
+			for dst: String in ["bag", "stash"]:
+				var sp := find_spot_rot(_list(dst), o, _dims(dst))
+				if sp.x >= 0:
+					return move_item(uid, "sell", dst, sp.x, sp.y)
+			message.emit("가방과 창고에 자리가 없습니다.", Color(1, 0.6, 0.5))
+			return false
+	return false
+
+## 상인 창을 닫을 때: 팔지 않고 남긴 것은 가방(안 되면 창고)으로 돌아간다
+func return_sell() -> void:
+	for it: Dictionary in sell_items.duplicate():
+		from_sell(int(it["uid"]))
+	save()
 
 func _dims(src: String) -> Vector2i:
-	if src == "floor":
-		return FLOOR_DIMS
+	if src == "sell":
+		return SELL_DIMS
 	if src == "loot":
 		return LOOT_DIMS
 	return Vector2i(STASH_W, stash_rows()) if src == "stash" else Vector2i(GRID_W, bag_rows())
 
 func _list(src: String) -> Array:
-	if src == "floor":
-		return floor_items
+	if src == "sell":
+		return sell_items
 	if src == "loot":
 		return loot
 	return p["stash"] if src == "stash" else p["bag"]
@@ -169,10 +213,9 @@ func move_item(uid: int, from: String, to: String, x: int, y: int) -> bool:
 	changed.emit()
 	return true
 
-## 물건이 있는 칸 위에 놓기: 밀려나는 물건이 같은 크기거나 더 작으면 자리를 바꾸고, 밀려난 것은 바닥 칸에 내려놓는다
+## 물건이 있는 칸 위에 놓기: 밀려나는 물건이 같은 크기거나 더 작으면 서로 자리를 바꾼다.
+## 밀려난 물건은 옮긴 물건이 있던 자리(안 맞으면 그쪽의 다른 빈자리)로 간다. 갈 곳이 없으면 바꾸지 않는다
 func swap_move(uid: int, from: String, to: String, x: int, y: int) -> bool:
-	if to == "floor":
-		return false
 	var fl := _list(from)
 	var it := {}
 	for o: Dictionary in fl:
@@ -198,23 +241,33 @@ func swap_move(uid: int, from: String, to: String, x: int, y: int) -> bool:
 			hit.append(o)
 	if hit.is_empty():
 		return false
-	var tmp: Array = floor_items.duplicate()
+	# 미리 맞춰 보기: 옮긴 물건을 새 자리에 둔 것으로 치고, 밀려난 것들의 자리를 찾는다
+	var ghost := it.duplicate()
+	ghost["gx"] = x
+	ghost["gy"] = y
+	var sim_to: Array = tl.filter(func(o: Dictionary) -> bool: return int(o["uid"]) != uid and not hit.has(o))
+	sim_to.append(ghost)
+	var sim_from: Array = sim_to if from == to else fl.filter(func(o: Dictionary) -> bool: return int(o["uid"]) != uid)
+	var fd := _dims(from)
+	var ox0 := int(it.get("gx", 0))
+	var oy0 := int(it.get("gy", 0))
 	var spots: Array = []
 	for o: Dictionary in hit:
-		var sp := find_spot(tmp, o, FLOOR_DIMS)
+		var sp := Vector2i(ox0, oy0) if fits(sim_from, o, ox0, oy0, fd) else find_spot(sim_from, o, fd)
 		if sp.x < 0:
 			return false
-		var ghost := o.duplicate()
-		ghost["gx"] = sp.x
-		ghost["gy"] = sp.y
-		tmp.append(ghost)
+		var g2 := o.duplicate()
+		g2["gx"] = sp.x
+		g2["gy"] = sp.y
+		sim_from.append(g2)
 		spots.append(sp)
 	for i in hit.size():
 		var o2: Dictionary = hit[i]
-		tl.erase(o2)
+		if from != to:
+			tl.erase(o2)
+			fl.append(o2)
 		o2["gx"] = (spots[i] as Vector2i).x
 		o2["gy"] = (spots[i] as Vector2i).y
-		floor_items.append(o2)
 	if from != to:
 		fl.erase(it)
 		tl.append(it)
@@ -222,31 +275,6 @@ func swap_move(uid: int, from: String, to: String, x: int, y: int) -> bool:
 	it["gy"] = y
 	changed.emit()
 	return true
-
-## 바닥 칸 → 가방 (빈자리 자동)
-func floor_to_bag(uid: int) -> bool:
-	for o: Dictionary in floor_items:
-		if int(o["uid"]) == uid:
-			var sp := find_spot_rot(p["bag"], o, _dims("bag"))
-			if sp.x < 0:
-				message.emit("가방에 자리가 없습니다.", Color(1, 0.6, 0.5))
-				return false
-			return move_item(uid, "floor", "bag", sp.x, sp.y)
-	return false
-
-## 창을 닫을 때 바닥 칸 비우기: 열어 둔 상자가 있으면 상자 속으로, 은신처에서는 창고·가방으로.
-## 갈 곳이 없는 것만 돌려준다 (출격 중이면 땅바닥에 떨어뜨린다)
-func flush_floor(into_loot: bool) -> Array:
-	var left: Array = []
-	for it: Dictionary in floor_items:
-		if into_loot and _place("loot", it):
-			continue
-		if not in_raid() and (_place("stash", it) or _place("bag", it)):
-			continue
-		left.append(it)
-	floor_items = []
-	changed.emit()
-	return left
 
 ## 물건 돌리기 (dir: +1 오른쪽, -1 왼쪽). 제자리에 안 맞으면 빈자리를 찾아 옮기고, 그것도 안 되면 그대로 둔다
 func rotate_item(src: String, uid: int, dir: int) -> bool:

@@ -185,37 +185,21 @@ func add_log(text: String, color := C_TEXT) -> void:
 func _draw_vision(p: Player) -> void:
 	if not main.view_on:
 		return
-	# 시야각 안쪽은 지형이 전부 밝게 보인다 (벽에 가려도 어두워지지 않는다).
-	# 몬스터·상자·탈출구는 지형지물에 가리지 않고 실제로 보일 때만 나타난다 (main.can_see).
-	# 등 뒤쪽만 어둡고, 내 캐릭터 몸은 어둠에 덮이지 않게 몸 모양만큼 비워 둔다.
-	var far := 70.0
+	# 부채꼴만: 시야각 안쪽은 지형이 전부 밝고, 그 밖은 내 발밑부터 바로 어둡다 (몸 둘레 원 없음)
+	var far := 140.0
 	var col := Color(0.01, 0.015, 0.03, 0.62)
 	var pp := p.position + Vector3(0, 0.05, 0)
 	var cols := PackedColorArray([col, col, col])
 	var uvs := PackedVector2Array()
 	var foot: Vector2 = main.world_to_screen(pp)
-	var head: Vector2 = main.world_to_screen(pp + Vector3(0, 1.9, 0))
-	var bh := foot.distance_to(head)
-	var rx := bh * 0.32
-	var ry := bh * 0.62
-	var cy := -bh * 0.5   # 몸 가운데 (발 기준, 위쪽이 -)
 	var half := deg_to_rad(main.VIEW_HALF)
 	var steps := 48
-	var inner := PackedVector2Array()
 	var outer := PackedVector2Array()
 	for i in steps + 1:
 		var a: float = main.view_ang + half + (TAU - half * 2.0) * float(i) / float(steps)
-		var dir := Vector3(sin(a), 0, cos(a))
-		var v: Vector2 = (main.world_to_screen(pp + dir) - foot).normalized()
-		# 발에서 그 방향으로 몸 모양(타원) 가장자리까지의 거리
-		var qa := (v.x / rx) * (v.x / rx) + (v.y / ry) * (v.y / ry)
-		var qb := -2.0 * v.y * cy / (ry * ry)
-		var qc := (cy / ry) * (cy / ry) - 1.0
-		inner.append(foot + v * ((-qb + sqrt(maxf(0.0, qb * qb - 4.0 * qa * qc))) / (2.0 * qa)))
-		outer.append(main.world_to_screen(pp + dir * far))
+		outer.append(main.world_to_screen(pp + Vector3(sin(a), 0, cos(a)) * far))
 	for i in steps:
-		draw_primitive(PackedVector2Array([inner[i], inner[i + 1], outer[i + 1]]), cols, uvs)
-		draw_primitive(PackedVector2Array([inner[i], outer[i + 1], outer[i]]), cols, uvs)
+		draw_primitive(PackedVector2Array([foot, outer[i + 1], outer[i]]), cols, uvs)
 
 # ───────── 미니맵 (반투명) ─────────
 var _mm_img: Image
@@ -519,6 +503,11 @@ func _draw() -> void:
 		var sp: Vector2 = main.world_to_screen(m.position + Vector3(0, 1.75, 0))
 		_bar(Rect2(sp.x - 26, sp.y, 52, 6), m.hp / m.max_hp, Color(0.9, 0.25, 0.22))
 		_txt(sp + Vector2(0, -5), "Lv.%d %s" % [m.level, m.display_name()], 14 if m.elite else 13, Color(1.0, 0.72, 0.35) if m.elite else Color(0.95, 0.9, 0.85), 1, m.elite, 4)
+	# 상자 여는 중
+	if main.chan_on:
+		var cp2: Vector2 = main.world_to_screen(p.position + Vector3(0, 2.5, 0))
+		_bar(Rect2(cp2.x - 70, cp2.y, 140, 10), clampf(main.chan_t / main.chan_dur, 0.0, 1.0), Color(1.0, 0.85, 0.4))
+		_txt(cp2 + Vector2(0, -8), main.chan_text, 16, Color(1.0, 0.92, 0.7), 1, true, 5)
 	# 떠오르는 숫자
 	for f: Dictionary in main.floaters:
 		var t := float(f["t"])
@@ -683,8 +672,8 @@ func _draw_buttons(p: Player) -> void:
 
 # ───────── 창(대화·가방·상점·캐릭터 만들기) ─────────
 func _open_modal(panel: Control, kind := "") -> void:
-	if modal_kind == "inventory" and kind != "inventory":
-		_flush_floor()
+	if modal_kind == "inventory" and inv_mode == "sell" and kind != "inventory":
+		Game.return_sell()
 	_drop_modal()
 	modal_kind = kind
 	_release_all()
@@ -703,27 +692,9 @@ func _center(panel: Control) -> void:
 	panel.position = ((size - panel.size) * 0.5).max(Vector2(8, 8))
 
 func close_modal() -> void:
-	if modal_kind == "inventory":
-		_flush_floor()
+	if modal_kind == "inventory" and inv_mode == "sell":
+		Game.return_sell()   # 팔지 않은 것은 가방으로 돌려놓는다
 	_drop_modal()
-
-## 바닥 칸에 남은 물건: 열어 둔 상자 속으로 들어간다. 상자가 없거나 꽉 찼으면 발밑에 떨어진다
-func _flush_floor() -> void:
-	if Game.floor_items.is_empty():
-		return
-	var n := Game.floor_items.size()
-	var left: Array = Game.flush_floor(inv_mode == "loot")
-	if Game.in_raid() and main.player != null:
-		for it: Dictionary in left:
-			main.spawn_drop("item", main.player.position, 0, it)
-			(main.drops[main.drops.size() - 1] as Drop).hold = true
-		if left.size() > 0:
-			add_log("바닥 칸의 물건 %d개를 발밑에 내려놓았습니다." % left.size(), Color(1.0, 0.85, 0.5))
-		elif inv_mode == "loot":
-			add_log("바닥 칸의 물건 %d개를 상자 속에 넣어 두었습니다." % n, Color(1.0, 0.85, 0.5))
-	elif left.size() > 0:
-		Game.floor_items = left
-		add_log("창고와 가방에 자리가 없어 바닥 칸에 그대로 있습니다.", Color(1, 0.6, 0.5))
 
 func _drop_modal() -> void:
 	if modal != null:
@@ -828,7 +799,7 @@ func show_shop() -> void:
 	_set_icon(b1, Art.tex("icons/potion_red"))
 	vb.add_child(b1)
 	vb.add_child(_btn("허리 주머니 구매  (%d 골드 · 가방 +1줄)" % Game.BAG_PRICE, _shop_bag.bind(upd)))
-	vb.add_child(_btn("가방 열고 장비 팔기", _shop_sell))
+	vb.add_child(_btn("가방 열고 장비 팔기", _shop_sell_open))
 	vb.add_child(_btn("나가기", _shop_close))
 	_with_portrait(pv, "잡화점")
 	_open_modal(pv[0])
@@ -873,6 +844,22 @@ func _keeper_buy(stash: bool) -> void:
 	if not ok:
 		add_log("골드가 부족합니다.", Color(1, 0.6, 0.5))
 	show_keeper()
+
+## 상인: 창고·가방 + 아래쪽 일괄 판매 칸
+func _shop_sell_open() -> void:
+	close_modal()
+	inv_mode = "sell"
+	inv_stash = true
+	sel_uid = -1
+	_show_inv()
+
+func _sell_all() -> void:
+	var n := Game.sell_all()
+	if n > 0:
+		main.sfx.play("item")
+		add_log("판매 칸의 물건을 모두 팔았습니다. +%d 골드" % n, Color(1.0, 0.85, 0.4))
+	sel_uid = -1
+	_show_inv()
 
 func _shop_sell() -> void:
 	close_modal()
@@ -1044,7 +1031,7 @@ func _cat_header(parent: Control, text: String, right := "") -> void:
 	parent.add_child(hb)
 
 const CELL := 54.0
-const GRIDS := ["bag", "stash", "loot", "floor"]
+const GRIDS := ["bag", "stash", "loot", "sell"]
 var inv_mode := "char"      # char: 캐릭터+가방 / stash: 창고+가방 / loot: 상자+가방
 
 ## 칸 격자 한 판: 빈 칸을 누르면 고른 물건이 그 자리로 옮겨진다
@@ -1053,14 +1040,14 @@ func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra
 	var dims: Vector2i = Game._dims(src)
 	var pc := PanelContainer.new()
 	pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 12))
-	var compact := src == "floor"   # 바닥 칸: 이름을 왼쪽에 두고 납작하게
+	var compact := src == "sell"   # 일괄 판매 칸: 이름·단추를 왼쪽에 두고 납작하게
 	var vb: BoxContainer = HBoxContainer.new() if compact else VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12 if compact else 8)
 	pc.add_child(vb)
 	var top: BoxContainer = VBoxContainer.new() if compact else HBoxContainer.new()
 	top.add_theme_constant_override("separation", 4 if compact else 8)
 	if compact:
-		top.custom_minimum_size = Vector2(104, 0)
+		top.custom_minimum_size = Vector2(132, 0)
 		top.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(top)
 	var tl := Label.new()
@@ -1076,10 +1063,16 @@ func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra
 		top.add_child(eb)
 	if compact:
 		var hint := Label.new()
-		hint.text = "임시로 내려놓는 곳\n닫으면 상자 속으로" if inv_mode == "loot" else ("임시로 내려놓는 곳\n닫으면 발밑에 버림" if Game.in_raid() else "임시로 내려놓는 곳\n닫으면 창고로")
+		hint.text = "팔 물건을 여기에 올리세요"
 		hint.add_theme_font_size_override("font_size", 12)
 		hint.add_theme_color_override("font_color", C_DIM)
 		top.add_child(hint)
+		var tot: int = Game.sell_total()
+		var sbtn := _btn("모두 판매  +%d" % tot, _sell_all, 0)
+		sbtn.custom_minimum_size = Vector2(0, 40)
+		sbtn.add_theme_font_size_override("font_size", 15)
+		sbtn.disabled = tot <= 0
+		top.add_child(sbtn)
 	var used: int = Game.cells_used(src)
 	var cnt := Label.new()
 	cnt.text = "%d / %d칸" % [used, dims.x * dims.y]
@@ -1173,12 +1166,18 @@ func _slot_input(ev: InputEvent, uid: int, src: String) -> void:
 func _quick(uid: int, src: String) -> void:
 	match src:
 		"loot": Game.take_loot(uid)
-		"stash": Game.from_stash(uid)
+		"stash":
+			if inv_mode == "sell":
+				Game.to_sell(uid, "stash")
+			else:
+				Game.from_stash(uid)
 		"equip": Game.unequip(uid)
 		"safe": Game.from_safe()
-		"floor": Game.floor_to_bag(uid)
+		"sell": Game.from_sell(uid)
 		"bag":
-			if inv_mode == "stash":
+			if inv_mode == "sell":
+				Game.to_sell(uid, "bag")
+			elif inv_mode == "stash":
 				Game.to_stash(uid)
 			else:
 				Game.equip(uid)
@@ -1279,7 +1278,7 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 				ok = Game.move_item(uid, src, dst, x, y)
 				if not ok and Game.swap_move(uid, src, dst, x, y):
 					ok = true
-					add_log("자리를 바꿨습니다. 밀려난 물건은 바닥 칸에 있습니다.", Color(1.0, 0.85, 0.5))
+					add_log("두 물건의 자리를 바꿨습니다.", Color(1.0, 0.85, 0.5))
 				if not ok and src != dst:
 					# 놓은 칸이 막혀 있으면 빈자리를 찾아 넣는다
 					var sp := Game.find_spot(Game._list(dst), it, dims)
@@ -1367,7 +1366,7 @@ func _show_inv() -> void:
 	root.add_child(head)
 	var hname := String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"))
 	var t1 := Label.new()
-	t1.text = "레벨 %d  %s" % [Game.level(), hname] if inv_mode == "char" else ("창고" if inv_mode == "stash" else String(Zone.CHEST_NAMES[loot_tier]))
+	t1.text = "레벨 %d  %s" % [Game.level(), hname] if inv_mode == "char" else ("창고" if inv_mode == "stash" else ("상인에게 팔기" if inv_mode == "sell" else String(Zone.CHEST_NAMES[loot_tier])))
 	t1.add_theme_font_override("font", font_b)
 	t1.add_theme_font_size_override("font_size", 24)
 	head.add_child(t1)
@@ -1402,8 +1401,9 @@ func _show_inv() -> void:
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)
 	root.add_child(body)
-	if inv_mode == "stash":
-		body.add_child(_grid_view("창고  (쓰러져도 안전)", "stash", 330.0))
+	var grid_h := 250.0 if inv_mode == "sell" else 330.0
+	if inv_mode == "stash" or inv_mode == "sell":
+		body.add_child(_grid_view("창고  (쓰러져도 안전)", "stash", grid_h))
 	elif inv_mode == "loot":
 		body.add_child(_grid_view("상자 속", "loot", 330.0, "모두 담기 [F]" if pc_mode else "모두 담기", _take_all))
 	else:
@@ -1478,9 +1478,9 @@ func _show_inv() -> void:
 			sl2.add_child(a2)
 			stats.add_child(sp)
 		body.add_child(lp)
-	body.add_child(_grid_view("가방  (쓰러지면 잃음)" if Game.in_raid() else "가방  (출격 때 들고 감)", "bag", 330.0))
-
-	root.add_child(_grid_view("바닥", "floor", 120.0))
+	body.add_child(_grid_view("가방  (쓰러지면 잃음)" if Game.in_raid() else "가방  (출격 때 들고 감)", "bag", grid_h))
+	if inv_mode == "sell":
+		root.add_child(_grid_view("일괄 판매", "sell", 120.0))
 
 	var sel := _find_sel()
 	var foot := PanelContainer.new()
@@ -1495,8 +1495,11 @@ func _show_inv() -> void:
 	detail.add_theme_constant_override("line_spacing", 3)
 	detail.custom_minimum_size = Vector2(0, 44)
 	fr.add_child(detail)
-	if sel.is_empty():
-		detail.text = ("끌어서 옮기기 · 장비 칸에 놓으면 장착 · 우클릭: 바로 장착/옮기기 · R: 돌리기\n같거나 작은 물건 위에 놓으면 자리를 바꾸고, 밀려난 것은 바닥 칸으로 갑니다" if pc_mode else "끌어서 옮기기 · 장비 칸에 놓으면 장착 · 두 번 누르기: 바로 장착/옮기기\n고른 뒤 「회전」으로 돌리기 · 초록 ▲ 는 지금 낀 것보다 좋은 물건")
+	if sel.is_empty() and inv_mode == "sell":
+		detail.text = "팔 물건을 아래 「일괄 판매」 칸으로 끌어다 놓고(우클릭·두 번 누르기도 됨) 「모두 판매」를 누르세요.\n창을 닫으면 팔지 않은 물건은 가방으로 돌아갑니다."
+		detail.add_theme_color_override("font_color", C_DIM)
+	elif sel.is_empty():
+		detail.text = ("끌어서 옮기기 · 장비 칸에 놓으면 장착 · 우클릭: 바로 장착/옮기기 · R: 돌리기\n같거나 작은 물건 위에 놓으면 두 물건의 자리가 서로 바뀝니다" if pc_mode else "끌어서 옮기기 · 장비 칸에 놓으면 장착 · 두 번 누르기: 바로 장착/옮기기\n고른 뒤 「회전」으로 돌리기 · 초록 ▲ 는 지금 낀 것보다 좋은 물건")
 		detail.add_theme_color_override("font_color", C_DIM)
 	else:
 		var line2 := "빈 칸을 누르면 그 자리로 옮깁니다."
@@ -1515,7 +1518,9 @@ func _show_inv() -> void:
 		match sel_src:
 			"bag":
 				fr.add_child(_btn("장착", _equip_sel, 90))
-				if inv_mode == "stash":
+				if inv_mode == "sell":
+					fr.add_child(_btn("판매 칸으로", _inv_act.bind("to_sell"), 120))
+				if inv_mode == "stash" or inv_mode == "sell":
 					fr.add_child(_btn("창고로", _inv_act.bind("to_stash"), 100))
 				elif inv_mode == "loot":
 					fr.add_child(_btn("상자에 두기", _inv_act.bind("leave_loot"), 120))
@@ -1530,8 +1535,8 @@ func _show_inv() -> void:
 				fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _inv_act.bind("sell_stash"), 120))
 			"loot":
 				fr.add_child(_btn("가방으로", _inv_act.bind("take_loot"), 110))
-			"floor":
-				fr.add_child(_btn("가방으로", _inv_act.bind("floor_bag"), 110))
+			"sell":
+				fr.add_child(_btn("도로 꺼내기", _inv_act.bind("from_sell"), 120))
 			"safe":
 				fr.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_safe"), 160))
 			"equip":
@@ -1554,7 +1559,8 @@ func _inv_act(what: String) -> void:
 		"take_loot": Game.take_loot(sel_uid)
 		"leave_loot": Game.leave_loot(sel_uid)
 		"unequip": Game.unequip(sel_uid)
-		"floor_bag": Game.floor_to_bag(sel_uid)
+		"to_sell": Game.to_sell(sel_uid, sel_src)
+		"from_sell": Game.from_sell(sel_uid)
 	sel_uid = -1
 	_show_inv()
 

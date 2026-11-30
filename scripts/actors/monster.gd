@@ -154,6 +154,9 @@ func _process(delta: float) -> void:
 	if pl.dead:
 		state = "idle"
 		_clear_tele()
+	if state == "idle" and dist > 34.0:
+		vis.moving = false   # 아주 멀리 있으면 돌아다니지 않고 쉰다 (넓은 미궁 렉 줄이기)
+		return
 	match state:
 		"idle":
 			if not pl.dead and dist < float(t["aggro"]):

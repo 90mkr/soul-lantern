@@ -150,7 +150,7 @@ func goto_zone(id: String, fl := 0) -> void:
 
 # ───────── 출격 (탈출형) ─────────
 const RAID_INFO := {
-	"dungeon": {"name": "어둠의 미궁", "oil": 540.0, "level": 2, "desc": "랜턴 기름 9분\n정예가 섞여 나오고, 가끔 무덤지기가 산다"},
+	"dungeon": {"name": "어둠의 미궁", "oil": 840.0, "level": 2, "desc": "랜턴 기름 14분\n정예가 섞여 나오고, 가끔 무덤지기가 산다"},
 }
 var dark_spawn_t := 0.0
 var full_msg_ms := 0
@@ -159,7 +159,9 @@ var full_msg_ms := 0
 const VIEW_RAYS := 120
 const VIEW_HALF := 75.0     # 부채꼴 반각(도) → 앞쪽 약 150도만 보인다
 const VIEW_RANGE := 15.0    # 부채꼴 거리(m)
-const VIEW_NEAR := 0.55     # 몸 둘레 원 시야는 없앴다. 내 캐릭터가 어둠에 덮이지 않을 만큼만 남긴다
+const VIEW_NEAR := 0.0      # 몸 둘레 원 시야 없음: 부채꼴만
+const FADE_IN := 1.0        # 몬스터가 시야에 들어와 서서히 드러나는 시간(초)
+const FADE_OUT := 0.25
 var view_on := false
 var view_ang := 0.0
 var view_d := PackedFloat32Array()
@@ -170,6 +172,9 @@ func _vision_tick(delta: float) -> void:
 	if not view_on:
 		for m0: Monster in zone.monsters:
 			m0.visible = true
+			m0.see_k = 1.0
+			if is_instance_valid(m0):
+				m0.vis.set_fade(1.0)
 			if is_instance_valid(m0) and m0.vis is ModelActor:
 				(m0.vis as ModelActor).set_active(true)
 		_show_props(true)
@@ -200,8 +205,11 @@ func _vision_tick(delta: float) -> void:
 	for m: Monster in zone.monsters:
 		if not is_instance_valid(m):
 			continue
-		# 지형지물에 가리지 않고 딱 보일 때만 보인다 (서서히 드러나는 효과 없음)
-		m.visible = m.dead or can_see(m.position, m.radius + 0.5)
+		# 지형지물에 가리지 않고 보일 때만 나타난다. 약 1초에 걸쳐 서서히 드러나고 벗어나면 빨리 사라진다
+		var seen_now := m.dead or can_see(m.position, m.radius + 0.5)
+		m.see_k = clampf(m.see_k + (delta / FADE_IN if seen_now else -delta / FADE_OUT), 0.0, 1.0)
+		m.visible = m.see_k > 0.01
+		m.vis.set_fade(m.see_k)
 		# 안 보이는 몬스터는 그림 그리기를 쉰다 (렉 줄이기)
 		if m.vis is ModelActor:
 			(m.vis as ModelActor).set_active(m.visible)
@@ -223,14 +231,48 @@ func _show_props(all: bool) -> void:
 			if n is Node3D and is_instance_valid(n) and (n as Node3D).visible != on:
 				(n as Node3D).visible = on
 
+# ───────── 시간이 걸리는 동작 (상자 열기): 움직이거나 맞으면 끊긴다 ─────────
+var chan_on := false
+var chan_t := 0.0
+var chan_dur := 1.0
+var chan_text := ""
+var chan_fn := Callable()
+var chan_pos := Vector3.ZERO
+var chan_hp := 0.0
+
+func start_channel(dur: float, text: String, fn: Callable) -> void:
+	if chan_on:
+		return
+	chan_on = true
+	chan_t = 0.0
+	chan_dur = dur
+	chan_text = text
+	chan_fn = fn
+	chan_pos = player.position
+	chan_hp = float(Game.p["hp"])
+	move_path.clear()
+	attack_target = null
+
+func _chan_tick(delta: float) -> void:
+	if not chan_on:
+		return
+	if player.dead or hud.has_modal() or player.position.distance_to(chan_pos) > 0.35 or float(Game.p["hp"]) < chan_hp - 0.5:
+		chan_on = false
+		if not player.dead:
+			Game.message.emit("상자 열기가 끊겼습니다.", Color(1, 0.6, 0.5))
+		return
+	chan_t += delta
+	if chan_t >= chan_dur:
+		chan_on = false
+		if chan_fn.is_valid():
+			chan_fn.call()
+
 func can_see(pos: Vector3, pad := 0.5) -> bool:
 	if not view_on or view_d.size() != VIEW_RAYS:
 		return true
 	var dx := pos.x - player.position.x
 	var dz := pos.z - player.position.z
 	var dist := sqrt(dx * dx + dz * dz)
-	if dist < VIEW_NEAR + 0.25:
-		return true
 	var idx := int(round(fposmod(atan2(dx, dz), TAU) / TAU * VIEW_RAYS)) % VIEW_RAYS
 	return dist <= maxf(view_d[idx], maxf(view_d[(idx + 1) % VIEW_RAYS], view_d[(idx + VIEW_RAYS - 1) % VIEW_RAYS])) + pad
 
@@ -586,6 +628,7 @@ func _process(delta: float) -> void:
 	hurt_flash = maxf(0.0, hurt_flash - delta * 2.6)
 	_raid_tick(delta)
 	_vision_tick(delta)
+	_chan_tick(delta)
 	marker_t += delta
 	_update_intent()
 	# 카메라
@@ -944,6 +987,25 @@ func _autotest() -> void:
 	await _wait(0.3)
 	await _shot("03_shop")
 	hud.close_modal()
+	# 상인 일괄 판매 칸 점검
+	Game.add_item(ItemDB.make("shield_wood", 0, 1, Game.next_uid()))
+	Game.add_item(ItemDB.make("helm_hood", 1, 1, Game.next_uid()))
+	hud._shop_sell_open()
+	var g0 := int(Game.p["gold"])
+	for sb: Dictionary in (Game.p["bag"] as Array).duplicate():
+		hud._quick(int(sb["uid"]), "bag")
+	await _wait(0.3)
+	await _shot("03b_sell")
+	var keep := int(Game.sell_items[0]["uid"])
+	hud._quick(keep, "sell")
+	var tot := Game.sell_total()
+	hud._sell_all()
+	print("T sell-all gold+", int(Game.p["gold"]) - g0, " expect=", tot, " sell_left=", Game.sell_items.size(), " bag=", (Game.p["bag"] as Array).size())
+	Game.to_sell(keep, "bag")
+	hud.close_modal()
+	print("T sell-close returns sell_left=", Game.sell_items.size(), " bag=", (Game.p["bag"] as Array).size())
+	for sb2: Dictionary in (Game.p["bag"] as Array).duplicate():
+		Game.discard(int(sb2["uid"]))
 	Game.p["gold"] = 400
 	Game.buy_bag()
 	hud.show_inventory()
@@ -963,6 +1025,24 @@ func _autotest() -> void:
 	await _shot("06_dungeon_start")
 	await _wait(6.0)
 	await _shot("07_dungeon_fight")
+	# 상자 여는 시간 점검
+	for ci: Dictionary in zone.interactables:
+		if ci.has("chest"):
+			test_auto = false
+			for mm: Monster in zone.monsters:
+				mm.queue_free()
+			zone.monsters.clear()
+			player.position = (ci["pos"] as Vector3) + Vector3(0, 0, 1.2)
+			await _wait(0.2)
+			(ci["action"] as Callable).call()
+			await _wait(1.0)
+			await _shot("07b_chest_opening")
+			print("T chest opening on=", chan_on, " t=", snappedf(chan_t, 0.1), " modal=", hud.modal_kind)
+			await _wait(2.0)
+			print("T chest opened modal=", hud.modal_kind, " loot=", Game.loot.size(), " rooms=", (zone as DungeonZone).rooms.size(), " monsters_before_clear>0")
+			hud.close_modal()
+			test_auto = true
+			break
 	for i in 4:
 		Game.add_item(ItemDB.random_drop(2, 0.3, Game.next_uid()))
 	hud.show_inventory()
@@ -1005,7 +1085,7 @@ func _autotest() -> void:
 			hud.drag = {"uid": su, "src": "bag", "rot0": int(bag0[0].get("rot", 0)), "grab": Vector2i.ZERO}
 			hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "safe"})
 			print("T drag-safe=", int((Game.p.get("safe", {}) as Dictionary).get("uid", -1)) == su)
-		# 자리 바꾸기: 가방 속 다른 물건 위에 놓으면 밀려난 것이 바닥 칸으로 간다
+		# 자리 바꾸기: 가방 속 다른 물건 위에 놓으면 두 물건의 자리가 서로 바뀐다
 		if bag0.size() >= 2:
 			var a0: Dictionary = bag0[0]
 			var b0: Dictionary = bag0[1]
@@ -1013,16 +1093,15 @@ func _autotest() -> void:
 			var sb := ItemDB.size(b0)
 			var big: Dictionary = a0 if sa.x * sa.y >= sb.x * sb.y else b0
 			var small: Dictionary = b0 if big == a0 else a0
+			var bp := Vector2i(int(big.get("gx", 0)), int(big.get("gy", 0)))
+			var spv := Vector2i(int(small.get("gx", 0)), int(small.get("gy", 0)))
 			hud.sel_uid = int(big["uid"])
 			hud.sel_src = "bag"
 			hud.drag = {"uid": int(big["uid"]), "src": "bag", "rot0": int(big.get("rot", 0)), "grab": Vector2i.ZERO}
-			hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "grid", "src": "bag", "gx": int(small.get("gx", 0)), "gy": int(small.get("gy", 0))})
-			print("T swap floor=", Game.floor_items.size(), " bag=", bag0.size(), " paused=", get_tree().paused)
+			hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "grid", "src": "bag", "gx": spv.x, "gy": spv.y})
+			print("T swap big ", bp, "->", big.get("gx"), ",", big.get("gy"), " small ", spv, "->", small.get("gx"), ",", small.get("gy"), " bag=", bag0.size(), " paused=", get_tree().paused)
 		await _wait(0.3)
 		await _shot("08f_after_drag")
-		var nd := drops.size()
-		hud.close_modal()
-		print("T floor-drop drops+", drops.size() - nd, " floor=", Game.floor_items.size())
 	hud.close_modal()
 	hud.show_loot(roll_chest(player.position, 2), 2)
 	await _wait(0.3)
@@ -1032,16 +1111,6 @@ func _autotest() -> void:
 	hud._show_inv()
 	await _wait(0.3)
 	await _shot("08c_loot_sel")
-	if Game.loot.size() > 0:
-		var l0: Dictionary = Game.loot[0]
-		Game.move_item(int(l0["uid"]), "loot", "floor", 0, 0)
-		hud._show_inv()
-		await _wait(0.3)
-		await _shot("08c2_floor")
-		var nl := Game.loot.size()
-		hud.close_modal()
-		print("T floor->chest loot+", Game.loot.size() - nl, " floor=", Game.floor_items.size())
-		hud.show_loot(Game.loot, 2)
 	hud._take_all()
 	await _wait(0.3)
 	await _shot("08d_loot_taken")
