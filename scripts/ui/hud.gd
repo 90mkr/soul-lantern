@@ -34,6 +34,7 @@ var mini_view: Control
 var map_open := false
 var calm_t := 0.0
 var perk_lock_ms := 0
+var perk_deny_ms := 0
 var cur_interact: Dictionary = {}
 var zone_title := ""
 var title_t := 99.0
@@ -684,7 +685,7 @@ func _proc_body(delta: float) -> void:
 		calm_t = 0.0
 	btn_perk.visible = perk_wait and modal == null
 	if btn_perk.visible:
-		btn_perk.text = "능력 고르기 %d%s" % [int(Game.raid.get("pending", 0)), "   [C]" if pc_mode else ""]
+		btn_perk.text = "능력 고르기 %d%s" % [int(Game.raid.get("pending", 0)), "   전투 중" if main.fighting_now() else ("   [C]" if pc_mode else "")]
 		btn_perk.size = btn_perk.get_minimum_size()
 		btn_perk.position = Vector2(344, 104 + (30.0 - btn_perk.size.y) * 0.5)   # 미궁 레벨 줄 바로 오른쪽
 		var pk2 := 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.008)
@@ -1160,8 +1161,13 @@ func _pick(fn: Callable) -> void:
 		fn.call()
 
 # ───────── 미궁 레벨업: 능력 3개 중 하나 고르기 ─────────
-## 「능력 고르기」 단추·C: 싸우는 중이어도 직접 열 수 있다
+## 「능력 고르기」 단추·C: 전투 중에는 열리지 않는다 (12-01 팀장님)
 func open_perk_choice() -> void:
+	if main.player != null and main.zone != null and main.fighting_now():
+		if Time.get_ticks_msec() - perk_deny_ms > 700:
+			perk_deny_ms = Time.get_ticks_msec()
+			add_log("전투 중에는 능력을 고를 수 없습니다.", C_BLUE)
+		return
 	if modal == null and Game.in_raid() and int(Game.raid.get("pending", 0)) > 0 and not main.player.dead:
 		show_perk_choice()
 
