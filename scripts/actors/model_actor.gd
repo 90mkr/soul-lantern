@@ -18,6 +18,7 @@ const SETS := {
 	"npc_priest": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "tint": Color(0.92, 0.92, 1.0)},
 	"npc_smith": {"file": "Barbarian", "keep": ["2H_Axe"], "h": 1.85, "tint": Color(1.0, 0.9, 0.8)},
 	"npc_merchant": {"file": "Rogue", "keep": [], "h": 1.7, "tint": Color(1.0, 0.92, 0.85)},
+	"npc_morkan": {"file": "Rogue_Hooded", "keep": [], "h": 1.74, "tint": Color(0.62, 0.55, 0.85)},   # 두건 쓴 보랏빛 노인 (마법사 영웅과 헷갈리지 않게)
 	"npc_scholar": {"file": "Mage", "keep": ["Spellbook_open"], "h": 1.75, "tint": Color(0.85, 0.85, 1.0)},
 	"npc_keeper": {"file": "Barbarian", "keep": ["Mug"], "h": 1.8, "tint": Color(0.92, 0.95, 0.9)},
 	"npc_instructor": {"file": "Knight", "keep": ["1H_Sword", "Badge_Shield"], "h": 1.85},

@@ -25,13 +25,10 @@ func bag_rows() -> int:
 	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0)) + skill("bag")
 
 # ───────── 메인 능력: 메인 레벨이 오르면 포인트를 받고, 은신처에서 마음대로 찍는다 ─────────
-const SKILL_ORDER := ["atk", "hp", "def", "bag", "oil", "herb", "potion", "hands", "luck", "learn"]
+const SKILL_ORDER := ["bag", "oil", "herb", "potion", "hands", "luck", "learn"]
 ## base: 첫 단계 효과 / fmt: 보여 줄 꼴 / grow: 복리 — 단계를 찍을수록 한 단계 효과가 이만큼씩 커진다 (없으면 단계마다 같은 효과)
 const SKILL_GROW := 0.15
 const SKILLS := {
-	"atk": {"name": "무기 숙련", "desc": "공격력", "base": 5.0, "fmt": "+%.0f%%", "grow": true, "max": 10},
-	"hp": {"name": "체력 단련", "desc": "최대 생명", "base": 10.0, "fmt": "+%.0f", "grow": true, "max": 10},
-	"def": {"name": "단단한 몸", "desc": "방어", "base": 1.0, "fmt": "+%.1f", "grow": true, "max": 10},
 	"bag": {"name": "넉넉한 가방", "desc": "가방 줄 (한 줄 5칸)", "base": 1.0, "fmt": "+%.0f줄", "max": 3},
 	"oil": {"name": "기름통", "desc": "랜턴 기름", "base": 40.0, "fmt": "+%.0f초", "grow": true, "max": 5},
 	"herb": {"name": "약초 지식", "desc": "물약 회복량", "base": 5.0, "fmt": "+%.0f%%", "grow": true, "max": 5},
@@ -59,7 +56,8 @@ func skill_points() -> int:
 	var used := 0
 	for k in (p.get("skills", {}) as Dictionary):
 		used += int(p["skills"][k])
-	return maxi(0, level() - 1 - used)
+	# 랜턴으로 옮겨 간 옛 전투 능력 포인트는 돌려주지 않는다 (두 번 받는 것 방지)
+	return maxi(0, level() - 1 - used - int(p.get("moved_pts", 0)))
 
 func skill_up(id: String) -> bool:
 	if in_raid() or skill_points() <= 0 or skill(id) >= int(SKILLS[id]["max"]):
@@ -67,8 +65,6 @@ func skill_up(id: String) -> bool:
 	if not p.has("skills"):
 		p["skills"] = {}
 	p["skills"][id] = skill(id) + 1
-	if id == "hp":
-		p["hp"] = float(p["hp"]) + roundf(skill_value_at("hp", skill("hp"))) - roundf(skill_value_at("hp", skill("hp") - 1))
 	p["hp"] = minf(float(p["hp"]), max_hp())
 	save()
 	changed.emit()
@@ -81,6 +77,77 @@ func skill_reset() -> bool:
 	p["skills"] = {}
 	if not _all_inside("bag"):
 		_repack("bag")
+	p["hp"] = minf(float(p["hp"]), max_hp())
+	save()
+	changed.emit()
+	return true
+
+# ───────── 소울 랜턴: 영혼으로 새기는 영구 강화 (모든 레이더스 공용). 영혼 제련사 모르칸이 새겨 준다 ─────────
+## 수치는 옛 메인 전투 능력과 같은 공식: 1단계 효과 × 단계마다 1.15배 복리, 10단계까지
+const LANTERN_ORDER := ["atk", "mag", "def", "hp"]
+const LANTERN := {
+	"atk": {"name": "공격 각인", "stat": "공격력", "on": "고유 무기", "base": 5.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "swords"},
+	"mag": {"name": "마력 각인", "stat": "마력", "on": "고유 무기", "base": 5.0, "fmt": "+%.0f%%", "color": Color(0.68, 0.5, 0.95), "icon": "flame"},
+	"def": {"name": "방어 각인", "stat": "방어", "on": "몸", "base": 1.0, "fmt": "+%.1f", "color": Color(0.42, 0.62, 0.92), "icon": "shield"},
+	"hp": {"name": "생명 각인", "stat": "최대 생명", "on": "몸", "base": 10.0, "fmt": "+%.0f", "color": Color(0.42, 0.78, 0.55), "icon": "heart"},
+}
+const LANTERN_MAX := 10
+const LANTERN_COST := 30        # n단계로 올리는 값 = 30 × n 영혼
+# 영혼 얻기 (탈출해야 확정, 죽으면 이번 판 영혼 0)
+const SOUL_NORMAL := 1
+const SOUL_ELITE := 5
+const SOUL_BOSS := 30
+const SOUL_MEGA := 60
+const SOUL_FLOOR := 10          # 새 층 처음 도착: 10 × 층수
+
+func lantern(id: String) -> int:
+	return int((p.get("lantern", {}) as Dictionary).get(id, 0))
+
+func lantern_value_at(id: String, n: int) -> float:
+	return float(LANTERN[id]["base"]) * (pow(1.0 + SKILL_GROW, float(n)) - 1.0) / SKILL_GROW
+
+func lantern_val(id: String) -> float:
+	return lantern_value_at(id, lantern(id))
+
+func lantern_cost(id: String) -> int:
+	return LANTERN_COST * (lantern(id) + 1)
+
+## 마력 각인은 마력을 쓰는 레이더스(룬 술사)가 들어오기 전까지 잠겨 있다
+func lantern_locked(id: String) -> bool:
+	return id == "mag" and not uses_magic()
+
+func uses_magic() -> bool:
+	return false
+
+func souls() -> int:
+	return int(p.get("souls", 0))
+
+func raid_souls() -> int:
+	return int(raid.get("souls", 0)) if in_raid() else 0
+
+func add_raid_souls(n: int) -> void:
+	if in_raid() and n > 0:
+		raid["souls"] = raid_souls() + n
+		changed.emit()
+
+## 지금 새길 수 있는 각인이 하나라도 있나
+func can_any_lantern() -> bool:
+	for id: String in LANTERN_ORDER:
+		if not lantern_locked(id) and lantern(id) < LANTERN_MAX and souls() >= lantern_cost(id):
+			return true
+	return false
+
+## 각인 새기기: 성공하면 true
+func lantern_up(id: String) -> bool:
+	if in_raid() or lantern_locked(id) or lantern(id) >= LANTERN_MAX or souls() < lantern_cost(id):
+		return false
+	var hp_before := max_hp()
+	p["souls"] = souls() - lantern_cost(id)
+	if not p.has("lantern"):
+		p["lantern"] = {}
+	p["lantern"][id] = lantern(id) + 1
+	if id == "hp":
+		p["hp"] = float(p["hp"]) + (max_hp() - hp_before)
 	p["hp"] = minf(float(p["hp"]), max_hp())
 	save()
 	changed.emit()
@@ -216,6 +283,7 @@ func go_deeper() -> Dictionary:
 		return {}
 	var d := depth() + 1
 	raid["depth"] = d
+	raid["souls"] = raid_souls() + SOUL_FLOOR * d   # 새 층 처음 도착
 	if tox() > 0:
 		message.emit("층을 내려오며 물약 중독이 정화되었습니다.", Color(0.6, 0.9, 1.0))
 	raid["pot_n"] = 0
@@ -701,6 +769,19 @@ func _migrate() -> void:
 		p["safe"] = {}
 	if not p.has("skills"):
 		p["skills"] = {}
+	if not p.has("lantern"):
+		p["lantern"] = {}
+	if not p.has("souls"):
+		p["souls"] = 0
+	# 옛 메인 전투 능력(무기 숙련·체력 단련·단단한 몸) → 같은 단계의 랜턴 각인으로 옮김 (포인트는 돌려주지 않음)
+	var sk: Dictionary = p["skills"]
+	for pair: Array in [["atk", "atk"], ["hp", "hp"], ["def", "def"]]:
+		var old: String = pair[0]
+		if sk.has(old):
+			var n := int(sk[old])
+			p["lantern"][pair[1]] = maxi(lantern(pair[1]), n)
+			p["moved_pts"] = int(p.get("moved_pts", 0)) + n
+			sk.erase(old)
 	p["bag_up"] = mini(int(p.get("bag_up", 0)), BAG_UP_MAX)
 	p["stash_up"] = mini(int(p.get("stash_up", 0)), STASH_UP_MAX)
 	# 격자 자리가 없는 예전 물건: 다시 채워 넣고, 넘치면 창고로, 그래도 넘치면 골드로
@@ -728,7 +809,7 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
 		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1, "mods": _roll_mods(),
 		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true,
-		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0}
+		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0, "souls": SOUL_FLOOR}
 	p["potions"] = int(p["potions"]) + skill("potion")
 	changed.emit()
 
@@ -739,6 +820,7 @@ func in_raid() -> bool:
 func finish_raid() -> Dictionary:
 	var r := raid.duplicate()
 	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
+	p["souls"] = souls() + int(raid.get("souls", 0))   # 이번 판 영혼 확정
 	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스 + (2층부터) 깊이 내려간 보너스
 	var deep := roundf(deep_exp() * (1.0 + 0.01 * skill_val("learn")) * reward_mult() * risk_reward())
 	r["deep_gain"] = deep
@@ -761,6 +843,7 @@ func die_in_raid() -> Dictionary:
 	lost_items += eq.size()
 	r["lost_items"] = lost_items
 	r["lost_potions"] = int(p["potions"])
+	r["lost_souls"] = int(raid.get("souls", 0))   # 이번 판 영혼은 전부 잃는다 (확정된 영혼·각인은 그대로)
 	# 경험치: 이번 출격에서 얻은 만큼 + 다음 레벨까지의 10% (레벨은 내려가지 않음)
 	var before := float(p["exp"])
 	var loss := exp_need() * 0.1   # 이번 출격 경험치는 못 얻고, 다음 레벨까지의 10%를 더 잃는다
@@ -918,7 +1001,7 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "skills": {}, "bag_up": 0, "stash_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
-		"bag": [], "equip": {}, "best_floor": 0,
+		"bag": [], "equip": {}, "best_floor": 0, "lantern": {}, "souls": 0,
 	}
 	var eq: Dictionary = p["equip"]
 	eq["weapon"] = ItemDB.make("sword_worn", 0, 1, next_uid())
@@ -950,13 +1033,13 @@ func _equip_sum(key: String) -> float:
 	return s
 
 func max_hp() -> float:
-	return roundf((100.0 + _equip_sum("hp") + roundf(skill_val("hp")) + 20.0 * float(perk("vital"))) * tox_hp_mult())
+	return roundf((100.0 + _equip_sum("hp") + roundf(lantern_val("hp")) + 20.0 * float(perk("vital"))) * tox_hp_mult())
 
 func atk() -> float:
-	return (8.0 + _equip_sum("atk")) * (1.0 + 0.01 * skill_val("atk") + 0.12 * float(perk("blade")))
+	return (8.0 + _equip_sum("atk")) * (1.0 + 0.01 * lantern_val("atk") + 0.12 * float(perk("blade")))
 
 func defense() -> float:
-	return _equip_sum("def") + skill_val("def") + 2.0 * float(perk("skin"))
+	return _equip_sum("def") + lantern_val("def") + 2.0 * float(perk("skin"))
 
 func exp_need() -> float:
 	return roundf(70.0 * pow(float(level()), 1.6))

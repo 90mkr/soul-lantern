@@ -61,6 +61,8 @@ func _ready() -> void:
 		_fogtest()
 	elif OS.get_cmdline_user_args().has("--updtest"):
 		_updtest()
+	elif OS.get_cmdline_user_args().has("--lanterntest"):
+		_lanterntest()
 	elif OS.get_cmdline_user_args().has("--lighttest"):
 		_lighttest()
 	elif OS.get_cmdline_user_args().has("--dusktest"):
@@ -556,6 +558,7 @@ func extract() -> void:
 	var lvs := int(r.get("levels", 0))
 	var deep_txt := " (깊이 내려간 보너스 +%d 포함)" % int(r.get("deep_gain", 0)) if int(r.get("deep_gain", 0)) > 0 else ""
 	var txt := ("출격 배율  %s ×%s\n" % [String(r.get("risk_name", "보통")), str(r.get("risk", 1.0))] if float(r.get("risk", 1.0)) > 1.0 else "") + "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n내려간 층  %d층\n도달한 미궁 레벨  %d\n얻은 메인 경험치  +%d%s\n주운 장비  %d개 (가방에 있음)" % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("depth", 1)), int(r.get("rlv", 1)), int(r.get("gain_exp", 0)), deep_txt, int(r.get("items", 0))]
+	txt += "\n확정된 영혼  +%d  (가진 영혼 %d · 모르칸에게 가져가 랜턴에 새기세요)" % [int(r.get("souls", 0)), Game.souls()]
 	var vals := 0
 	var vgold := 0
 	for vb: Dictionary in Game.p["bag"]:
@@ -569,6 +572,8 @@ func extract() -> void:
 	var opts: Array = [["확인", Callable()]]
 	if Game.skill_points() > 0:
 		opts.push_front(["능력 올리기 (포인트 %d)" % Game.skill_points(), Callable(hud, "show_skills")])
+	if Game.can_any_lantern():
+		opts.push_front(["소울 랜턴 강화", Callable(hud, "show_lantern")])
 	hud.show_dialog("탈출 성공", txt, opts)
 
 ## 상자 속 정하기: 골드·물약은 바로 챙기고, 장비는 상자 칸에 담아 돌려준다
@@ -821,6 +826,24 @@ func spawn_drop(kind: String, pos: Vector3, amount := 0, item := {}) -> void:
 	d.setup(kind, p, amount, item)
 	drops.append(d)
 
+## 영혼 빛 조각: 쓰러진 몬스터에서 피어올라 내게 빨려 들어온다
+func soul_wisp(from: Vector3, n: int) -> void:
+	var cnt := clampi(n, 1, 6)
+	for i in cnt:
+		var w := Art.box(Vector3(0.16, 0.16, 0.16), Color(0.72, 0.52, 1.0), 3.0)
+		w.position = from + Vector3(randf_range(-0.4, 0.4), 1.0 + randf_range(0.0, 0.5), randf_range(-0.4, 0.4))
+		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		zone.add_child(w)
+		var tw := create_tween()
+		tw.tween_interval(0.15 + 0.08 * i)
+		tw.tween_method(func(k: float) -> void:
+			if is_instance_valid(w) and player:
+				var target := player.position + Vector3(0, 1.2, 0)
+				w.position = w.position.lerp(target, k)
+				w.scale = Vector3.ONE * (1.0 - 0.6 * k), 0.0, 1.0, 0.55)
+		tw.tween_callback(w.queue_free)
+	add_floater(from + Vector3(0, 2.2, 0), "영혼 +%d" % n, Color(0.78, 0.6, 1.0), false)
+
 func on_monster_dead(m: Monster) -> void:
 	var tt: Dictionary = m.t
 	var xk := 4.0 if m.elite else 1.0
@@ -830,6 +853,11 @@ func on_monster_dead(m: Monster) -> void:
 		Game.heal(4.0 * float(Game.perk("leech")))
 	if Game.in_raid():
 		Game.raid["kills"] = int(Game.raid.get("kills", 0)) + 1
+		# 영혼: 일반 1 · 정예 5 · 무덤지기 30 · 성난 무덤지기 60 (불려 나온 것·되살아난 것은 없음)
+		if not m.no_soul and not m.respawn:
+			var sn := Game.SOUL_MEGA if m.mega else (Game.SOUL_BOSS if m.is_boss else (Game.SOUL_ELITE if m.elite else Game.SOUL_NORMAL))
+			Game.add_raid_souls(sn)
+			soul_wisp(m.position, sn)
 		if m.elite:
 			Game.raid["elites"] = int(Game.raid.get("elites", 0)) + 1
 	if m.elite:
@@ -900,7 +928,7 @@ func _revive() -> void:
 	Game.changed.emit()
 	if was_raid:
 		var safe: Dictionary = Game.p.get("safe", {})
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s)\n기본 칼은 신전에서 다시 내어 줍니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s)\n기본 칼은 신전에서 다시 내어 줍니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -1454,12 +1482,12 @@ func _updtest() -> void:
 	# ── 복리 능력
 	var line := ""
 	for n in [1, 3, 5, 10]:
-		line += " atk%d=%.1f%% hp%d=%.0f def%d=%.1f" % [n, Game.skill_value_at("atk", n), n, Game.skill_value_at("hp", n), n, Game.skill_value_at("def", n)]
+		line += " atk%d=%.1f%% hp%d=%.0f def%d=%.1f" % [n, Game.lantern_value_at("atk", n), n, Game.lantern_value_at("hp", n), n, Game.lantern_value_at("def", n)]
 	print("T skills", line, " | oil5=", Game.skill_value_at("oil", 5), " bag3=", Game.skill_value_at("bag", 3))
 	Game.p["level"] = 12
 	for i in 5:
-		Game.skill_up("atk")
-	print("T skills atk rank=", Game.skill("atk"), " atk=", snappedf(Game.atk(), 0.01), " (8+4)*(1+", Game.skill_val("atk") / 100.0, ")")
+		Game.skill_up("oil")
+	print("T skills oil rank=", Game.skill("oil"), " oil=", Game.skill_val("oil"))
 	hud.show_skills()
 	await _wait(0.3)
 	await _shot("u1_skills")
@@ -2000,7 +2028,7 @@ func _autotest() -> void:
 	hud.show_skills()
 	await _wait(0.3)
 	await _shot("01a_skills")
-	print("T skills points=", Game.skill_points(), " up=", Game.skill_up("atk") if Game.skill_points() > 0 else false, " atk=", Game.atk())
+	print("T skills points=", Game.skill_points(), " up=", Game.skill_up("bag") if Game.skill_points() > 0 else false, " atk=", Game.atk())
 	Game.skill_reset()
 	hud.close_modal()
 	move_path = zone.find_path(player.position, Vector3(8.5, 0, 8.0), Player.RADIUS)
@@ -2484,4 +2512,76 @@ func _lighttest() -> void:
 	await _shot("l4_bigmap")
 	hud.toggle_map()
 	print("LIGHTTEST DONE")
+	get_tree().quit()
+
+
+# ───────── 점검: 영혼·소울 랜턴·모르칸 ─────────
+func _lanterntest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	# 옛 저장 흉내: 전투 능력을 찍어 둔 캐릭터 → 랜턴으로 옮겨지는지
+	Game.new_character("모험가", "knight", 0)
+	Game.p["level"] = 9
+	Game.p["skills"] = {"atk": 3, "hp": 2, "def": 1, "oil": 1}
+	Game._migrate()
+	print("T migrate lantern=", Game.p["lantern"], " skills=", Game.p["skills"], " points=", Game.skill_points(), " (level 9 → 8, used oil1, moved 6 → 1)")
+	print("T stats atk=%.2f hp=%d def=%.1f" % [Game.atk(), int(Game.max_hp()), Game.defense()])
+	start_game()
+	await _wait(0.6)
+	hud.close_modal()
+	var mk := false
+	for it: Dictionary in zone.interactables:
+		if String(it["label"]).begins_with("모르칸"):
+			mk = true
+			player.position = (it["pos"] as Vector3) + Vector3(-1.2, 0, 0.6)
+	print("T morkan interact=", mk)
+	await _wait(0.4)
+	await _shot("k1_morkan")
+	Game.p["souls"] = 500
+	hud.show_lantern()
+	await _wait(0.5)
+	await _shot("k2_lantern")
+	var c0 := Game.souls()
+	var ok := Game.lantern_up("atk")
+	hud.show_lantern("atk")
+	await _wait(0.25)
+	await _shot("k3_imprint")
+	print("T up ok=", ok, " souls ", c0, "->", Game.souls(), " atk_lv=", Game.lantern("atk"), " mag_locked=", Game.lantern_locked("mag"), " up_mag=", Game.lantern_up("mag"))
+	hud._lv_sel = "hp"
+	hud.show_lantern()
+	await _wait(0.3)
+	await _shot("k4_hp")
+	hud.close_modal()
+	# 미궁: 영혼 모으기 → 탈출하면 확정
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.6)
+	print("T raid start souls=", Game.raid_souls(), " (1층 도착 10)")
+	var killed := 0
+	for m: Monster in zone.monsters.duplicate():
+		if killed >= 3:
+			break
+		m.take_damage(99999.0, false, Vector3(0, 0, 1), 0.0, 1.0)
+		killed += 1
+	await _wait(0.5)
+	await _shot("k5_wisps")
+	var rs := Game.raid_souls()
+	Game.go_deeper()
+	print("T raid souls after 3 kills=", rs, " after depth2=", Game.raid_souls())
+	var keep := Game.souls()
+	extract()
+	await _wait(0.4)
+	print("T extract souls ", keep, "->", Game.souls())
+	await _shot("k6_extract")
+	hud.close_modal()
+	# 죽음: 이번 판 영혼 0
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.5)
+	Game.add_raid_souls(40)
+	var before := Game.souls()
+	player.take_damage(999999.0, null, false)
+	await _wait(2.5)
+	print("T death souls before=", before, " after=", Game.souls(), " lantern_atk=", Game.lantern("atk"))
+	print("LANTERNTEST DONE")
 	get_tree().quit()

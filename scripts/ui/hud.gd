@@ -847,7 +847,7 @@ func _draw_body() -> void:
 		draw_rect(Rect2(16, 104, 318, 30), Color(0.04, 0.05, 0.075, 0.72))
 		_txt(Vector2(26, 125), "미궁 Lv.%d" % Game.run_level(), 16, Color(1.0, 0.88, 0.45), 0, true, 3)
 		_bar(Rect2(118, 114, 204, 9), float(Game.raid.get("rexp", 0.0)) / Game.run_exp_need(), Color(1.0, 0.8, 0.35))
-		_txt(Vector2(20, 158), "주운 골드 %d   ·   잡은 수 %d" % [int(Game.raid.get("gold", 0)), int(Game.raid.get("kills", 0))], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+		_txt(Vector2(20, 158), "주운 골드 %d   ·   잡은 수 %d   ·   영혼 %d" % [int(Game.raid.get("gold", 0)), int(Game.raid.get("kills", 0)), Game.raid_souls()], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
 		var mt: String = Game.mods_text()
 		var info_line := ""
 		if mt != "":
@@ -2723,3 +2723,148 @@ func _pick_go() -> void:
 	Game.p["hero"] = String(ModelActor.HEROES[_c_hero % ModelActor.HEROES.size()])
 	close_modal()
 	main.start_raid(_pick_map)
+
+# ───────── 소울 랜턴 강화 (영혼 제련사 모르칸) ─────────
+var _lv_sel := "atk"
+var _lv_view: LanternView
+const MORKAN_LINES := ["또 왔군. 새길 영혼은 가져왔나?", "랜턴은 거짓말을 하지 않지. 가져온 만큼 밝아진다.", "깊이 내려갈수록 영혼은 짙어진다. 기억해 두게."]
+
+func show_lantern(flash_id := "") -> void:
+	var pv := _panel("영혼 제련소  ·  소울 랜턴 강화", 1000)
+	var vb: VBoxContainer = pv[1]
+	var top := HBoxContainer.new()
+	vb.add_child(top)
+	var sub := Label.new()
+	sub.text = "새긴 각인은 모든 레이더스에게 똑같이 적용되고, 죽어도 사라지지 않습니다."
+	sub.add_theme_font_size_override("font_size", 14)
+	sub.add_theme_color_override("font_color", C_DIM)
+	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(sub)
+	var pill := Label.new()
+	pill.text = "  영혼  %s  " % _comma(Game.souls())
+	pill.add_theme_font_override("font", font_b)
+	pill.add_theme_font_size_override("font_size", 18)
+	pill.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0))
+	pill.add_theme_stylebox_override("normal", _box(Color(0.16, 0.12, 0.24, 0.95), 16, Color(0.55, 0.42, 0.8), 8))
+	top.add_child(pill)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 18)
+	vb.add_child(hb)
+	var view := LanternView.new()
+	view.font = font
+	view.font_b = font_b
+	view.selected = _lv_sel
+	view.process_mode = Node.PROCESS_MODE_ALWAYS
+	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view.picked.connect(func(id: String) -> void:
+		_lv_sel = id
+		main.sfx.play("item", -8.0, 1.1)
+		show_lantern())
+	hb.add_child(view)
+	_lv_view = view
+	if flash_id != "":
+		view.play_imprint(flash_id)
+	# 오른쪽: 고른 각인 자세히
+	var id := _lv_sel
+	var lt: Dictionary = Game.LANTERN[id]
+	var col: Color = lt["color"]
+	var lv := Game.lantern(id)
+	var mx := Game.LANTERN_MAX
+	var locked := Game.lantern_locked(id)
+	var side := PanelContainer.new()
+	side.custom_minimum_size = Vector2(330, 0)
+	side.add_theme_stylebox_override("panel", _box(Color(0.07, 0.085, 0.12, 0.96), 10, C_LINE, 18))
+	hb.add_child(side)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 10)
+	side.add_child(sv)
+	var t := Label.new()
+	t.text = "%s   %d → %d" % [String(lt["name"]), lv, mini(lv + 1, mx)] if lv < mx else "%s   %d (다 새김)" % [String(lt["name"]), lv]
+	t.add_theme_font_override("font", font_b)
+	t.add_theme_font_size_override("font_size", 20)
+	t.add_theme_color_override("font_color", col.lightened(0.15))
+	sv.add_child(t)
+	var on := Label.new()
+	on.text = "모든 레이더스의 %s에 적용" % String(lt["on"])
+	on.add_theme_font_size_override("font_size", 13)
+	on.add_theme_color_override("font_color", C_DIM)
+	sv.add_child(on)
+	var ln := ColorRect.new()
+	ln.color = Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.5)
+	ln.custom_minimum_size = Vector2(0, 1)
+	sv.add_child(ln)
+	var fmt := String(lt["fmt"])
+	var now_v := fmt % Game.lantern_value_at(id, lv) if lv > 0 else "없음"
+	var nxt_v := fmt % Game.lantern_value_at(id, mini(lv + 1, mx))
+	var st := RichTextLabel.new()
+	st.bbcode_enabled = true
+	st.fit_content = true
+	st.scroll_active = false
+	st.add_theme_font_size_override("normal_font_size", 17)
+	st.text = "%s   [color=#e6e9f2]%s[/color]   →   [color=#8fe0a4]%s[/color]" % [String(lt["stat"]), now_v, nxt_v] if lv < mx else "%s   [color=#8fe0a4]%s[/color]" % [String(lt["stat"]), now_v]
+	sv.add_child(st)
+	var gl := Label.new()
+	gl.text = "단계마다 효과가 15%%씩 커집니다 (복리). 최대 %d단계: %s" % [mx, fmt % Game.lantern_value_at(id, mx)]
+	gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gl.add_theme_font_size_override("font_size", 12)
+	gl.add_theme_color_override("font_color", C_DIM)
+	sv.add_child(gl)
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sv.add_child(sp)
+	var cost := Label.new()
+	var enough := Game.souls() >= Game.lantern_cost(id)
+	if locked:
+		cost.text = "마력을 쓰는 레이더스(룬 술사)가 합류하면 열립니다."
+		cost.add_theme_color_override("font_color", C_DIM)
+	elif lv >= mx:
+		cost.text = "더 새길 수 없습니다."
+		cost.add_theme_color_override("font_color", C_DIM)
+	else:
+		cost.text = "필요한 영혼  %s   (가진 영혼 %s)" % [_comma(Game.lantern_cost(id)), _comma(Game.souls())]
+		cost.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0) if enough else Color(1.0, 0.5, 0.45))
+	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cost.add_theme_font_size_override("font_size", 14)
+	sv.add_child(cost)
+	var go := _btn("새기기", _lantern_up.bind(id), 0)
+	go.add_theme_font_override("font", font_b)
+	go.add_theme_font_size_override("font_size", 20)
+	go.disabled = locked or lv >= mx or not enough or Game.in_raid()
+	sv.add_child(go)
+	# 아래: 모르칸 한마디 + 총 각인 효과 + 닫기
+	var bot := HBoxContainer.new()
+	bot.add_theme_constant_override("separation", 14)
+	vb.add_child(bot)
+	var mk := Label.new()
+	mk.text = "모르칸: " + (String(MORKAN_LINES[randi() % MORKAN_LINES.size()]) if Game.souls() >= 30 else "영혼이 모자라군. 더 깊이 다녀오게.")
+	mk.add_theme_font_size_override("font_size", 14)
+	mk.add_theme_color_override("font_color", Color(0.85, 0.8, 0.95))
+	mk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot.add_child(mk)
+	var tot := Label.new()
+	var parts: Array[String] = []
+	for k: String in Game.LANTERN_ORDER:
+		if Game.lantern(k) > 0:
+			parts.append("%s %s" % [String(Game.LANTERN[k]["stat"]), String(Game.LANTERN[k]["fmt"]) % Game.lantern_val(k)])
+	tot.text = "총 각인  " + ("  ·  ".join(parts) if not parts.is_empty() else "아직 없음")
+	tot.add_theme_font_size_override("font_size", 14)
+	tot.add_theme_color_override("font_color", C_TEXT)
+	bot.add_child(tot)
+	var cl := _btn("닫기", close_modal, 120)
+	bot.add_child(cl)
+	_open_modal(pv[0], "lantern")
+
+func _lantern_up(id: String) -> void:
+	if Game.lantern_up(id):
+		main.sfx.play("levelup", -4.0, 1.2)
+		main.add_shake(0.12)
+		Game.message.emit("%s %d단계를 새겼습니다." % [String(Game.LANTERN[id]["name"]), Game.lantern(id)], Color(0.82, 0.68, 1.0))
+		show_lantern(id)
+
+func _comma(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out

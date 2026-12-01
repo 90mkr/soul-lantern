@@ -596,7 +596,7 @@ func house(x0: int, z0: int, x1: int, z1: int, wall: Color, roof: Color, h := 2.
 	put(Art.box(Vector3(1.4, 0.12, 0.6), Color(0.7, 0.7, 0.73)), Vector3(cx, 0.06, fz + 0.35))
 	block_rect(x0, z0, x1, z1)
 
-const NPC_SPRITES := {"사제": "npc_priest", "대장장이": "npc_smith", "상인": "npc_merchant", "학자": "npc_scholar", "창고지기": "npc_keeper", "교관": "npc_instructor", "문지기": "npc_gatekeeper", "떠돌이 상인": "npc_merchant"}
+const NPC_SPRITES := {"사제": "npc_priest", "대장장이": "npc_smith", "상인": "npc_merchant", "학자": "npc_scholar", "창고지기": "npc_keeper", "교관": "npc_instructor", "문지기": "npc_gatekeeper", "떠돌이 상인": "npc_merchant", "영혼 제련사 모르칸": "npc_morkan"}
 
 func npc(pos: Vector3, npc_name: String, cfg: Dictionary, face := 0.0) -> Humanoid:
 	var h: Humanoid

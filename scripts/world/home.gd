@@ -52,10 +52,10 @@ func build() -> void:
 	# ── 쉼터 (오른쪽 아래): 안 고른 영웅들이 쉬고 있다 ──
 	model("dungeon/banner_red", Vector3(15.5, 0.2, 13.6), 0.6, 180.0)
 	model("grave/bench", Vector3(15.5, 0, 12.6), 0.8, 0.0)
-	model("grave/lantern_standing", Vector3(13.4, 0, 12.4), 0.9)
-	_light(Vector3(13.4, 1.2, 12.0), Color(0.55, 0.8, 1.0), 0.9, 5.0)
+	model("grave/lantern_standing", Vector3(12.0, 0, 12.7), 0.9)
+	_light(Vector3(12.0, 1.2, 12.3), Color(0.55, 0.8, 1.0), 0.9, 5.0)
 	var cur := String(Game.p.get("hero", "knight"))
-	var seats := [Vector3(14.6, 0, 11.3), Vector3(16.6, 0, 11.4), Vector3(18.2, 0, 10.2)]
+	var seats := [Vector3(13.2, 0, 11.6), Vector3(14.6, 0, 12.3), Vector3(16.1, 0, 12.1)]   # 오른쪽 가운데는 영혼 제련소
 	var k := 0
 	for hn: String in ModelActor.HEROES:
 		if hn == cur or k >= seats.size() or not ModelActor.available(hn):
@@ -67,6 +67,14 @@ func build() -> void:
 		add_label(seats[k] + Vector3(0, 2.05, 0), String(ModelActor.HERO_NAMES[hn]), Color(0.8, 0.84, 0.92))
 		set_block(int(seats[k].x), int(seats[k].z), true)
 		k += 1
+	# ── 영혼 제련소 (오른쪽 가운데): 영혼 제련사 모르칸이 소울 랜턴에 영혼을 새겨 준다 ──
+	model("grave/shrine_candles", Vector3(18.5, 0, 8.4), 0.75, -90.0)
+	set_block(18, 8, true)
+	model("grave/lantern_standing", Vector3(18.4, 0, 9.9), 0.9)
+	set_block(18, 9, true)
+	_light(Vector3(18.0, 1.6, 9.0), Color(0.68, 0.48, 1.0), 1.4, 5.5)
+	npc(Vector3(17.2, 0, 9.0), "영혼 제련사 모르칸", {}, -1.0)
+	add_interact(Vector3(17.2, 0, 9.0), 1.9, "모르칸: 소울 랜턴 강화", _talk_morkan)
 	# 가운데 깔개 느낌의 장식 바닥
 	model("dungeon/floor_tile_small_decorated", Vector3(11.5, 0.01, 8.5), 0.5)
 	_light(Vector3(11.5, 3.0, 8.5), Color(1.0, 0.85, 0.65), 0.8, 9.0)
@@ -90,5 +98,13 @@ func _talk_merchant() -> void:
 func _talk_keeper() -> void:
 	main.hud.show_keeper()
 
+func _talk_morkan() -> void:
+	if not bool(Game.p.get("met_morkan", false)):
+		Game.p["met_morkan"] = true
+		Game.save()
+		main.hud.show_dialog("영혼 제련사 모르칸", "그대가 가져온 것은 죽은 자의 영혼이 아니다. 아직 꺼지지 않은 힘이지.\n랜턴을 내게 건네라. 그 영혼에 새로운 힘을 새겨 주마.\n\n· 미궁에서 몬스터를 쓰러뜨리거나 새 층에 처음 내려서면 영혼이 모인다.\n· 살아서 나와야 영혼이 랜턴에 굳는다. 쓰러지면 그 판의 영혼은 흩어진다.\n· 한 번 새긴 각인은 어떤 레이더스로 들어가든, 죽든 살든 사라지지 않는다.", [["랜턴 강화", Callable(main.hud, "show_lantern")], ["나중에", Callable()]])
+		return
+	main.hud.show_lantern()
+
 func _talk_trainer() -> void:
-	main.hud.show_dialog("교관", "기본만 알려 주지.\n\n· 땅을 찍으면 이동, 몬스터를 찍으면 따라가 벤다.\n· Q W E R 은 기술. 몬스터 발밑의 붉은 예고를 보고 비켜서라.\n· 미궁에서는 랜턴 기름이 곧 시간이다. 다 타기 전에 탈출구를 찾아라.\n· 살아서 나와야 주운 것이 네 것이 된다. 쓰러지면 들고 간 것을 전부 잃는다.\n· 가방은 칸이 정해져 있고 물건마다 크기가 다르다. 칸에 맞게 잘 채워라. 장비는 주로 보물 방 상자에서 나온다.\n· 아끼는 물건 하나는 「안전 주머니」에 넣어 둬라.\n· 미궁 안에서는 몬스터를 잡아 「미궁 레벨」을 올리고 능력을 고른다. 그 능력은 나오면 사라진다.\n· 살아서 탈출해야 메인 경험치를 얻는다. 메인 레벨이 오르면 여기서 능력을 올려 주지.\n· 금 간 바닥은 매복 자리다. 바닥의 가시·발판·불구멍도 잘 보고 다녀라.\n· 욕심이 나면 「내려가는 길」로 더 깊이 가라. 층수만큼 버겁고, 그만큼 좋은 물건이 나온다. 갈림길의 「?」는 들어가 봐야 안다.", [["능력 올리기 (포인트 %d)" % Game.skill_points(), Callable(main.hud, "show_skills")], ["알겠습니다", Callable()]])
+	main.hud.show_dialog("교관", "기본만 알려 주지.\n\n· 땅을 찍으면 이동, 몬스터를 찍으면 따라가 벤다.\n· Q W E R 은 기술. 몬스터 발밑의 붉은 예고를 보고 비켜서라.\n· 미궁에서는 랜턴 기름이 곧 시간이다. 다 타기 전에 탈출구를 찾아라.\n· 살아서 나와야 주운 것이 네 것이 된다. 쓰러지면 들고 간 것을 전부 잃는다.\n· 가방은 칸이 정해져 있고 물건마다 크기가 다르다. 칸에 맞게 잘 채워라. 장비는 주로 보물 방 상자에서 나온다.\n· 아끼는 물건 하나는 「안전 주머니」에 넣어 둬라.\n· 미궁 안에서는 몬스터를 잡아 「미궁 레벨」을 올리고 능력을 고른다. 그 능력은 나오면 사라진다.\n· 살아서 탈출해야 메인 경험치를 얻는다. 메인 레벨이 오르면 여기서 탐사에 쓸 능력(가방·기름·물약 등)을 올려 주지.\n· 싸움 힘은 영혼 제련사 모르칸에게 가서 소울 랜턴에 영혼을 새겨 키워라.\n· 금 간 바닥은 매복 자리다. 바닥의 가시·발판·불구멍도 잘 보고 다녀라.\n· 욕심이 나면 「내려가는 길」로 더 깊이 가라. 층수만큼 버겁고, 그만큼 좋은 물건이 나온다. 갈림길의 「?」는 들어가 봐야 안다.", [["능력 올리기 (포인트 %d)" % Game.skill_points(), Callable(main.hud, "show_skills")], ["알겠습니다", Callable()]])

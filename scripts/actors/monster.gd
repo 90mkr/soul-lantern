@@ -49,6 +49,7 @@ var dead_t := 0.0
 var is_boss := false
 var elite := false
 var summoned := false
+var no_soul := false   # 영혼을 주지 않는 몬스터 (불려 나온 것·되살아난 것)
 var show_hp_t := 0.0
 var boss_light: OmniLight3D
 var burst_t := 0.0   # 덮치기: 잠깐 훨씬 빨라진다
@@ -403,7 +404,9 @@ func _start_attack(pl: Player) -> void:
 			for i in 3:
 				var sp := position + Vector3(cos(i * 2.1) * 3.0, 0, sin(i * 2.1) * 3.0)
 				if zone.can_stand(sp, 0.4):
-					main.spawn_monster("skeleton", 3, sp, false)
+					var sm: Monster = main.spawn_monster("skeleton", 3, sp, false)
+					if sm:
+						sm.no_soul = true   # 불려 나온 몬스터는 영혼을 주지 않는다
 		if randf() < 0.42:
 			attack_kind = "slam"
 			cur_windup = 1.15
