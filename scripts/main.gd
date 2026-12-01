@@ -292,7 +292,7 @@ var _view_zone: Zone = null
 func light_radius() -> float:
 	if in_dusk:
 		return DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
-	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + Game.perk_val("eye") + Game.ring_stat("light")) * (Game.TIME_LIGHT if Game.time_stage() >= 1 else 1.0)
+	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + Game.perk_val("eye") + Game.skill_val("light") + Game.ring_stat("light")) * (Game.TIME_LIGHT if Game.time_stage() >= 1 else 1.0)
 
 # ───────── 횃불 빛: 화면에 들어온 횃불 둘레 칸은 살짝 보인다 (그 안의 몬스터·지형도) ─────────
 var lit_cells: Dictionary = {}       # 지금 횃불 빛이 닿아 보이는 칸
@@ -371,7 +371,7 @@ func _vision_tick(delta: float) -> void:
 	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
 	_dusk_tick(delta)
 	_torch_tick(delta)
-	var vkey := Vector4(px, pz, view_ang, Game.perk_val("eye") * 3.0 + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (10000.0 if Game.time_stage() >= 1 else 0.0) + (1000.0 if in_dusk else 0.0))
+	var vkey := Vector4(px, pz, view_ang, (Game.perk_val("eye") + Game.skill_val("light")) * 3.0 + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (10000.0 if Game.time_stage() >= 1 else 0.0) + (1000.0 if in_dusk else 0.0))
 	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
 	_view_key = vkey
 	_view_zone = zone
@@ -1062,8 +1062,7 @@ func give_up() -> void:
 	goto_zone("village")
 	player.rebuild_visual()
 	Game.changed.emit()
-	var safe: Dictionary = Game.p.get("safe", {})
-	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 안전 주머니(%s) · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
+	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 안전 주머니(%s) · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), Game.safe_titles()], [["확인", Callable()]])
 
 func _revive() -> void:
 	var r := {}
@@ -1075,8 +1074,7 @@ func _revive() -> void:
 	player.rebuild_visual()
 	Game.changed.emit()
 	if was_raid:
-		var safe: Dictionary = Game.p.get("safe", {})
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s) · 금고 골드\n고유 무기는 언제나 그대로입니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s) · 금고 골드\n고유 무기는 언제나 그대로입니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0)), Game.safe_titles()], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -2211,7 +2209,7 @@ func _autotest() -> void:
 	hud.show_skills()
 	await _wait(0.3)
 	await _shot("01a_skills")
-	print("T skills points=", Game.skill_points(), " up=", Game.skill_up("bag") if Game.skill_points() > 0 else false, " atk=", Game.atk())
+	print("T skills points=", Game.skill_points(), " up=", Game.skill_up("oil") if Game.skill_points() > 0 else false, " atk=", Game.atk())
 	Game.skill_reset()
 	hud.close_modal()
 	move_path = zone.find_path(player.position, Vector3(8.5, 0, 8.0), Player.RADIUS)
@@ -2768,7 +2766,7 @@ func _lanterntest() -> void:
 	Game._place("rune", ItemDB.make_rune("rune_destroy", 2, Game.next_uid()))
 	Game.p["bag"] = []
 	print("T stack2 atk_sum=", Game._equip_sum("atk"), " (6)")
-	print("T migrate lantern=", Game.p["lantern"], " skills=", Game.p["skills"], " points=", Game.skill_points(), " (level 9 → 8, used oil1, moved 6 → 1)")
+	print("T migrate lantern=", Game.p["lantern"], " skills=", Game.p["skills"], " points=", Game.skill_points(), " (12-02 개편: 옛 능력은 전부 돌려받음, 옮긴 6은 빼고 → 2)")
 	print("T stats atk=%.2f hp=%d def=%.1f" % [Game.atk(), int(Game.max_hp()), Game.defense()])
 	start_game()
 	await _wait(0.6)

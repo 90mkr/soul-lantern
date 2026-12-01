@@ -22,49 +22,76 @@ func _bag_item() -> Dictionary:
 	return eq["bag"] if eq.has("bag") and typeof(eq["bag"]) == TYPE_DICTIONARY else {}
 
 func bag_rows() -> int:
-	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0)) + skill("bag") + perk("pack")   # 짐꾼: 이번 판만 +1줄
+	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0)) + perk("pack")   # 짐꾼: 이번 판만 +1줄
 
-# ───────── 메인 능력: 메인 레벨이 오르면 포인트를 받고, 은신처에서 마음대로 찍는다 ─────────
-const SKILL_ORDER := ["bag", "oil", "herb", "potion", "hands", "luck", "learn"]
-## base: 첫 단계 효과 / fmt: 보여 줄 꼴 / grow: 복리 — 단계를 찍을수록 한 단계 효과가 이만큼씩 커진다 (없으면 단계마다 같은 효과)
-const SKILL_GROW := 0.15
+# ───────── 메인 능력: 메인 레벨이 오르면 포인트 1개, 은신처(교관)에서 찍는다 ─────────
+## 12-02 개편: 1단계는 맛보기만, 뒤 단계로 갈수록 포인트가 더 들고(1·2·3·3·3) 그만큼 크게 오른다
+## vals: 단계별 「누적」 효과 / cost: 그 단계를 찍는 데 드는 포인트
+## (예전 넉넉한 가방·비상 물약·빠른 손·행운·배움은 없앰 — 옛 저장은 포인트를 전부 돌려준다)
+const SKILLS_VERSION := 2
+const SKILL_ORDER := ["oil", "herb", "bargain", "light", "swift", "safe", "reroll"]
 const SKILLS := {
-	"bag": {"name": "넉넉한 가방", "desc": "가방 줄 (한 줄 5칸)", "base": 1.0, "fmt": "+%.0f줄", "max": 3},
-	"oil": {"name": "기름통", "desc": "랜턴 기름", "base": 40.0, "fmt": "+%.0f초", "grow": true, "max": 5},
-	"herb": {"name": "약초 지식", "desc": "물약 회복량", "base": 5.0, "fmt": "+%.0f%%", "grow": true, "max": 5},
-	"potion": {"name": "비상 물약", "desc": "출격할 때 받는 물약", "base": 1.0, "fmt": "+%.0f개", "max": 3},
-	"hands": {"name": "빠른 손", "desc": "상자 여는 시간", "base": 0.3, "fmt": "-%.1f초", "max": 5},
-	"luck": {"name": "행운", "desc": "미궁에서 줍는 골드", "base": 8.0, "fmt": "+%.0f%%", "grow": true, "max": 5},
-	"learn": {"name": "배움", "desc": "탈출 때 얻는 경험치", "base": 8.0, "fmt": "+%.0f%%", "grow": true, "max": 5},
+	"oil": {"name": "기름통", "desc": "랜턴 기름", "fmt": "+%s초", "vals": [15, 45, 90, 150, 240], "cost": [1, 2, 3, 3, 3]},
+	"herb": {"name": "약초 지식", "desc": "물약 회복량 (기본 45%)", "fmt": "+%s%%", "vals": [3, 8, 15, 24, 35], "cost": [1, 2, 3, 3, 3]},
+	"bargain": {"name": "흥정꾼", "desc": "상인에게 파는 값", "fmt": "+%s%%", "vals": [2, 5, 9, 14, 20], "cost": [1, 2, 3, 3, 3]},
+	"light": {"name": "밝은 랜턴", "desc": "내 둘레 빛 거리 (기본 7m)", "fmt": "+%sm", "vals": [0.2, 0.5, 1.0, 1.6, 2.4], "cost": [1, 2, 3, 3, 3]},
+	"swift": {"name": "날랜 걸음", "desc": "이동 속도", "fmt": "+%s%%", "vals": [2, 4, 7, 11, 15], "cost": [1, 2, 3, 3, 3]},
+	"safe": {"name": "안전 주머니", "desc": "죽어도 안 잃는 칸 (기본 1개)", "fmt": "%s개", "vals": [2, 3], "cost": [3, 4], "base": 1},
+	"reroll": {"name": "다시 뽑기", "desc": "미궁 능력 다시 뽑기 (기본 판마다 1회)", "fmt": "+%s회", "vals": [1, 2, 4], "cost": [1, 2, 3]},
 }
+## 안전 주머니 칸 (1칸은 기본, 능력으로 2·3칸)
+const SAFE_KEYS := ["safe", "safe2", "safe3"]
 
 func skill(id: String) -> int:
 	return int((p.get("skills", {}) as Dictionary).get(id, 0))
 
-## n단계까지 찍었을 때의 총 효과. 복리 능력은 k번째 단계가 base × 1.15^(k-1) 만큼 더해진다
+func skill_max(id: String) -> int:
+	return (SKILLS[id]["vals"] as Array).size()
+
+## n단계까지 찍었을 때의 누적 효과 (0단계면 기본값 또는 0)
 func skill_value_at(id: String, n: int) -> float:
 	var sk: Dictionary = SKILLS[id]
-	var b := float(sk["base"])
-	if not bool(sk.get("grow", false)):
-		return b * float(n)
-	return b * (pow(1.0 + SKILL_GROW, float(n)) - 1.0) / SKILL_GROW
+	if n <= 0:
+		return float(sk.get("base", 0))
+	var vals: Array = sk["vals"]
+	return float(vals[mini(n, vals.size()) - 1])
 
 func skill_val(id: String) -> float:
 	return skill_value_at(id, skill(id))
 
+## 보여 줄 글자 (0.5m처럼 소수가 있으면 소수로)
+func skill_text(id: String, n: int) -> String:
+	var v := skill_value_at(id, n)
+	var s := ("%.1f" % v) if absf(v - roundf(v)) > 0.001 else str(int(roundf(v)))
+	return String(SKILLS[id]["fmt"]) % s
+
+## 다음 단계(n+1)를 찍는 데 드는 포인트
+func skill_cost(id: String, n: int) -> int:
+	var c: Array = SKILLS[id]["cost"]
+	return int(c[n]) if n < c.size() else 0
+
+## n단계까지 찍는 데 든 포인트 합
+func skill_spent(id: String, n: int) -> int:
+	var s := 0
+	for i in mini(n, skill_max(id)):
+		s += skill_cost(id, i)
+	return s
+
 func skill_points() -> int:
 	var used := 0
-	for k in (p.get("skills", {}) as Dictionary):
-		used += int(p["skills"][k])
+	for k: String in (p.get("skills", {}) as Dictionary):
+		if SKILLS.has(k):
+			used += skill_spent(k, skill(k))
 	# 랜턴으로 옮겨 간 옛 전투 능력 포인트는 돌려주지 않는다 (두 번 받는 것 방지)
 	return maxi(0, level() - 1 - used - int(p.get("moved_pts", 0)))
 
 func skill_up(id: String) -> bool:
-	if in_raid() or skill_points() <= 0 or skill(id) >= int(SKILLS[id]["max"]):
+	var n := skill(id)
+	if in_raid() or n >= skill_max(id) or skill_points() < skill_cost(id, n):
 		return false
 	if not p.has("skills"):
 		p["skills"] = {}
-	p["skills"][id] = skill(id) + 1
+	p["skills"][id] = n + 1
 	p["hp"] = minf(float(p["hp"]), max_hp())
 	save()
 	changed.emit()
@@ -75,12 +102,45 @@ func skill_reset() -> bool:
 	if in_raid():
 		return false
 	p["skills"] = {}
+	_trim_safe()
 	if not _all_inside("bag"):
 		_repack("bag")
 	p["hp"] = minf(float(p["hp"]), max_hp())
 	save()
 	changed.emit()
 	return true
+
+## 흥정꾼: 상인에게 파는 값 배율
+func sell_mult() -> float:
+	return 1.0 + 0.01 * skill_val("bargain")
+
+## 안전 주머니 칸 수 (1~3)
+func safe_slots() -> int:
+	return clampi(int(skill_val("safe")), 1, SAFE_KEYS.size())
+
+## 쓸 수 있는 안전 주머니 칸 이름들
+func safe_keys() -> Array:
+	return SAFE_KEYS.slice(0, safe_slots())
+
+## 칸 수가 줄면 남는 칸의 물건은 창고로 (창고가 차면 판다)
+func _trim_safe() -> void:
+	for i in range(safe_slots(), SAFE_KEYS.size()):
+		var k: String = SAFE_KEYS[i]
+		var it: Dictionary = p.get(k, {})
+		if it.is_empty():
+			continue
+		if not _place("stash", it):
+			p["gold"] = int(p["gold"]) + ItemDB.sell_price(it)
+		p[k] = {}
+
+## 안전 주머니에 든 물건 이름들 (빈 칸 빼고)
+func safe_titles() -> String:
+	var out: Array = []
+	for k: String in safe_keys():
+		var it: Dictionary = p.get(k, {})
+		if not it.is_empty():
+			out.append(ItemDB.title(it))
+	return ", ".join(out) if not out.is_empty() else "비어 있음"
 
 # ───────── 소울 랜턴: 장비 부위에 영혼을 넣어 그 부위에 낀 장비의 능력을 % 올린다 (모든 레이더스 공용) ─────────
 ## 영혼은 장비가 아니라 「부위」에 들어간다 → 죽어서 장비를 잃어도 남고, 더 좋은 장비를 낄수록 더 강해진다
@@ -96,6 +156,7 @@ const LANTERN := {
 ## 옛 각인 → 부위 영혼 (같은 단계로 옮김)
 const LANTERN_OLD := {"atk": "weapon", "def": "armor", "hp": "helm"}
 const LANTERN_MAX := 10
+const LANTERN_GROW := 0.15     # 단계마다 1.15배 복리
 const LANTERN_COST := 30        # n단계로 올리는 값 = 30 × n 영혼
 const ORB_FROM := 7             # 이 단계부터는 영혼 구슬도 넣어야 새겨진다
 # 영혼 얻기 (탈출해야 확정, 죽으면 이번 판 영혼 0)
@@ -109,7 +170,7 @@ func lantern(id: String) -> int:
 	return int((p.get("lantern", {}) as Dictionary).get(id, 0))
 
 func lantern_value_at(id: String, n: int) -> float:
-	return float(LANTERN[id]["base"]) * (pow(1.0 + SKILL_GROW, float(n)) - 1.0) / SKILL_GROW
+	return float(LANTERN[id]["base"]) * (pow(1.0 + LANTERN_GROW, float(n)) - 1.0) / LANTERN_GROW
 
 func lantern_val(id: String) -> float:
 	return lantern_value_at(id, lantern(id))
@@ -162,9 +223,10 @@ func count_base(base: String) -> int:
 		for it: Dictionary in _list(src):
 			if String(it.get("base", "")) == base:
 				n += ItemDB.count(it)
-	var sf: Dictionary = p.get("safe", {})
-	if String(sf.get("base", "")) == base:
-		n += ItemDB.count(sf)
+	for k: String in SAFE_KEYS:
+		var sf: Dictionary = p.get(k, {})
+		if String(sf.get("base", "")) == base:
+			n += ItemDB.count(sf)
 	return n
 
 ## 재료 쓰기: 창고 → 가방 → 안전 주머니 순서 (겹친 묶음은 개수만 줄인다)
@@ -181,13 +243,16 @@ func use_base(base: String, n: int) -> void:
 					return
 				lst.erase(it)
 				n -= c
-	var sf: Dictionary = p.get("safe", {})
-	if n > 0 and String(sf.get("base", "")) == base:
-		var c2 := ItemDB.count(sf)
-		if c2 > n:
-			sf["n"] = c2 - n
-		else:
-			p["safe"] = {}
+	for k: String in SAFE_KEYS:
+		var sf: Dictionary = p.get(k, {})
+		if n > 0 and String(sf.get("base", "")) == base:
+			var c2 := ItemDB.count(sf)
+			if c2 > n:
+				sf["n"] = c2 - n
+				n = 0
+			else:
+				p[k] = {}
+				n -= c2
 
 ## 겹치기: it를 list 안의 같은 재료 묶음에 채워 넣는다. 다 들어가면 true (남으면 it["n"]이 남은 수)
 func merge_into(list: Array, it: Dictionary) -> bool:
@@ -1145,6 +1210,19 @@ func _migrate() -> void:
 			var nid: String = LANTERN_OLD[ok]
 			ln[nid] = maxi(int(ln.get(nid, 0)), mini(int(ln[ok]), LANTERN_MAX))
 			ln.erase(ok)
+	# 12-02 메인 능력 개편: 옛 능력(가방·물약·빠른 손·행운·배움 등)은 없어졌으므로 찍은 포인트를 전부 돌려준다
+	if int(p.get("skills_v", 1)) < SKILLS_VERSION:
+		p["skills"] = {}
+		p["skills_v"] = SKILLS_VERSION
+	for k: String in (p["skills"] as Dictionary).keys():
+		if not SKILLS.has(k):
+			(p["skills"] as Dictionary).erase(k)
+		else:
+			p["skills"][k] = clampi(int(p["skills"][k]), 0, skill_max(k))
+	for k: String in SAFE_KEYS:
+		if not p.has(k):
+			p[k] = {}
+	_trim_safe()
 	p["bag_up"] = mini(int(p.get("bag_up", 0)), BAG_UP_MAX)
 	p["stash_up"] = mini(int(p.get("stash_up", 0)), STASH_UP_MAX)
 	# 격자 자리가 없는 예전 물건: 다시 채워 넣고, 넘치면 창고로, 그래도 넘치면 골드로
@@ -1170,10 +1248,9 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 	oil_sec += skill_val("oil")
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
-		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1, "mods": _roll_mods(),
+		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1 + int(skill_val("reroll")), "mods": _roll_mods(),
 		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true,
 		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0, "souls": SOUL_FLOOR}
-	p["potions"] = int(p["potions"]) + skill("potion")
 	changed.emit()
 
 func in_raid() -> bool:
@@ -1185,9 +1262,9 @@ func finish_raid() -> Dictionary:
 	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
 	p["souls"] = souls() + int(raid.get("souls", 0))   # 이번 판 영혼 확정
 	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스 + (2층부터) 깊이 내려간 보너스
-	var deep := roundf(deep_exp() * (1.0 + 0.01 * skill_val("learn")) * reward_mult() * risk_reward())
+	var deep := roundf(deep_exp() * reward_mult() * risk_reward())
 	r["deep_gain"] = deep
-	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.01 * skill_val("learn")) * reward_mult() * risk_reward()) + deep
+	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * reward_mult() * risk_reward()) + deep
 	var lv0 := level()
 	raid = {"active": false}
 	# 짐꾼(+1줄)이 끝나 가방이 줄면: 다시 담고, 넘친 물건은 창고로 (창고도 꽉 차면 그대로 둔다)
@@ -1236,7 +1313,7 @@ func _give_basic_gear() -> void:
 	pass
 
 func raid_gold(n: int) -> void:
-	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.01 * skill_val("luck") + 0.01 * _equip_sum("gold") + 0.01 * perk_val("gold")) * reward_mult() * depth_gold() * risk_reward()))
+	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.01 * _equip_sum("gold") + 0.01 * perk_val("gold")) * reward_mult() * depth_gold() * risk_reward()))
 	changed.emit()
 
 ## 착용 장비를 벗어 가방에 넣기
@@ -1328,8 +1405,17 @@ func from_stash(uid: int) -> bool:
 	changed.emit()
 	return true
 
-## 안전 주머니: 물건 하나(크기 상관없음). 죽어도 잃지 않는다.
-func to_safe(uid: int, src := "bag") -> bool:
+## 안전 주머니: 칸마다 물건 하나(크기 상관없음). 죽어도 잃지 않는다. 칸 수는 메인 능력 「안전 주머니」로 1~3칸
+## key를 안 주면 빈 칸부터 채우고, 다 찼으면 첫 칸과 맞바꾼다
+func to_safe(uid: int, src := "bag", key := "") -> bool:
+	if key == "":
+		key = SAFE_KEYS[0]
+		for k: String in safe_keys():
+			if (p.get(k, {}) as Dictionary).is_empty():
+				key = k
+				break
+	if not safe_keys().has(key):
+		return false
 	var list := _list(src)
 	var i := -1
 	for j in list.size():
@@ -1339,20 +1425,20 @@ func to_safe(uid: int, src := "bag") -> bool:
 		return false
 	var it: Dictionary = list[i]
 	list.remove_at(i)
-	var old: Dictionary = p.get("safe", {})
+	var old: Dictionary = p.get(key, {})
 	if not old.is_empty() and not _place(src, old) and not (src != "bag" and _place("bag", old)):
 		list.append(it)
 		message.emit("자리가 없어 바꿀 수 없습니다.", Color(1, 0.6, 0.5))
 		return false
-	p["safe"] = it
+	p[key] = it
 	changed.emit()
 	return true
 
-func from_safe() -> void:
-	from_safe_to("bag", -1, -1)
+func from_safe(key := "safe") -> void:
+	from_safe_to("bag", -1, -1, key)
 
-func from_safe_to(dst: String, x: int, y: int) -> bool:
-	var old: Dictionary = p.get("safe", {})
+func from_safe_to(dst: String, x: int, y: int, key := "safe") -> bool:
+	var old: Dictionary = p.get(key, {})
 	if old.is_empty():
 		return false
 	if x >= 0 and fits(_list(dst), old, x, y, _dims(dst)):
@@ -1362,7 +1448,7 @@ func from_safe_to(dst: String, x: int, y: int) -> bool:
 	elif not _place(dst, old):
 		message.emit("자리가 없습니다.", Color(1, 0.6, 0.5))
 		return false
-	p["safe"] = {}
+	p[key] = {}
 	changed.emit()
 	return true
 
@@ -1382,7 +1468,7 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 	loot = []
 	sell_items = []
 	p = {
-		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "skills": {}, "bag_up": 0, "stash_up": 0,
+		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "safe2": {}, "safe3": {}, "skills": {}, "skills_v": SKILLS_VERSION, "bag_up": 0, "stash_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
 		"bag": [], "equip": {}, "runes": [], "best_floor": 0, "lantern": {}, "souls": 0,
@@ -1492,14 +1578,14 @@ func cd_mult() -> float:
 
 ## 이동 속도 배율 (반지는 최대 +30%)
 func move_mult() -> float:
-	return 1.0 + 0.01 * perk_val("swift") + minf(0.3, 0.01 * ring_stat("speed"))
+	return 1.0 + 0.01 * perk_val("swift") + 0.01 * skill_val("swift") + minf(0.3, 0.01 * ring_stat("speed"))
 
 ## 준 피해 중 회복 비율 (최대 8%)
 func leech_rate() -> float:
 	return minf(0.08, 0.01 * ring_stat("leech"))
 
 func exp_need() -> float:
-	return roundf(70.0 * pow(float(level()), 1.6))
+	return roundf(90.0 * pow(float(level()), 1.3))   # 12-02: 능력 포인트가 비싸진 만큼 레벨 곡선을 완만하게 (예전 70 × 레벨^1.6)
 
 ## 피해 계산 (공격력, 배율, 상대 방어력) → {dmg, crit}
 func roll(attack: float, mult: float, target_def: float, crit_chance := 0.1, crit_mult := 1.6) -> Dictionary:

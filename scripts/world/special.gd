@@ -88,7 +88,7 @@ func _make_shop(mid: Vector3) -> void:
 			if String(it["slot"]) != "bag" and not had.has(String(it["base"])):
 				break   # 가방은 따로 팔고, 같은 물건이 겹치지 않게
 		had.append(String(it["base"]))
-		stock.append({"id": "item", "name": ItemDB.title(it), "price": ItemDB.sell_price(it) * 3, "left": 1, "item": it})
+		stock.append({"id": "item", "name": ItemDB.title(it), "price": ItemDB.base_price(it) * 3, "left": 1, "item": it})
 	var bag := ItemDB.make("bag_satchel", 0, 1, Game.next_uid())
 	stock.append({"id": "item", "name": ItemDB.title(bag), "price": 140, "left": 1, "item": bag})
 

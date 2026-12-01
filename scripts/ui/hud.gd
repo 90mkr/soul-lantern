@@ -1327,7 +1327,7 @@ func show_skills() -> void:
 	var vb: VBoxContainer = pv[1]
 	var can: bool = not Game.in_raid()
 	var info := Label.new()
-	info.text = "남은 포인트 %d      (복리: 같은 능력을 찍을수록 한 단계 효과가 15%%씩 커집니다)" % Game.skill_points() if can else "능력은 은신처에서만 바꿀 수 있습니다."
+	info.text = "남은 포인트 %d      (뒤 단계일수록 포인트가 더 들고, 그만큼 크게 오릅니다)" % Game.skill_points() if can else "능력은 은신처에서만 바꿀 수 있습니다."
 	info.add_theme_font_size_override("font_size", 14)
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	vb.add_child(info)
@@ -1344,7 +1344,8 @@ func show_skills() -> void:
 	for id: String in Game.SKILL_ORDER:
 		var sk: Dictionary = Game.SKILLS[id]
 		var rank: int = Game.skill(id)
-		var mx := int(sk["max"])
+		var mx := Game.skill_max(id)
+		var cost := Game.skill_cost(id, rank)
 		var pc := PanelContainer.new()
 		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 8, Color(0.26, 0.25, 0.23), 8))
@@ -1362,17 +1363,16 @@ func show_skills() -> void:
 		a.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45) if rank > 0 else C_TEXT)
 		tv.add_child(a)
 		var d := Label.new()
-		var fmt := String(sk["fmt"])
-		var now_t := (fmt % Game.skill_value_at(id, rank)) if rank > 0 else "없음"
-		var nxt := (fmt % (Game.skill_value_at(id, rank + 1) - Game.skill_value_at(id, rank))) if rank < mx else "다 올림"
-		d.text = "%s  지금 %s  ·  다음 단계 %s%s" % [String(sk["desc"]), now_t, nxt, "  (복리)" if bool(sk.get("grow", false)) else ""]
+		var now_t := Game.skill_text(id, rank) if (rank > 0 or sk.has("base")) else "없음"
+		var nxt := ("%s  (포인트 %d)" % [Game.skill_text(id, rank + 1), cost]) if rank < mx else "다 올림"
+		d.text = "%s\n지금 %s  →  다음 %s" % [String(sk["desc"]), now_t, nxt]
 		d.add_theme_font_size_override("font_size", 13)
 		d.add_theme_color_override("font_color", C_DIM)
 		tv.add_child(d)
 		var plus := _btn("+", _skill_up.bind(id), 0)
 		plus.custom_minimum_size = Vector2(44, 40)
 		plus.add_theme_font_size_override("font_size", 22)
-		plus.disabled = not can or Game.skill_points() <= 0 or rank >= mx
+		plus.disabled = not can or rank >= mx or Game.skill_points() < cost
 		hb.add_child(plus)
 		grid.add_child(pc)
 	var br := HBoxContainer.new()
@@ -1638,7 +1638,7 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			b.add_theme_font_size_override("font_size", 12)
 			b.add_theme_color_override("font_color", ItemDB.color(it))
 		# 오른쪽 위 표시: 착용(E)·안전(안)
-		var tag := "E" if src == "equip" else ("안" if src == "safe" else "")
+		var tag := "E" if src == "equip" else ("안" if src.begins_with("safe") else "")
 		if tag != "":
 			var tg := Label.new()
 			tg.text = tag
@@ -1667,7 +1667,7 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			cn.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(cn)
 		# 지금 낀 것보다 좋으면 초록 화살표
-		if src != "equip" and src != "safe" and src != "rune" and _is_upgrade(it):
+		if src != "equip" and not src.begins_with("safe") and src != "rune" and _is_upgrade(it):
 			var up := Label.new()
 			up.text = "▲"
 			up.add_theme_font_size_override("font_size", 12)
@@ -1886,7 +1886,7 @@ func _quick(uid: int, src: String) -> void:
 					Game.from_stash(uid)
 		"rune": Game.unrune(uid, "stash" if inv_mode == "stash" else "bag")
 		"equip": Game.unequip(uid)
-		"safe": Game.from_safe()
+		"safe", "safe2", "safe3": Game.from_safe(src)
 		"sell": Game.from_sell(uid)
 		"bag":
 			if inv_mode == "sell":
@@ -2020,8 +2020,8 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 					Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
 			elif src == "equip":
 				ok = Game.unequip_to(uid, dst, x, y)
-			elif src == "safe":
-				ok = Game.from_safe_to(dst, x, y)
+			elif src.begins_with("safe"):
+				ok = Game.from_safe_to(dst, x, y, src)
 			if ok:
 				sel_src = dst
 			elif src in GRIDS:
@@ -2037,9 +2037,10 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 					add_log("그 칸에는 낄 수 없는 물건입니다. (%s 칸에 놓으세요)" % String(ItemDB.SLOT_NAMES.get(String(it.get("slot", "")), "")), Color(1, 0.6, 0.5))
 		"safe":
 			if src in GRIDS:
-				ok = Game.to_safe(uid, src)
+				var skey := String(target.get("key", "safe"))
+				ok = Game.to_safe(uid, src, skey)
 				if ok:
-					sel_src = "safe"
+					sel_src = skey
 	if ok:
 		drag = {}
 		main.sfx.play("item", -8.0)
@@ -2060,8 +2061,8 @@ func _find_sel() -> Dictionary:
 		for it: Dictionary in Game._list(sel_src):
 			if int(it["uid"]) == sel_uid:
 				return it
-	elif sel_src == "safe":
-		var s: Dictionary = Game.p.get("safe", {})
+	elif sel_src.begins_with("safe"):
+		var s: Dictionary = Game.p.get(sel_src, {})
 		if not s.is_empty() and int(s["uid"]) == sel_uid:
 			return s
 	elif sel_src == "equip":
@@ -2204,7 +2205,15 @@ func _show_inv() -> void:
 		wp.add_child(wl)
 		colR.add_child(wp)
 		colR.add_child(_slot(eq.get("ring", {}), "equip", "반지", 70.0, Vector2.ZERO, {"kind": "equip", "slot": "ring"}))
-		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0, Vector2.ZERO, {"kind": "safe"}))
+		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0, Vector2.ZERO, {"kind": "safe", "key": "safe"}))
+		# 메인 능력 「안전 주머니」로 늘어난 칸 (2·3칸째)
+		if Game.safe_slots() > 1:
+			var colS := VBoxContainer.new()
+			colS.add_theme_constant_override("separation", 8)
+			colS.alignment = BoxContainer.ALIGNMENT_END
+			erow.add_child(colS)
+			for sk: String in Game.safe_keys().slice(1):
+				colS.add_child(_slot(Game.p.get(sk, {}), sk, "안전\n주머니", 70.0, Vector2.ZERO, {"kind": "safe", "key": sk}))
 		# 황혼의 룬 판: 4×2 = 8칸, 룬 모양대로 채운다
 		_cat_header(lv, "황혼의 룬", "%d / %d칸 · 같은 룬은 두 번째부터 절반" % [Game.cells_used("rune"), Game.cells_total("rune")])
 		var rrow := HBoxContainer.new()
@@ -2342,7 +2351,7 @@ func _show_inv() -> void:
 				fr.add_child(_btn("빼기", _inv_act.bind("unrune"), 90))
 			"sell":
 				fr.add_child(_btn("도로 꺼내기", _inv_act.bind("from_sell"), 120))
-			"safe":
+			"safe", "safe2", "safe3":
 				fr.add_child(_btn("가방으로 꺼내기", _inv_act.bind("from_safe"), 160))
 			"equip":
 				fr.add_child(_btn("벗기", _inv_act.bind("unequip"), 90))
@@ -2378,7 +2387,7 @@ func _inv_act(what: String) -> void:
 		"to_stash": Game.to_stash(sel_uid)
 		"from_stash": Game.from_stash(sel_uid)
 		"to_safe": Game.to_safe(sel_uid)
-		"from_safe": Game.from_safe()
+		"from_safe": Game.from_safe(sel_src)
 		"sell_stash": Game.sell_stash(sel_uid)
 		"discard": Game.discard(sel_uid)
 		"take_loot": Game.take_loot(sel_uid)
@@ -2905,9 +2914,8 @@ func show_pick(map_id := "dungeon") -> void:
 	root.add_child(rpc)
 	_section(rvb, String(info["name"]))
 	var eq: Dictionary = Game.p["equip"]
-	var safe: Dictionary = Game.p.get("safe", {})
 	var il := Label.new()
-	il.text = "%s\n\n들고 가는 것\n장비 %d개 · 가방 %d/%d칸 · 물약 %d개\n\n안전 주머니\n%s" % [info["desc"], eq.size(), Game.cells_used("bag"), Game.cells_total("bag"), int(Game.p["potions"]), ItemDB.title(safe) if not safe.is_empty() else "(비어 있음)"]
+	il.text = "%s\n\n들고 가는 것\n장비 %d개 · 가방 %d/%d칸 · 물약 %d개\n\n안전 주머니 (%d칸)\n%s" % [info["desc"], eq.size(), Game.cells_used("bag"), Game.cells_total("bag"), int(Game.p["potions"]), Game.safe_slots(), Game.safe_titles()]
 	il.add_theme_font_size_override("font_size", 15)
 	il.add_theme_constant_override("line_spacing", 4)
 	il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

@@ -709,7 +709,7 @@ func _open_chest(it: Dictionary, pos: Vector3) -> void:
 	if it.has("items"):
 		main.hud.show_loot(it["items"], int(it["tier"]))
 		return
-	main.start_channel(maxf(0.8, CHEST_OPEN_SEC - 0.3 * float(Game.skill("hands"))), "%s 여는 중…" % CHEST_NAMES[int(it["tier"])], _chest_opened.bind(it, pos))
+	main.start_channel(CHEST_OPEN_SEC, "%s 여는 중…" % CHEST_NAMES[int(it["tier"])], _chest_opened.bind(it, pos))
 
 func _chest_opened(it: Dictionary, pos: Vector3) -> void:
 	if not it.has("items"):

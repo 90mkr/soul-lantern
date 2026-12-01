@@ -334,7 +334,15 @@ static func power(it: Dictionary) -> float:
 		return float(it.get("atk", 0)) * 4.0 + float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.6 + float(it.get("gold", 0)) * 1.5
 	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(bag_rows(it)) * 14.0
 
+## 상인에게 팔 때 받는 값 (메인 능력 「흥정꾼」만큼 더 받는다)
 static func sell_price(it: Dictionary) -> int:
+	var ml := Engine.get_main_loop() as SceneTree
+	var g: Node = ml.root.get_node_or_null("Game") if ml else null
+	var k: float = g.call("sell_mult") if g else 1.0
+	return int(roundf(float(base_price(it)) * k))
+
+## 물건 자체의 값 (흥정꾼 전). 상점에서 사는 값은 이것을 기준으로 한다
+static func base_price(it: Dictionary) -> int:
 	if MATERIALS.has(String(it.get("base", ""))):
 		return int(MATERIALS[String(it["base"])]["price"]) * count(it)
 	if is_material(it):
