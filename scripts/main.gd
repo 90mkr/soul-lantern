@@ -782,6 +782,11 @@ func nearest_monster(pos: Vector3, max_d: float) -> Monster:
 ## 마지막으로 싸운 시각: 싸우는 중에는 능력 고르기 창을 자동으로 띄우지 않는다 (막 누르다 잘못 고르는 일 방지)
 var last_fight_ms := 0
 
+## 마지막으로 때리거나 맞은 뒤 2초가 지나야 능력 고르기를 열 수 있다. 남은 초를 돌려준다.
+const PERK_CALM_SEC := 2.0
+func fight_calm_left() -> float:
+	return maxf(0.0, PERK_CALM_SEC - float(Time.get_ticks_msec() - last_fight_ms) / 1000.0)
+
 func in_combat() -> bool:
 	if Time.get_ticks_msec() - last_fight_ms < 1800:
 		return true
@@ -1831,7 +1836,7 @@ func _updtest() -> void:
 	Game.add_run_exp(Game.run_exp_need() + 1.0)
 	last_fight_ms = Time.get_ticks_msec()
 	hud.open_perk_choice()
-	print("T perk manual open modal=", hud.modal_kind)
+	print("T perk manual open during fight blocked=", hud.modal_kind != "perk")
 	hud.close_modal()
 	Game.raid["pending"] = 0
 	print("UPDTEST DONE")
@@ -2264,7 +2269,8 @@ func _autotest() -> void:
 	hud.close_modal()
 	Game.raid["pending"] = 0
 	Game.add_run_exp(Game.run_exp_need() + 1.0)
-	hud.open_perk_choice()   # 싸우는 중에는 저절로 안 뜨므로 단추를 누른 것처럼 연다
+	last_fight_ms = 0
+	hud.open_perk_choice()   # 시험: 전투 대기 없이 바로 연다
 	await _wait(0.9)
 	await _shot("07a_perk_choice")
 	print("T perk modal=", hud.modal_kind, " offer=", Game.raid.get("offer"), " rlv=", Game.run_level())
