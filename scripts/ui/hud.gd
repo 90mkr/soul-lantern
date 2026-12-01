@@ -3636,14 +3636,18 @@ func show_debug() -> void:
 		["혼령의 재 묶음", D.call(Game.debug_give_kind.bind("ash"))],
 		["정예의 핵 묶음", D.call(Game.debug_give_kind.bind("core"))],
 	]))
-	grid.add_child(_dbg_section("물건 받기", "가방에 자리가 없으면 창고로 (은신처일 때)", [
-		["장비 일반", D.call(Game.debug_give_kind.bind("gear0"))],
-		["장비 고급", D.call(Game.debug_give_kind.bind("gear1"))],
-		["장비 희귀", D.call(Game.debug_give_kind.bind("gear2"))],
-		["반지 희귀", D.call(Game.debug_give_kind.bind("ring"))],
-		["룬 희귀", D.call(Game.debug_give_kind.bind("rune"))],
-		["귀중품", D.call(Game.debug_give_kind.bind("valuable"))],
-		["잡동사니", D.call(Game.debug_give_kind.bind("junk"))],
+	grid.add_child(_dbg_section("물건 받기", "모든 장비·반지·룬·귀중품을 하나씩 고를 수 있습니다", [
+		["물건 받기 창 열기  ▶", show_debug_items],
+		["희귀 룬 3종 한 번에", D.call(func() -> void:
+			for rb: String in ItemDB.RUNE_ORDER:
+				Game.debug_give_item("rune", rb))],
+		["희귀 장비 전부 한 번에", D.call(func() -> void:
+			var keep := Game.debug_rarity
+			Game.debug_rarity = 2
+			for b: String in ItemDB.BASES:
+				if not b.begins_with("bag_"):
+					Game.debug_give_item("gear", b)
+			Game.debug_rarity = keep)],
 	]))
 	grid.add_child(_dbg_section("가방 칸", "가방은 받은 뒤 장비 칸에 끼우세요", [
 		["허리 주머니", D.call(Game.debug_give_kind.bind("bag_pouch"))],
@@ -3674,6 +3678,61 @@ func show_debug() -> void:
 	off.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(off)
 	var bk := _btn("메뉴로", show_menu, 0)
+	bk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(bk)
+	var cl := _btn("닫기", close_modal, 0)
+	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(cl)
+	_open_modal(pv[0], "debug")
+
+## 디버그: 물건 받기 창 — 게임에 있는 모든 물건을 종류별로 하나씩
+func show_debug_items() -> void:
+	if not Game.debug_on:
+		show_debug_pw()
+		return
+	var pv := _panel("디버그  ·  물건 받기", 940)
+	var vb: VBoxContainer = pv[1]
+	vb.add_theme_constant_override("separation", 5)
+	var R := func(fn: Callable) -> Callable:
+		return func() -> void:
+			fn.call()
+			show_debug_items()
+	var rn: Array = ItemDB.RARITY_NAMES
+	var rr := []
+	for i in 3:
+		rr.append([rn[i], R.call(func() -> void: Game.debug_rarity = i), Game.debug_rarity == i])
+	vb.add_child(_dbg_section("장비·반지 등급", "아래 장비·반지가 이 등급으로 나옵니다 (룬은 언제나 희귀)", rr))
+	var gear := []
+	for b: String in ItemDB.BASES:
+		if not b.begins_with("bag_"):
+			gear.append([String(ItemDB.BASES[b]["name"]), R.call(Game.debug_give_item.bind("gear", b))])
+	vb.add_child(_dbg_section("갑옷·투구  (%s)" % rn[Game.debug_rarity], "", gear))
+	var rings := []
+	for b: String in ItemDB.RING_ORDER:
+		rings.append([String(ItemDB.RINGS[b]["name"]), R.call(Game.debug_give_item.bind("ring", b))])
+	vb.add_child(_dbg_section("반지  (%s)" % rn[Game.debug_rarity], "희귀면 특수 효과가 하나 붙습니다", rings))
+	var runes := []
+	for b: String in ItemDB.RUNE_ORDER:
+		runes.append([String(ItemDB.RUNES[b]["name"]) + " 희귀", R.call(Game.debug_give_item.bind("rune", b))])
+	vb.add_child(_dbg_section("룬  (희귀 2×2 · 능력 3개)", "", runes))
+	var vals := []
+	for b: String in ItemDB.VALUABLE_ORDER:
+		vals.append([String(ItemDB.VALUABLES[b]["name"]), R.call(Game.debug_give_item.bind("valuable", b))])
+	for b: String in ItemDB.JUNK:
+		vals.append([String(ItemDB.JUNK[b]["name"]), R.call(Game.debug_give_item.bind("junk", b))])
+	vb.add_child(_dbg_section("귀중품·잡동사니", "", vals))
+	var etc := [
+		["영혼 구슬", R.call(Game.debug_give_item.bind("orb", ""))],
+		["혼령의 재 묶음", R.call(Game.debug_give_item.bind("mat", "spirit_ash"))],
+		["정예의 핵 묶음", R.call(Game.debug_give_item.bind("mat", "elite_core"))],
+	]
+	for b: String in ItemDB.BAG_IDS:
+		etc.append([String(ItemDB.BASES[b]["name"]), R.call(Game.debug_give_item.bind("bag", b))])
+	vb.add_child(_dbg_section("재료·가방", "가방에 자리가 없으면 창고로 (은신처일 때)", etc))
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	vb.add_child(foot)
+	var bk := _btn("◀ 디버그 창으로", show_debug, 0)
 	bk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(bk)
 	var cl := _btn("닫기", close_modal, 0)

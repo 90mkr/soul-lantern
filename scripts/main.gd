@@ -79,6 +79,8 @@ func _ready() -> void:
 		_perktest()
 	elif OS.get_cmdline_user_args().has("--droptest"):
 		_droptest()
+	elif OS.get_cmdline_user_args().has("--dbgtest"):
+		_dbgtest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -3475,3 +3477,29 @@ func _droptest() -> void:
 			out.append("%s %.1f%%" % [k, 100.0 * float(c[k]) / float(n)])
 		print("T chest", tier, " (상자 100개당) ", ", ".join(out))
 	get_tree().quit()
+
+## 디버그 물건 받기 창 시험 (화면 찍기)
+func _dbgtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	Game.debug_on = true
+	hud.show_debug()
+	await _wait(0.3)
+	await _shot("d1_debug")
+	hud.show_debug_items()
+	await _wait(0.3)
+	await _shot("d2_items")
+	for rb: String in ItemDB.RUNE_ORDER:
+		Game.debug_give_item("rune", rb)
+	for b: String in ItemDB.VALUABLE_ORDER:
+		Game.debug_give_item("valuable", b)
+	Game.debug_give_item("junk", "junk_shard")
+	Game.debug_give_item("ring", "ring_lamp")
+	Game.debug_give_item("gear", "armor_chain")
+	var names := []
+	for it: Dictionary in Game.p["bag"] + Game.p["stash"]:
+		names.append("%s(%d)" % [String(it["name"]), int(it.get("rarity", 0))])
+	print("T dbg got=", names)
+	get_tree().quit()
+

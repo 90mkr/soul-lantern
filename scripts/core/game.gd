@@ -1169,6 +1169,35 @@ func debug_give_kind(kind: String) -> void:
 			debug_give(m)
 		"bag_pouch", "bag_satchel", "bag_raider": debug_give(ItemDB.make(kind, 0, 1, u))
 
+## 디버그: 정해진 물건 하나 받기 (kind: gear·ring·rune·valuable·junk·mat·orb·bag)
+var debug_rarity := 2   # 장비·반지 받을 등급 (0 일반 · 1 고급 · 2 희귀)
+func debug_give_item(kind: String, base: String) -> void:
+	var u := next_uid()
+	match kind:
+		"gear": debug_give(ItemDB.make(base, debug_rarity, maxi(1, depth()), u))
+		"ring": debug_give(ItemDB.make_ring(base, debug_rarity, u))
+		"rune": debug_give(ItemDB.make_rune(base, 2, u))   # 룬은 희귀(2×2, 능력 3개)만
+		"valuable":
+			var v := ItemDB.random_valuable(u, 1.0)
+			v["base"] = base
+			v["name"] = ItemDB.VALUABLES[base]["name"]
+			v["rarity"] = int(ItemDB.VALUABLES[base]["rarity"])
+			v["value"] = int(ItemDB.VALUABLES[base]["value"])
+			debug_give(v)
+		"junk":
+			var j := ItemDB.random_junk(u)
+			j["base"] = base
+			j["name"] = ItemDB.JUNK[base]["name"]
+			j["value"] = int(ItemDB.JUNK[base]["value"])
+			j["n"] = ItemDB.stack_max(j)
+			debug_give(j)
+		"mat":
+			var m := ItemDB.make_mat(base, u)
+			m["n"] = ItemDB.stack_max(m)
+			debug_give(m)
+		"orb": debug_give(ItemDB.make_orb(u))
+		"bag": debug_give(ItemDB.make(base, 0, 1, u))
+
 func debug_souls(n: int) -> void:
 	p["souls"] = souls() + n
 	save()
