@@ -1170,40 +1170,9 @@ func show_perk_choice(lock_sec := 0.7) -> void:
 	vb.add_child(row)
 	for i in offer.size():
 		var id := String(offer[i])
-		var pk: Dictionary = Game.PERKS[id]
-		var b := Button.new()
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(240, 190)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var b := _perk_card(id, i)
 		b.pressed.connect(_take_perk.bind(id))
 		lock_btns.append(b)
-		var cv := VBoxContainer.new()
-		cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
-		cv.alignment = BoxContainer.ALIGNMENT_CENTER
-		cv.add_theme_constant_override("separation", 10)
-		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(cv)
-		var n1 := Label.new()
-		n1.text = String(pk["name"])
-		n1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		n1.add_theme_font_override("font", font_b)
-		n1.add_theme_font_size_override("font_size", 21)
-		n1.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
-		cv.add_child(n1)
-		var n2 := Label.new()
-		n2.text = String(pk["desc"])
-		n2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		n2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		n2.custom_minimum_size = Vector2(200, 0)
-		n2.add_theme_font_size_override("font_size", 16)
-		cv.add_child(n2)
-		var n3 := Label.new()
-		var have: int = Game.perk(id)
-		n3.text = ("지금 %d단계 → %d단계" % [have, have + 1] if have > 0 else "새 능력") + ("     [%d]" % (i + 1) if pc_mode else "")
-		n3.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		n3.add_theme_font_size_override("font_size", 13)
-		n3.add_theme_color_override("font_color", C_DIM)
-		cv.add_child(n3)
 		row.add_child(b)
 	var left := int(Game.raid.get("reroll", 0))
 	var rb := _btn("다시 뽑기 (%d번 남음)%s" % [left, "   [R]" if pc_mode else ""], _reroll_perk)
@@ -1227,6 +1196,94 @@ func show_perk_choice(lock_sec := 0.7) -> void:
 		vb.add_child(ml)
 	_open_modal(pv[0], "perk")
 
+const PERK_CAT_COL := {"공격": Color(1.0, 0.55, 0.42), "생존": Color(0.5, 0.9, 0.6), "탐험": Color(0.55, 0.8, 1.0)}
+const PERK_TIER_COL := {"일반": Color(0.36, 0.42, 0.52), "희귀": Color(0.38, 0.62, 1.0), "전설": Color(1.0, 0.78, 0.32), "대가": Color(0.9, 0.32, 0.3)}
+
+## 능력 카드 한 장: 맨 위 분류 제목(공격·생존·탐험) → 이름 → 효과 → 단계
+func _perk_card(id: String, i: int) -> Button:
+	var pk: Dictionary = Game.PERKS[id]
+	var cat := String(pk["cat"])
+	var tier := String(pk["tier"])
+	var cc: Color = PERK_CAT_COL[cat]
+	var tc: Color = PERK_TIER_COL[tier]
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(240, 200)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.085, 0.095, 0.125, 0.98) if stn != "hover" else Color(0.12, 0.135, 0.17, 0.98)
+		sb.border_color = tc if stn != "hover" else tc.lightened(0.25)
+		sb.set_border_width_all(1)
+		sb.border_width_top = 3
+		sb.set_corner_radius_all(6)
+		b.add_theme_stylebox_override(stn, sb)
+	var cv := VBoxContainer.new()
+	cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
+	cv.add_theme_constant_override("separation", 6)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(cv)
+	# 분류 제목 줄: 왼쪽 「공격」 · 오른쪽 등급
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.add_child(top)
+	var ct := Label.new()
+	ct.text = cat
+	ct.add_theme_font_override("font", font_b)
+	ct.add_theme_font_size_override("font_size", 17)
+	ct.add_theme_color_override("font_color", cc)
+	ct.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(ct)
+	if tier != "일반":
+		var tl := Label.new()
+		tl.text = tier
+		tl.add_theme_font_size_override("font_size", 13)
+		tl.add_theme_color_override("font_color", tc.lightened(0.2))
+		top.add_child(tl)
+	var ln := ColorRect.new()
+	ln.color = Color(cc.r, cc.g, cc.b, 0.35)
+	ln.custom_minimum_size = Vector2(0, 1)
+	ln.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.add_child(ln)
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 6)
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.add_child(sp)
+	var n1 := Label.new()
+	n1.text = String(pk["name"])
+	n1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n1.add_theme_font_override("font", font_b)
+	n1.add_theme_font_size_override("font_size", 21)
+	n1.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45) if tier != "대가" else Color(1.0, 0.62, 0.55))
+	cv.add_child(n1)
+	var have: int = Game.perk(id)
+	var n2 := Label.new()
+	n2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n2.add_theme_font_size_override("font_size", 15)
+	n2.add_theme_color_override("font_color", C_TEXT)
+	cv.add_child(n2)
+	var n3 := Label.new()
+	n3.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n3.add_theme_font_size_override("font_size", 13)
+	n3.add_theme_color_override("font_color", C_DIM)
+	if pk.has("vals"):
+		n2.text = String(pk["desc"])
+		var nv := Label.new()
+		nv.text = Game.perk_line(id, have + 1)
+		nv.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nv.add_theme_font_override("font", font_b)
+		nv.add_theme_font_size_override("font_size", 24)
+		nv.add_theme_color_override("font_color", cc.lightened(0.15))
+		cv.add_child(nv)
+		n3.text = ("%d단계 → %d단계  (지금 %s)" % [have, have + 1, Game.perk_line(id, have)] if have > 0 else "1단계 · 최대 %d단계" % Game.perk_max(id))
+	else:
+		n2.text = String(pk["desc"])
+		var mx := Game.perk_max(id)
+		n3.text = "한 판에 한 번" if mx == 1 else "이번 판 %d / %d번" % [have, mx]
+	n3.text += ("     [%d]" % (i + 1) if pc_mode else "")
+	cv.add_child(n3)
+	return b
+
 func _perk_unlock(btns: Array) -> void:
 	for b in btns:
 		if is_instance_valid(b):
@@ -1236,7 +1293,9 @@ func _perk_unlock(btns: Array) -> void:
 func _take_perk(id: String) -> void:
 	Game.take_perk(id)
 	main.sfx.play("empower")
-	add_log("능력 획득: %s (%s)" % [String(Game.PERKS[id]["name"]), String(Game.PERKS[id]["desc"])], Color(1.0, 0.88, 0.45))
+	var pk: Dictionary = Game.PERKS[id]
+	var dtxt := (String(pk["desc"]) + " " + Game.perk_line(id, Game.perk(id))) if pk.has("vals") else String(pk["desc"]).replace("\n", " ")
+	add_log("능력 획득: [%s] %s (%s)" % [String(pk["cat"]), String(pk["name"]), dtxt], Color(1.0, 0.88, 0.45))
 	close_modal()
 
 func _reroll_perk() -> void:

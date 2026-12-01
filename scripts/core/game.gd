@@ -22,7 +22,7 @@ func _bag_item() -> Dictionary:
 	return eq["bag"] if eq.has("bag") and typeof(eq["bag"]) == TYPE_DICTIONARY else {}
 
 func bag_rows() -> int:
-	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0)) + skill("bag")
+	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0)) + skill("bag") + perk("pack")   # 짐꾼: 이번 판만 +1줄
 
 # ───────── 메인 능력: 메인 레벨이 오르면 포인트를 받고, 은신처에서 마음대로 찍는다 ─────────
 const SKILL_ORDER := ["bag", "oil", "herb", "potion", "hands", "luck", "learn"]
@@ -279,7 +279,9 @@ func raid_souls() -> int:
 
 func add_raid_souls(n: int) -> void:
 	if in_raid() and n > 0:
-		raid["souls"] = raid_souls() + n
+		# 영혼 수확: %만큼 더 (1처럼 작은 수는 확률로 1 더)
+		var f := float(n) * (1.0 + 0.01 * perk_val("soulreap"))
+		raid["souls"] = raid_souls() + int(floorf(f)) + (1 if randf() < f - floorf(f) else 0)
 		changed.emit()
 
 ## 지금 새길 수 있는 각인이 하나라도 있나
@@ -309,22 +311,71 @@ func lantern_up(id: String) -> bool:
 	return true
 
 # ───────── 미궁 레벨: 들어갈 때마다 1부터. 몬스터를 잡아 오르고, 오를 때마다 능력 3개 중 하나를 고른다 ─────────
-const PERK_ORDER := ["blade", "vital", "skin", "crit", "swift", "haste", "leech", "thorn", "gold", "eye", "trapwise", "oil", "aid"]
+## 2026-12-01 개편: 단계별 「합계」를 표로 둔다 — 처음엔 조금씩, 단계가 오를수록 오르는 폭이 살짝 커진다 (복리 곡선)
+## cat: 카드 위 분류 제목 / tier: 일반 · 희귀 · 전설 · 대가(좋은 점과 나쁜 점이 함께) / vals: 단계별 합계 / fmt: 보여 줄 꼴
+## 한 번만 쓰는 카드(once)는 단계가 없고, max 번까지만 나온다
+const PERK_ORDER := ["blade", "crit", "critdmg", "hunter", "execute", "crisis", "haste", "pact",
+	"vital", "skin", "leech", "thorn", "potion", "trapwise", "aid", "lastbreath",
+	"swift", "eye", "stealth", "oilsave", "gold", "soulreap", "pack", "oil", "greed"]
+const PERK_CATS := ["공격", "생존", "탐험"]
 const PERKS := {
-	"blade": {"name": "날카로운 칼날", "desc": "공격력 +12%", "max": 8},
-	"vital": {"name": "끓는 생명력", "desc": "최대 생명 +20, 그만큼 회복", "max": 8},
-	"skin": {"name": "강철 피부", "desc": "방어 +2", "max": 6},
-	"crit": {"name": "급소 찌르기", "desc": "치명타 확률 +8%", "max": 5},
-	"swift": {"name": "가벼운 발", "desc": "이동 속도 +7%", "max": 4},
-	"haste": {"name": "숙련된 손놀림", "desc": "기술 재사용 시간 -8%", "max": 5},
-	"leech": {"name": "피의 갈증", "desc": "몬스터를 잡을 때마다 생명 +4", "max": 4},
-	"thorn": {"name": "가시 갑옷", "desc": "나를 때린 몬스터에게 피해 8", "max": 4},
-	"gold": {"name": "황금 손", "desc": "줍는 골드 +20%", "max": 4},
-	"eye": {"name": "밝은 눈", "desc": "내 둘레 빛(보이는 거리) +1.2m", "max": 3},
-	"trapwise": {"name": "함정 감각", "desc": "함정 피해 -35%", "max": 2},
-	"oil": {"name": "기름 한 병", "desc": "랜턴 기름 +60초 (바로 채움)", "max": 99},
-	"aid": {"name": "응급 처치", "desc": "생명 40% 회복 + 물약 1개", "max": 99},
+	# ── 공격 ──
+	"blade": {"name": "날카로운 칼날", "cat": "공격", "tier": "일반", "desc": "공격력", "fmt": "+%s%%", "vals": [5, 7, 11, 16, 22]},
+	"crit": {"name": "급소 찌르기", "cat": "공격", "tier": "일반", "desc": "치명타 확률", "fmt": "+%s%%", "vals": [4, 6, 9, 13, 17]},
+	"critdmg": {"name": "치명 일격", "cat": "공격", "tier": "희귀", "desc": "치명타 피해", "fmt": "+%s%%", "vals": [10, 14, 22, 32]},
+	"hunter": {"name": "사냥 본능", "cat": "공격", "tier": "일반", "desc": "정예·보스에게 주는 피해", "fmt": "+%s%%", "vals": [5, 7, 11, 16]},
+	"execute": {"name": "처형자", "cat": "공격", "tier": "일반", "desc": "생명 30% 이하인 적에게\n주는 피해", "fmt": "+%s%%", "vals": [8, 11, 18]},
+	"crisis": {"name": "위기의 힘", "cat": "공격", "tier": "희귀", "desc": "내 생명 40% 이하일 때\n공격력", "fmt": "+%s%%", "vals": [8, 11, 18]},
+	"haste": {"name": "숙련된 손놀림", "cat": "공격", "tier": "일반", "desc": "기술 재사용 시간", "fmt": "-%s%%", "vals": [4, 6, 9, 13, 17]},
+	"pact": {"name": "피의 계약", "cat": "공격", "tier": "대가", "desc": "공격력 +10%\n대신 최대 생명 -7%", "once": true, "max": 1},
+	# ── 생존 ──
+	"vital": {"name": "끓는 생명력", "cat": "생존", "tier": "일반", "desc": "최대 생명", "fmt": "+%s%%", "vals": [6, 9, 14, 20, 27]},
+	"skin": {"name": "강철 피부", "cat": "생존", "tier": "일반", "desc": "받는 피해", "fmt": "-%s%%", "vals": [4, 6, 9, 13]},
+	"leech": {"name": "피의 갈증", "cat": "생존", "tier": "일반", "desc": "처치할 때 최대 생명 회복\n(정예·보스는 3배)", "fmt": "%s%%", "vals": [1, 1.4, 2.2]},
+	"thorn": {"name": "가시 갑옷", "cat": "생존", "tier": "일반", "desc": "받은 피해를\n때린 몬스터에게 반사", "fmt": "%s%%", "vals": [10, 14, 22]},
+	"potion": {"name": "물약 내성", "cat": "생존", "tier": "희귀", "desc": "물약 대기 시간", "fmt": "-%s초", "vals": [15, 25]},
+	"trapwise": {"name": "함정 감각", "cat": "생존", "tier": "일반", "desc": "함정 피해\n빛 밖 함정도 희미하게 보임", "fmt": "-%s%%", "vals": [30, 45]},
+	"aid": {"name": "응급 처치", "cat": "생존", "tier": "일반", "desc": "생명 30% 바로 회복", "once": true, "max": 3},
+	"lastbreath": {"name": "마지막 숨결", "cat": "생존", "tier": "전설", "desc": "죽는 순간 한 번\n생명 20%로 버팁니다", "once": true, "max": 1},
+	# ── 탐험 ──
+	"swift": {"name": "가벼운 발", "cat": "탐험", "tier": "일반", "desc": "이동 속도", "fmt": "+%s%%", "vals": [3, 4, 7, 10]},
+	"eye": {"name": "밝은 눈", "cat": "탐험", "tier": "일반", "desc": "내 둘레 빛 (보이는 거리)", "fmt": "+%sm", "vals": [0.5, 0.7, 1.1]},
+	"stealth": {"name": "고요한 발걸음", "cat": "탐험", "tier": "일반", "desc": "몬스터가 나를 알아채는 거리", "fmt": "-%s%%", "vals": [5, 7, 11]},
+	"oilsave": {"name": "기름 절약", "cat": "탐험", "tier": "일반", "desc": "랜턴 기름이 닳는 속도", "fmt": "-%s%%", "vals": [5, 7, 11]},
+	"gold": {"name": "보물 사냥꾼", "cat": "탐험", "tier": "일반", "desc": "줍는 골드·귀중품이 나올 확률", "fmt": "+%s%%", "vals": [6, 8, 13, 19]},
+	"soulreap": {"name": "영혼 수확", "cat": "탐험", "tier": "일반", "desc": "얻는 영혼", "fmt": "+%s%%", "vals": [5, 7, 11, 16]},
+	"pack": {"name": "짐꾼", "cat": "탐험", "tier": "희귀", "desc": "이번 판 가방 +1줄 (5칸)\n넘친 물건은 돌아오면 창고로", "once": true, "max": 1},
+	"oil": {"name": "기름 한 병", "cat": "탐험", "tier": "일반", "desc": "랜턴 기름 +45초 (바로 채움)", "once": true, "max": 3},
+	"greed": {"name": "탐욕", "cat": "탐험", "tier": "대가", "desc": "상자가 15% 확률로 한 등급 위\n대신 몬스터 공격력 +10%", "once": true, "max": 1},
 }
+## 카드 등급별 뽑힐 무게 — 깊은 층일수록 희귀·전설이 잘 나온다
+const PERK_TIER_W := {"일반": 10.0, "희귀": 5.0, "전설": 1.5, "대가": 2.5}
+const PACT_ATK := 0.10
+const PACT_HP := 0.07
+const GREED_CHEST := 0.15
+const GREED_MON := 0.10
+
+func perk_max(id: String) -> int:
+	var pk: Dictionary = PERKS[id]
+	return int(pk["max"]) if pk.has("max") else (pk["vals"] as Array).size()
+
+## 지금 단계의 합계 값 (안 찍었으면 0)
+func perk_val(id: String) -> float:
+	var n := perk(id)
+	if n <= 0 or not (PERKS[id] as Dictionary).has("vals"):
+		return 0.0
+	var v: Array = PERKS[id]["vals"]
+	return float(v[mini(n, v.size()) - 1])
+
+## 카드에 보여 줄 값: 단계 있는 능력은 「합계」 (지금 → 다음)
+func perk_line(id: String, lv: int) -> String:
+	var pk: Dictionary = PERKS[id]
+	if not pk.has("vals"):
+		return ""
+	var v: Array = pk["vals"]
+	var x := float(v[clampi(lv, 1, v.size()) - 1])
+	var t := str(int(x)) if is_equal_approx(x, roundf(x)) else str(snappedf(x, 0.1))
+	return String(pk["fmt"]) % t
 
 # ───────── 미궁 특성: 들어갈 때마다 무작위로 0~2개. 나쁜 특성일수록 보상이 커진다 ─────────
 const MOD_ORDER := ["fog", "gas", "creep", "dusk", "blackout", "traps", "elites", "boss", "bounty", "quiet"]
@@ -530,36 +581,56 @@ func add_run_exp(n: float) -> void:
 		run_level_up.emit(run_level())
 	changed.emit()
 
-## 고를 능력 3개 뽑기 (다 찍은 것은 빼고)
+## 고를 능력 3개 뽑기 (다 찍은 것은 빼고) — 등급 무게로 뽑는다, 같은 카드 두 번은 없음
 func roll_offer() -> Array:
 	var pool: Array = []
 	for id: String in PERK_ORDER:
-		if perk(id) < int(PERKS[id]["max"]):
+		if perk(id) < perk_max(id):
 			pool.append(id)
-	pool.shuffle()
-	raid["offer"] = pool.slice(0, 3)
-	return raid["offer"]
+	var deep := float(depth() - 1)
+	var picks: Array = []
+	while picks.size() < 3 and not pool.is_empty():
+		var tot := 0.0
+		var ws: Array = []
+		for id: String in pool:
+			var tr := String(PERKS[id]["tier"])
+			var w: float = PERK_TIER_W[tr]
+			if tr == "희귀":
+				w *= 1.0 + 0.25 * deep
+			elif tr == "전설":
+				w *= 1.0 + 0.4 * deep
+			ws.append(w)
+			tot += w
+		var x := randf() * tot
+		var k := 0
+		while k < ws.size() - 1 and x > float(ws[k]):
+			x -= float(ws[k])
+			k += 1
+		picks.append(pool[k])
+		pool.remove_at(k)
+	raid["offer"] = picks
+	return picks
 
 func take_perk(id: String) -> void:
 	if int(raid.get("pending", 0)) <= 0:
 		return
 	raid["pending"] = int(raid["pending"]) - 1
 	raid["offer"] = []
+	var hp0 := max_hp()
 	var pk: Dictionary = raid["perks"]
 	pk[id] = int(pk.get(id, 0)) + 1
 	match id:
-		"vital": p["hp"] = minf(max_hp(), float(p["hp"]) + 20.0)
-		"oil": add_oil(60.0)
-		"aid":
-			p["hp"] = minf(max_hp(), float(p["hp"]) + max_hp() * 0.4)
-			p["potions"] = int(p["potions"]) + 1
+		"vital": p["hp"] = minf(max_hp(), float(p["hp"]) + (max_hp() - hp0))   # 늘어난 만큼 바로 채움
+		"pact": p["hp"] = minf(float(p["hp"]), max_hp())
+		"oil": add_oil(45.0)
+		"aid": p["hp"] = minf(max_hp(), float(p["hp"]) + max_hp() * 0.3)
 	changed.emit()
 
 func perk_summary() -> String:
 	var parts: Array[String] = []
 	for id: String in PERK_ORDER:
 		if perk(id) > 0 and id != "oil" and id != "aid":
-			parts.append("%s %d" % [String(PERKS[id]["name"]), perk(id)])
+			parts.append("%s %d" % [String(PERKS[id]["name"]), perk(id)] if not (PERKS[id] as Dictionary).has("once") else String(PERKS[id]["name"]))
 	return " · ".join(parts)
 
 func stash_rows() -> int:
@@ -1110,6 +1181,14 @@ func finish_raid() -> Dictionary:
 	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * (1.0 + 0.01 * skill_val("learn")) * reward_mult() * risk_reward()) + deep
 	var lv0 := level()
 	raid = {"active": false}
+	# 짐꾼(+1줄)이 끝나 가방이 줄면: 다시 담고, 넘친 물건은 창고로 (창고도 꽉 차면 그대로 둔다)
+	r["to_stash"] = 0
+	if not _all_inside("bag"):
+		for it: Dictionary in _repack("bag"):
+			if _place("stash", it):
+				r["to_stash"] = int(r["to_stash"]) + 1
+			else:
+				_list("bag").append(it)
 	p["hp"] = minf(float(p["hp"]), max_hp())
 	add_exp(gain)
 	r["gain_exp"] = gain
@@ -1148,7 +1227,7 @@ func _give_basic_gear() -> void:
 	pass
 
 func raid_gold(n: int) -> void:
-	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.01 * skill_val("luck") + 0.01 * _equip_sum("gold") + 0.2 * float(perk("gold"))) * reward_mult() * depth_gold() * risk_reward()))
+	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.01 * skill_val("luck") + 0.01 * _equip_sum("gold") + 0.01 * perk_val("gold")) * reward_mult() * depth_gold() * risk_reward()))
 	changed.emit()
 
 ## 착용 장비를 벗어 가방에 넣기
@@ -1355,16 +1434,16 @@ func hero_weapon() -> Dictionary:
 const BASE_ATK := 8.0   # 기본 공격 (고유 무기 쪽으로 친다 → 무기의 영혼이 함께 올린다)
 
 func max_hp() -> float:
-	return roundf((100.0 + _equip_sum("hp") + 20.0 * float(perk("vital"))) * tox_hp_mult())
+	return roundf((100.0 + _equip_sum("hp")) * (1.0 + 0.01 * perk_val("vital") - (PACT_HP if perk("pact") > 0 else 0.0)) * tox_hp_mult())
 
 func weapon_atk() -> float:
 	return (BASE_ATK + float(hero_weapon()["atk"])) * soul_mult("weapon")
 
 func atk() -> float:
-	return (weapon_atk() + _equip_sum("atk")) * (1.0 + 0.12 * float(perk("blade")))
+	return (weapon_atk() + _equip_sum("atk")) * (1.0 + 0.01 * perk_val("blade") + (PACT_ATK if perk("pact") > 0 else 0.0))
 
 func defense() -> float:
-	return float(hero_weapon()["def"]) * soul_mult("weapon") + _equip_sum("def") + 2.0 * float(perk("skin"))
+	return float(hero_weapon()["def"]) * soul_mult("weapon") + _equip_sum("def")
 
 # ───────── 반지 능력 (반지의 영혼 % 포함). 미궁 레벨 능력과 합치되 상한을 둔다 ─────────
 func ring_stat(key: String) -> float:
@@ -1376,15 +1455,31 @@ func ring_special() -> String:
 
 ## 치명타 확률 (최대 60%)
 func crit_chance() -> float:
-	return minf(0.6, 0.1 + 0.08 * float(perk("crit")) + 0.01 * ring_stat("crit"))
+	return minf(0.6, 0.1 + 0.01 * perk_val("crit") + 0.01 * ring_stat("crit"))
+
+## 치명타 피해 배율 (기본 1.6배, 치명 일격 %만큼 더)
+func crit_mult() -> float:
+	return 1.6 * (1.0 + 0.01 * perk_val("critdmg"))
+
+## 받는 피해 배율 (강철 피부)
+func taken_mult() -> float:
+	return 1.0 - 0.01 * perk_val("skin")
+
+## 몬스터 공격 배율 (탐욕)
+func mon_atk_mult() -> float:
+	return 1.0 + (GREED_MON if perk("greed") > 0 else 0.0)
+
+## 물약 대기 (물약 내성만큼 짧게)
+func potion_cd() -> float:
+	return maxf(10.0, POTION_CD - perk_val("potion"))
 
 ## 기술 대기 배율 (최소 0.5 = 최대 50% 감소)
 func cd_mult() -> float:
-	return maxf(0.5, 1.0 - 0.08 * float(perk("haste")) - 0.01 * ring_stat("cdr"))
+	return maxf(0.5, 1.0 - 0.01 * perk_val("haste") - 0.01 * ring_stat("cdr"))
 
 ## 이동 속도 배율 (반지는 최대 +30%)
 func move_mult() -> float:
-	return 1.0 + 0.07 * float(perk("swift")) + minf(0.3, 0.01 * ring_stat("speed"))
+	return 1.0 + 0.01 * perk_val("swift") + minf(0.3, 0.01 * ring_stat("speed"))
 
 ## 준 피해 중 회복 비율 (최대 8%)
 func leech_rate() -> float:
@@ -1394,11 +1489,11 @@ func exp_need() -> float:
 	return roundf(70.0 * pow(float(level()), 1.6))
 
 ## 피해 계산 (공격력, 배율, 상대 방어력) → {dmg, crit}
-func roll(attack: float, mult: float, target_def: float, crit_chance := 0.1) -> Dictionary:
+func roll(attack: float, mult: float, target_def: float, crit_chance := 0.1, crit_mult := 1.6) -> Dictionary:
 	var crit := randf() < crit_chance
 	var d := attack * mult * randf_range(0.9, 1.1)
 	if crit:
-		d *= 1.6
+		d *= crit_mult
 	d = maxf(1.0, d - target_def * 0.6)
 	return {"dmg": roundf(d), "crit": crit}
 

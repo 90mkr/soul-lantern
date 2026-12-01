@@ -73,6 +73,8 @@ func _ready() -> void:
 		_depthtest_alone()
 	elif OS.get_cmdline_user_args().has("--timetest"):
 		_timetest()
+	elif OS.get_cmdline_user_args().has("--perktest"):
+		_perktest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -216,7 +218,6 @@ const VIEW_HALF := 180.0    # (옛 부채꼴 반각) 이제 사방이 다 보인
 const VIEW_RANGE := 7.0     # 둥근 빛 반지름(m)
 const VIEW_NEAR := 2.2      # 바로 옆은 벽과 상관없이 보인다
 const TORCH_R := 4.6        # 횃불 빛이 닿는 반지름(m)
-const EYE_PER := 1.2        # 「밝은 눈」 1단계마다 빛 반지름 +m
 var view_on := false
 var test_look := Vector3.ZERO   # 점검용: 바라보는 방향 고정
 var view_ang := 0.0
@@ -289,7 +290,7 @@ var _view_zone: Zone = null
 func light_radius() -> float:
 	if in_dusk:
 		return DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
-	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + EYE_PER * float(Game.perk("eye")) + Game.ring_stat("light")) * (Game.TIME_LIGHT if Game.time_stage() >= 1 else 1.0)
+	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + Game.perk_val("eye") + Game.ring_stat("light")) * (Game.TIME_LIGHT if Game.time_stage() >= 1 else 1.0)
 
 # ───────── 횃불 빛: 화면에 들어온 횃불 둘레 칸은 살짝 보인다 (그 안의 몬스터·지형도) ─────────
 var lit_cells: Dictionary = {}       # 지금 횃불 빛이 닿아 보이는 칸
@@ -368,7 +369,7 @@ func _vision_tick(delta: float) -> void:
 	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
 	_dusk_tick(delta)
 	_torch_tick(delta)
-	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (10000.0 if Game.time_stage() >= 1 else 0.0) + (1000.0 if in_dusk else 0.0))
+	var vkey := Vector4(px, pz, view_ang, Game.perk_val("eye") * 3.0 + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (10000.0 if Game.time_stage() >= 1 else 0.0) + (1000.0 if in_dusk else 0.0))
 	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
 	_view_key = vkey
 	_view_zone = zone
@@ -408,7 +409,8 @@ func _vision_tick(delta: float) -> void:
 func _show_props(all: bool) -> void:
 	for tr: Trap in zone.traps:
 		if is_instance_valid(tr):
-			tr.visible = all or can_see(tr.position, 0.9)
+			# 함정 감각: 빛 밖(조금 더 먼 곳)의 함정도 어둠 너머로 희미하게 보인다
+			tr.visible = all or can_see(tr.position, 0.9) or (Game.perk("trapwise") > 0 and tr.position.distance_to(player.position) < light_radius() + 5.0)
 	for ab: Dictionary in zone.ambushes:
 		var aon := all or can_see(ab["pos"], 0.9)
 		for an in ab["nodes"]:
@@ -582,6 +584,8 @@ func extract() -> void:
 	var core_n := Game.count_base("elite_core")
 	if ash_n + core_n > 0:
 		txt += "\n제련 재료  혼령의 재 %d · 정예의 핵 %d (모르칸에게 가져가 중형·대형 영혼으로)" % [ash_n, core_n]
+	if int(r.get("to_stash", 0)) > 0:
+		txt += "\n짐꾼 칸이 끝나 넘친 물건 %d개는 창고로 옮겼습니다." % int(r["to_stash"])
 	if lvs > 0:
 		txt += "\n\n메인 레벨이 %d 올랐습니다! 능력 포인트 %d개를 쓸 수 있습니다." % [lvs, Game.skill_points()]
 	var opts: Array = [["확인", Callable()]]
@@ -596,6 +600,10 @@ func extract() -> void:
 func roll_chest(pos: Vector3, tier: int) -> Array:
 	sfx.play("item")
 	fx_ring(pos, 2.0, Zone.CHEST_COLORS[tier], 0.4)
+	# 탐욕: 15% 확률로 한 등급 좋은 상자가 된다
+	if tier < 2 and Game.perk("greed") > 0 and randf() < Game.GREED_CHEST:
+		tier += 1
+		add_floater(pos + Vector3(0, 2.0, 0), "탐욕: 상자 등급 상승!", Color(1.0, 0.5, 0.45), true)
 	var lv: int = zone.floor_no + tier
 	if Game.ring_special() == "treasure":
 		Game.heal(Game.max_hp() * 0.07)   # 보물 사냥 반지
@@ -611,7 +619,7 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	# 좋은 물건이 나올 확률은 층수만큼 곱한다 (2층 2배, 3층 3배…)
 	var dm: float = Game.depth_mult()
 	# 귀중품: 상자 등급이 좋을수록 잘 들어 있다
-	if randf() < minf(0.9, [0.1, 0.2, 0.4][tier] * sqrt(dm)):
+	if randf() < minf(0.9, [0.1, 0.2, 0.4][tier] * sqrt(dm) * (1.0 + 0.01 * Game.perk_val("gold"))):
 		Game.fill_loot(items, ItemDB.random_valuable(Game.next_uid(), dm * (1.0 + float(tier))))
 	# 제련 재료: 혼령의 재 25/35/45% · 정예의 핵 3/12/30% · 영혼 구슬(희귀 상자만) 25%, 깊을수록 조금 더
 	if randf() < minf(0.8, [0.25, 0.35, 0.45][tier] * sqrt(dm)):
@@ -713,7 +721,7 @@ func in_creep(pos: Vector3) -> bool:
 func _raid_tick(delta: float) -> void:
 	if not Game.in_raid() or player.dead or zone.zone_id == "village" or zone.calm:
 		return   # 갈림길·상인 방 같은 쉬어 가는 곳에서는 기름이 줄지 않는다
-	var oil := float(Game.raid["oil"]) - delta * (1.35 if Game.has_mod("blackout") else 1.0)
+	var oil := float(Game.raid["oil"]) - delta * (1.35 if Game.has_mod("blackout") else 1.0) * (1.0 - 0.01 * Game.perk_val("oilsave"))
 	Game.raid["oil"] = oil
 	_time_stage_tick(oil, delta)
 	_creep_tick(delta)
@@ -771,7 +779,15 @@ func in_combat() -> bool:
 
 func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) -> void:
 	last_fight_ms = Time.get_ticks_msec()
-	var r := Game.roll(Game.atk() * player.atk_mult(), mult, m.def, Game.crit_chance())
+	# 사냥 본능(정예·보스) · 처형자(생명 30% 이하) · 위기의 힘(내 생명 40% 이하)
+	var pm := 1.0
+	if m.elite or m.is_boss:
+		pm += 0.01 * Game.perk_val("hunter")
+	if m.hp <= m.max_hp * 0.3:
+		pm += 0.01 * Game.perk_val("execute")
+	if float(Game.p["hp"]) <= Game.max_hp() * 0.4:
+		pm += 0.01 * Game.perk_val("crisis")
+	var r := Game.roll(Game.atk() * player.atk_mult() * pm, mult, m.def, Game.crit_chance(), Game.crit_mult())
 	var crit := bool(r["crit"])
 	var hit_pos := m.position + Vector3(0, 0.95 * m.vis.base_s, 0)
 	var boss := m.is_boss
@@ -926,7 +942,7 @@ func on_monster_dead(m: Monster) -> void:
 	# 잡으면 미궁 레벨 경험치를 얻는다. 메인 경험치는 탈출해야 들어온다
 	Game.add_run_exp(roundf(float(tt["exp"]) * (1.0 + 0.2 * float(m.level - 1)) * xk))
 	if Game.perk("leech") > 0 and not player.dead:
-		Game.heal(4.0 * float(Game.perk("leech")))
+		Game.heal(Game.max_hp() * 0.01 * Game.perk_val("leech") * (3.0 if m.elite or m.is_boss else 1.0))
 	if Game.ring_special() == "hunt" and player and not player.dead:
 		player.hunt_t = 3.0   # 사냥꾼 반지: 3초 동안 빨라짐
 	if Game.in_raid():
@@ -975,7 +991,7 @@ func on_monster_dead(m: Monster) -> void:
 	if randf() < 0.75:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])) + zone.floor_no)
 	# 귀중품: 드물게 (좋은 물건 배율만큼 조금씩 더)
-	if randf() < minf(0.1, 0.015 * sqrt(Game.depth_mult())):
+	if randf() < minf(0.1, 0.015 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))):
 		spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
 	# 혼령의 재: 일반 몬스터 7% (불려 나온 것·되살아난 것 제외)
 	if not m.no_soul and not m.respawn and randf() < 0.07:
@@ -1037,7 +1053,7 @@ func _on_run_level_up(lv: int) -> void:
 
 ## 함정 피해 배율 (함정 감각)
 func trap_mult() -> float:
-	return maxf(0.3, 1.0 - 0.35 * float(Game.perk("trapwise")))
+	return 1.0 - 0.01 * Game.perk_val("trapwise")
 
 func spawn_arrow(pos: Vector3, dir: Vector3, dmg: float, who: Monster, trap := false) -> void:
 	var a := Arrow.new()
@@ -2930,4 +2946,101 @@ func _timetest() -> void:
 	print("T gave up in_raid=", Game.in_raid(), " zone=", zone.zone_id, " bag=", (Game.p["bag"] as Array).size(), " exp kept=", is_equal_approx(lvl_exp, float(Game.p["exp"])))
 	await _shot("t6_giveup_done")
 	print("TIMETEST DONE")
+	get_tree().quit()
+
+
+## 미궁 능력 개편 점검 (2026-12-01): 카드 모양 · 단계 합계 · 마지막 숨결 · 짐꾼 줄 · 탐욕 · 기름/응급 횟수
+func _perktest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.4)
+	var atk0 := Game.atk()
+	var hp0 := Game.max_hp()
+	var rows0 := Game.bag_rows()
+	# 카드 화면: 공격·생존·탐험이 섞이게 고정해서 찍는다
+	Game.raid["pending"] = 40
+	Game.raid["offer"] = ["blade", "lastbreath", "pact"]
+	hud.show_perk_choice(0.0)
+	await _wait(0.3)
+	await _shot("perk_cards_1")
+	hud.close_modal()
+	Game.raid["offer"] = ["skin", "pack", "greed"]
+	hud.show_perk_choice(0.0)
+	await _wait(0.3)
+	await _shot("perk_cards_2")
+	hud.close_modal()
+	Game.raid["offer"] = ["execute", "leech", "trapwise"]
+	hud.show_perk_choice(0.0)
+	await _wait(0.3)
+	await _shot("perk_cards_3")
+	hud.close_modal()
+	# 뽑기 분포
+	var cnt := {}
+	for k in 3000:
+		for id: String in Game.roll_offer():
+			cnt[Game.PERKS[id]["tier"]] = int(cnt.get(Game.PERKS[id]["tier"], 0)) + 1
+	print("T tier counts=", cnt)
+	Game.raid["offer"] = []
+	for i in 2:
+		Game.take_perk("blade")
+	print("T blade2 atk ", atk0, "->", Game.atk(), " expect x1.07 line=", Game.perk_line("blade", 2))
+	for i in 3:
+		Game.take_perk("blade")
+	print("T blade5 atk x", snappedf(Game.atk() / atk0, 0.001), " (1.22)")
+	Game.take_perk("pact")
+	print("T pact atk x", snappedf(Game.atk() / atk0, 0.001), " (1.32) hp ", hp0, "->", Game.max_hp(), " (x0.93)")
+	for i in 5:
+		Game.take_perk("vital")
+	print("T vital5+pact hp=", Game.max_hp(), " expect=", roundf(100.0 * (1.27 - 0.07)))
+	for i in 5:
+		Game.take_perk("crit")
+	for i in 4:
+		Game.take_perk("critdmg")
+	print("T crit=", snappedf(Game.crit_chance(), 0.001), " (0.27) critmult=", snappedf(Game.crit_mult(), 0.001), " (2.112)")
+	for i in 4:
+		Game.take_perk("skin")
+	print("T taken_mult=", Game.taken_mult(), " (0.87) potion_cd=", Game.potion_cd())
+	for i in 2:
+		Game.take_perk("potion")
+	print("T potion_cd after=", Game.potion_cd(), " (35) trap_mult=", trap_mult())
+	for i in 2:
+		Game.take_perk("trapwise")
+	print("T trap_mult=", trap_mult(), " (0.55)")
+	for i in 5:
+		Game.take_perk("oil")
+	print("T oil taken=", Game.perk("oil"), " max=", Game.perk_max("oil"), " offer_has_oil=", Game.roll_offer().has("oil"))
+	Game.take_perk("pack")
+	print("T pack rows ", rows0, "->", Game.bag_rows())
+	# 짐꾼 줄에 물건을 채우고 탈출 → 넘친 것은 창고로
+	while Game._place("bag", ItemDB.random_valuable(Game.next_uid())):
+		pass
+	var bagn := (Game.p["bag"] as Array).size()
+	var st0 := (Game.p["stash"] as Array).size()
+	Game.take_perk("lastbreath")
+	Game.take_perk("greed")
+	print("T greed mon_atk=", Game.mon_atk_mult())
+	# 마지막 숨결
+	player.invuln = 0.0
+	player.take_damage(99999.0, null, false)
+	print("T lastbreath dead=", player.dead, " hp=", Game.p["hp"], " used=", Game.raid.get("breath_used"))
+	await _wait(0.3)
+	await _shot("perk_lastbreath")
+	print("T summary=", Game.perk_summary())
+	var r := Game.finish_raid()
+	print("T finish to_stash=", r.get("to_stash"), " bag ", bagn, "->", (Game.p["bag"] as Array).size(), " stash ", st0, "->", (Game.p["stash"] as Array).size(), " rows=", Game.bag_rows(), " inside=", Game._all_inside("bag"))
+	# 두 번째 판: 마지막 숨결 없으면 그냥 죽는다
+	goto_zone("village")
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.3)
+	player.invuln = 0.0
+	player.take_damage(99999.0, null, false)
+	print("T no-breath dead=", player.dead)
+	print("T DONE")
 	get_tree().quit()

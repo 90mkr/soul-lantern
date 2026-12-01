@@ -146,7 +146,7 @@ func _proc_body(delta: float) -> void:
 		if potion_cd > 0.0:
 			main.add_floater(position + Vector3(0, 2.2, 0), "물약 대기 %d초" % int(ceilf(potion_cd)), Color(0.85, 0.85, 0.9), false)
 		elif Game.use_potion():
-			potion_cd = Game.POTION_CD
+			potion_cd = Game.potion_cd()
 			main.sfx.play("potion")
 			main.add_floater(position + Vector3(0, 1.8, 0), "회복", Color(0.5, 1.0, 0.6), false)
 	if bool(intent["awaken"]):
@@ -383,13 +383,15 @@ var hunt_t := 0.0   # 사냥꾼 반지: 처치 뒤 빨라짐
 func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 	if dead or invuln > 0.0:
 		return
-	# 가시 갑옷: 나를 때린 몬스터가 다친다
+	if attacker != null:
+		raw *= Game.mon_atk_mult()   # 탐욕: 몬스터가 더 아프게 때린다
+	var r := Game.roll(raw, 1.0, Game.defense(), 0.0)
+	var dmg := maxf(1.0, roundf(float(r["dmg"]) * Game.taken_mult()))   # 강철 피부
+	# 가시 갑옷: 받은 피해의 %만큼 나를 때린 몬스터가 다친다
 	if attacker != null and is_instance_valid(attacker) and not attacker.dead and Game.perk("thorn") > 0:
 		var back := attacker.position - position
 		back.y = 0
-		attacker.take_damage(8.0 * float(Game.perk("thorn")), false, back.normalized() if back.length() > 0.01 else Vector3(0, 0, 1), 0.0, 1.0)
-	var r := Game.roll(raw, 1.0, Game.defense(), 0.0)
-	var dmg := float(r["dmg"])
+		attacker.take_damage(maxf(1.0, roundf(dmg * 0.01 * Game.perk_val("thorn"))), false, back.normalized() if back.length() > 0.01 else Vector3(0, 0, 1), 0.0, 1.0)
 	if Game.ring_special() == "grit" and float(Game.p["hp"]) < Game.max_hp() * 0.3:
 		dmg = maxf(1.0, roundf(dmg * 0.8))   # 불굴 반지
 	if blocking and blockable and attacker:
@@ -416,6 +418,8 @@ func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 			main.add_shake(0.1)
 			lunge = -to_a.normalized() * 3.0
 			main.add_floater(position + Vector3(0, 1.6, 0), "-%d" % int(dmg), Color(1.0, 0.6, 0.5), false)
+			if float(Game.p["hp"]) <= 0.0 and _last_breath():
+				return
 			if float(Game.p["hp"]) <= 0.0:
 				Game.p["hp"] = 0.0
 				dead = true
@@ -433,11 +437,29 @@ func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 		if away.length() > 0.05:
 			lunge = away.normalized() * 4.0
 	main.add_floater(position + Vector3(0, 1.6, 0), "-%d" % int(dmg), Color(1.0, 0.35, 0.3), false)
+	if float(Game.p["hp"]) <= 0.0 and _last_breath():
+		return
 	if float(Game.p["hp"]) <= 0.0:
 		Game.p["hp"] = 0.0
 		dead = true
 		vis.die()
 		main.on_player_dead()
+
+## 마지막 숨결: 한 판에 한 번, 죽는 대신 생명 20%로 버틴다 (그다음 1.2초 무적)
+func _last_breath() -> bool:
+	if Game.perk("lastbreath") <= 0 or bool(Game.raid.get("breath_used", false)):
+		return false
+	Game.raid["breath_used"] = true
+	Game.p["hp"] = roundf(Game.max_hp() * 0.2)
+	invuln = 1.2
+	Game.changed.emit()
+	main.add_floater(position + Vector3(0, 2.3, 0), "마지막 숨결!", Color(1.0, 0.85, 0.4), true)
+	main.fx_ring(position, 2.4, Color(1.0, 0.85, 0.4, 0.8), 0.4)
+	main.hitstop(0.15)
+	main.add_shake(0.3)
+	main.sfx.play("levelup")
+	Game.message.emit("마지막 숨결이 죽음을 한 번 막았습니다.", Color(1.0, 0.85, 0.4))
+	return true
 
 func reset_state() -> void:
 	dead = false

@@ -299,7 +299,7 @@ func _proc_body(delta: float) -> void:
 		return
 	match state:
 		"idle":
-			if not pl.dead and dist < float(t["aggro"]):
+			if not pl.dead and dist < float(t["aggro"]) * (1.0 - 0.01 * Game.perk_val("stealth")):   # 고요한 발걸음
 				state = "chase"
 			else:
 				wander_wait -= delta
