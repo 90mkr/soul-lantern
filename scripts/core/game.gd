@@ -84,13 +84,14 @@ func skill_reset() -> bool:
 
 # ───────── 소울 랜턴: 장비 부위에 영혼을 넣어 그 부위에 낀 장비의 능력을 % 올린다 (모든 레이더스 공용) ─────────
 ## 영혼은 장비가 아니라 「부위」에 들어간다 → 죽어서 장비를 잃어도 남고, 더 좋은 장비를 낄수록 더 강해진다
-## base: 1단계 % / 단계마다 1.15배 복리, 10단계까지 (무기 +203% · 갑옷·투구 +162% · 반지 +101%)
+## base: 1단계 % / 단계마다 1.15배 복리, 10단계까지 (무기 +122% · 갑옷·투구 +81% · 반지 +61%)
+## 영혼 제련사 모르칸은 돈을 밝힌다 → 새길 때마다 영혼과 함께 골드(보수)도 받는다
 const LANTERN_ORDER := ["weapon", "armor", "helm", "ring"]
 const LANTERN := {
-	"weapon": {"name": "무기의 영혼", "stat": "고유 무기", "on": "고유 무기 공격력(기본 공격 포함)·방어", "base": 10.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "swords"},
-	"armor": {"name": "갑옷의 영혼", "stat": "갑옷", "on": "낀 갑옷의 방어·생명", "base": 8.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.62, 0.92), "icon": "armor"},
-	"helm": {"name": "투구의 영혼", "stat": "투구", "on": "낀 투구의 방어·생명", "base": 8.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.78, 0.55), "icon": "helm"},
-	"ring": {"name": "반지의 영혼", "stat": "반지", "on": "낀 반지의 능력 (치명·이속·흡혈·기술 대기·빛)", "base": 5.0, "fmt": "+%.0f%%", "color": Color(0.86, 0.72, 0.4), "icon": "ring"},
+	"weapon": {"name": "무기의 영혼", "stat": "고유 무기", "on": "고유 무기 공격력(기본 공격 포함)·방어", "base": 6.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "swords"},
+	"armor": {"name": "갑옷의 영혼", "stat": "갑옷", "on": "낀 갑옷의 방어·생명", "base": 4.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.62, 0.92), "icon": "armor"},
+	"helm": {"name": "투구의 영혼", "stat": "투구", "on": "낀 투구의 방어·생명", "base": 4.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.78, 0.55), "icon": "helm"},
+	"ring": {"name": "반지의 영혼", "stat": "반지", "on": "낀 반지의 능력 (치명·이속·흡혈·기술 대기·빛)", "base": 3.0, "fmt": "+%.0f%%", "color": Color(0.86, 0.72, 0.4), "icon": "ring"},
 }
 ## 옛 각인 → 부위 영혼 (같은 단계로 옮김)
 const LANTERN_OLD := {"atk": "weapon", "def": "armor", "hp": "helm"}
@@ -119,6 +120,13 @@ func soul_mult(id: String) -> float:
 
 func lantern_cost(id: String) -> int:
 	return LANTERN_COST * (lantern(id) + 1)
+
+## 모르칸의 보수 (골드): n단계 = 40×n + 15×n² → 1단계 55 · 5단계 575 · 10단계 1,900 (한 부위 다 새기면 7,975)
+func lantern_gold_for(n: int) -> int:
+	return 40 * n + 15 * n * n
+
+func lantern_gold(id: String) -> int:
+	return lantern_gold_for(lantern(id) + 1)
 
 ## n단계로 올릴 때 드는 영혼 구슬: 4·5단계 1개, 6·7단계 2개, 8·9단계 3개, 10단계 4개 (한 각인 다 새기면 16개)
 func orbs_for(n: int) -> int:
@@ -169,15 +177,16 @@ func add_raid_souls(n: int) -> void:
 ## 지금 새길 수 있는 각인이 하나라도 있나
 func can_any_lantern() -> bool:
 	for id: String in LANTERN_ORDER:
-		if lantern(id) < LANTERN_MAX and souls() >= lantern_cost(id) and orbs() >= lantern_orbs(id):
+		if lantern(id) < LANTERN_MAX and souls() >= lantern_cost(id) and orbs() >= lantern_orbs(id) and int(p["gold"]) >= lantern_gold(id):
 			return true
 	return false
 
 ## 각인 새기기: 성공하면 true
 func lantern_up(id: String) -> bool:
-	if in_raid() or lantern(id) >= LANTERN_MAX or souls() < lantern_cost(id) or orbs() < lantern_orbs(id):
+	if in_raid() or lantern(id) >= LANTERN_MAX or souls() < lantern_cost(id) or orbs() < lantern_orbs(id) or int(p["gold"]) < lantern_gold(id):
 		return false
 	var hp_before := max_hp()
+	p["gold"] = int(p["gold"]) - lantern_gold(id)
 	_use_orbs(lantern_orbs(id))
 	p["souls"] = souls() - lantern_cost(id)
 	if not p.has("lantern"):

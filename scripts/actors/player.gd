@@ -180,7 +180,7 @@ func _proc_body(delta: float) -> void:
 		var dir := Vector3(mv.x, 0, mv.y)
 		if dir.length() > 1.0:
 			dir = dir.normalized()
-		var speed := (2.2 if blocking else 5.4) * Game.move_mult() * (1.2 if hunt_t > 0.0 else 1.0) * (0.55 if slow_t > 0.0 else 1.0)
+		var speed := (2.2 if blocking else 5.4) * Game.move_mult() * (1.15 if hunt_t > 0.0 else 1.0) * (0.55 if slow_t > 0.0 else 1.0)
 		position = zone.slide(position, dir * speed * delta, RADIUS)
 		if not blocking or (intent["aim"] as Vector3).length() < 0.1:
 			facing = dir.normalized()
@@ -391,7 +391,7 @@ func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 	var r := Game.roll(raw, 1.0, Game.defense(), 0.0)
 	var dmg := float(r["dmg"])
 	if Game.ring_special() == "grit" and float(Game.p["hp"]) < Game.max_hp() * 0.3:
-		dmg = maxf(1.0, roundf(dmg * 0.75))   # 불굴 반지
+		dmg = maxf(1.0, roundf(dmg * 0.8))   # 불굴 반지
 	if blocking and blockable and attacker:
 		var to_a := attacker.position - position
 		to_a.y = 0

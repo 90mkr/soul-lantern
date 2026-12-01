@@ -586,7 +586,7 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	fx_ring(pos, 2.0, Zone.CHEST_COLORS[tier], 0.4)
 	var lv: int = zone.floor_no + tier
 	if Game.ring_special() == "treasure":
-		Game.heal(Game.max_hp() * 0.1)   # 보물 사냥 반지
+		Game.heal(Game.max_hp() * 0.07)   # 보물 사냥 반지
 		add_floater(pos + Vector3(0, 1.6, 0), "보물 사냥 +생명", Color(0.5, 1.0, 0.6), false)
 	var gd: int = randi_range(10, 25) * [1, 2, 4][tier]
 	Game.raid_gold(gd)
@@ -2630,6 +2630,10 @@ func _lanterntest() -> void:
 	await _wait(0.4)
 	await _shot("k1_morkan")
 	Game.p["souls"] = 500
+	Game.p["gold"] = 30
+	var nogold := Game.lantern_up("weapon")
+	print("T no-gold up=", nogold, " gold_cost lv1=", Game.lantern_gold_for(1), " lv5=", Game.lantern_gold_for(5), " lv10=", Game.lantern_gold_for(10))
+	Game.p["gold"] = 20000
 	hud.show_lantern()
 	await _wait(0.5)
 	await _shot("k2_lantern")
@@ -2655,9 +2659,9 @@ func _lanterntest() -> void:
 	var ar: Dictionary = Game.p["equip"]["armor"]
 	print("T armor-soul def raw=", ar["def"], " x", snappedf(Game.soul_mult("armor"), 0.01), " sum_def=", snappedf(Game._equip_sum("def"), 0.1), " weapon_atk=", snappedf(Game.weapon_atk(), 0.1), " (13 x", snappedf(Game.soul_mult("weapon"), 0.01), ")")
 	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_beast", 2, Game.next_uid())
-	print("T ring crit=", snappedf(Game.ring_stat("crit"), 0.1), " (8 x 2.01) crit_chance=", snappedf(Game.crit_chance(), 0.001), " sp=", Game.ring_special(), " text=", ItemDB.stat_text(Game.p["equip"]["ring"]))
+	print("T ring crit=", snappedf(Game.ring_stat("crit"), 0.1), " (5 x 1.61) crit_chance=", snappedf(Game.crit_chance(), 0.001), " sp=", Game.ring_special(), " text=", ItemDB.stat_text(Game.p["equip"]["ring"]))
 	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_time", 2, Game.next_uid())
-	print("T ring cd_mult=", snappedf(Game.cd_mult(), 0.001), " (1 - 10x2.01%)")
+	print("T ring cd_mult=", snappedf(Game.cd_mult(), 0.001), " (1 - 7x1.61%)")
 	var rc := {}
 	for k in 400:
 		var dr := ItemDB.random_drop(2, 0.3, 1, 0.1)

@@ -324,7 +324,7 @@ func _draw_big_map() -> void:
 		return
 	var w := size.x
 	var h := size.y
-	map_view.draw_rect(Rect2(0, 0, w, h), Color(0.01, 0.015, 0.03, 0.74))
+	map_view.draw_rect(Rect2(0, 0, w, h), Color(0.01, 0.015, 0.03, 0.93))
 	# 지나온 곳이 바뀌었을 때만 그림을 새로 만든다
 	if _bm_zone != z or _bm_img == null or _bm_img.get_width() != z.gw or _bm_ver > z.seen_log.size():
 		_bm_img = Image.create(z.gw, z.gh, false, Image.FORMAT_RGBA8)
@@ -347,11 +347,12 @@ func _draw_big_map() -> void:
 		if _bm_hi.x < 0:
 			_bm_box = Rect2i(0, 0, z.gw, z.gh)
 		else:
-			# 지나온 곳만 크게: 둘레에 여유를 둔다 (너무 작게 확대되지 않게 최소 40칸)
+			# 지나온 곳만 크게, 항상 그 가운데에 둔다. 미궁 끝에 맞춰 자르지 않는다
+			# (판·테두리·쏠림이 없어야 「여기가 지도 끝이구나」를 짐작할 수 없다)
 			var cxm := (_bm_lo.x + _bm_hi.x) / 2
 			var czm := (_bm_lo.y + _bm_hi.y) / 2
-			var side := maxi(40, maxi(_bm_hi.x - _bm_lo.x, _bm_hi.y - _bm_lo.y) + 12)
-			_bm_box = Rect2i(clampi(cxm - side / 2, 0, maxi(0, z.gw - side)), clampi(czm - side / 2, 0, maxi(0, z.gh - side)), mini(side, z.gw), mini(side, z.gh))
+			var side := maxi(40, maxi(_bm_hi.x - _bm_lo.x, _bm_hi.y - _bm_lo.y) + 16)
+			_bm_box = Rect2i(cxm - side / 2, czm - side / 2, side, side)
 		if _bm_tex == null:
 			_bm_tex = ImageTexture.create_from_image(_bm_img)
 		else:
@@ -363,14 +364,12 @@ func _draw_big_map() -> void:
 	var k := minf(avail.x / span, avail.y / (span * ISO_SQ))
 	var mid := Vector2(w * 0.5, 92.0 + avail.y * 0.5)
 	var xf := _iso_xf(Vector2(box.position) + Vector2(box.size) * 0.5, k, mid)
-	var corners := PackedVector2Array([xf * Vector2(box.position), xf * Vector2(box.end.x, box.position.y), xf * Vector2(box.end), xf * Vector2(box.position.x, box.end.y)])
-	map_view.draw_colored_polygon(corners, Color(0.03, 0.04, 0.06, 0.92))
+	# 판·테두리 없이 어둠 위에 지나온 곳만 띄운다 (미궁 밖으로 나간 부분은 그냥 그리지 않음)
+	var inside := Rect2(box.position, box.size).intersection(Rect2(0, 0, z.gw, z.gh))
 	map_view.draw_set_transform_matrix(xf)
-	map_view.draw_texture_rect_region(_bm_tex, Rect2(box.position, box.size), Rect2(box.position, box.size))
+	if inside.size.x > 0.0 and inside.size.y > 0.0:
+		map_view.draw_texture_rect_region(_bm_tex, inside, inside)
 	map_view.draw_set_transform_matrix(Transform2D.IDENTITY)
-	var cl := corners.duplicate()
-	cl.append(corners[0])
-	map_view.draw_polyline(cl, Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7), 1.0)
 	var to := func(wp: Vector3) -> Vector2:
 		return xf * Vector2(wp.x, wp.z)
 	var cellbox := Rect2(box.position, box.size)
@@ -2812,7 +2811,7 @@ func _pick_go() -> void:
 # ───────── 소울 랜턴 강화 (영혼 제련사 모르칸) ─────────
 var _lv_sel := "weapon"
 var _lv_view: LanternView
-const MORKAN_LINES := ["또 왔군. 새길 영혼은 가져왔나?", "랜턴은 거짓말을 하지 않지. 가져온 만큼 밝아진다.", "깊이 내려갈수록 영혼은 짙어진다. 기억해 두게."]
+const MORKAN_LINES := ["또 왔군. 영혼은 가져왔나? …골드는?", "랜턴은 거짓말을 하지 않지. 내 저울도 마찬가지고.", "깊이 내려갈수록 영혼은 짙어지고, 내 보수도 짙어지지.", "값을 깎을 생각은 마라. 영혼을 다루는 손은 귀하다.", "귀중품은 상인에게 팔아 오게. 그 돈이 결국 내 주머니로 오니까."]
 
 func show_lantern(flash_id := "") -> void:
 	var pv := _panel("영혼 제련소  ·  소울 랜턴 강화", 1000)
@@ -2826,7 +2825,7 @@ func show_lantern(flash_id := "") -> void:
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sub)
 	var pill := Label.new()
-	pill.text = "  영혼  %s     영혼 구슬  %d  " % [_comma(Game.souls()), Game.orbs()]
+	pill.text = "  영혼  %s     영혼 구슬  %d     골드  %s  " % [_comma(Game.souls()), Game.orbs(), _comma(int(Game.p["gold"]))]
 	pill.add_theme_font_override("font", font_b)
 	pill.add_theme_font_size_override("font_size", 18)
 	pill.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0))
@@ -2933,12 +2932,14 @@ func show_lantern(flash_id := "") -> void:
 	sv.add_child(sp)
 	var cost := Label.new()
 	var need_orb := Game.lantern_orbs(id)
-	var enough := Game.souls() >= Game.lantern_cost(id) and Game.orbs() >= need_orb
+	var need_gold := Game.lantern_gold(id)
+	var enough := Game.souls() >= Game.lantern_cost(id) and Game.orbs() >= need_orb and int(Game.p["gold"]) >= need_gold
 	if lv >= mx:
 		cost.text = "더 넣을 수 없습니다."
 		cost.add_theme_color_override("font_color", C_DIM)
 	else:
 		cost.text = "필요한 영혼  %s   (가진 영혼 %s)" % [_comma(Game.lantern_cost(id)), _comma(Game.souls())]
+		cost.text += "\n모르칸의 보수  %s 골드   (가진 골드 %s)" % [_comma(need_gold), _comma(int(Game.p["gold"]))]
 		if need_orb > 0:
 			cost.text += "\n필요한 영혼 구슬  %d   (가진 구슬 %d)" % [need_orb, Game.orbs()]
 		elif lv + 1 < Game.ORB_FROM:
@@ -2959,6 +2960,8 @@ func show_lantern(flash_id := "") -> void:
 	var mk := Label.new()
 	if Game.souls() < 30:
 		mk.text = "모르칸: 영혼이 모자라군. 더 깊이 다녀오게."
+	elif lv < mx and int(Game.p["gold"]) < need_gold:
+		mk.text = "모르칸: 보수가 모자라군. 빈손으로는 랜턴에 손도 안 댄다네. 귀중품이라도 팔아 오게."
 	elif need_orb > Game.orbs() and lv < mx:
 		mk.text = "모르칸: 여기서부턴 영혼만으론 안 돼. 미궁에서 영혼 구슬을 가져오게. 정예나 무덤지기, 좋은 상자에 잠들어 있지."
 	else:

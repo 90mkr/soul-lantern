@@ -83,18 +83,18 @@ static func is_valuable(it: Dictionary) -> bool:
 # ───────── 반지: 룬에 없는 능력만 준다 (반지 칸 1개, 1×1). 희귀 반지는 특수 효과 하나 더 ─────────
 ## vals: 등급별(일반·고급·희귀) 수치. 소울 랜턴 「반지의 영혼」이 이 수치를 % 올린다
 const RINGS := {
-	"ring_beast": {"name": "맹수의 반지", "stat": "crit", "label": "치명타 확률", "fmt": "+%.1f%%", "vals": [3.0, 5.0, 8.0], "w": 24},
-	"ring_wind": {"name": "바람의 반지", "stat": "speed", "label": "이동 속도", "fmt": "+%.1f%%", "vals": [4.0, 6.0, 9.0], "w": 22},
-	"ring_thirst": {"name": "갈증의 반지", "stat": "leech", "label": "준 피해만큼 회복", "fmt": "%.1f%%", "vals": [1.0, 2.0, 3.0], "w": 18},
-	"ring_time": {"name": "시간의 반지", "stat": "cdr", "label": "기술 대기 시간", "fmt": "-%.1f%%", "vals": [4.0, 7.0, 10.0], "w": 20},
-	"ring_lamp": {"name": "등불의 반지", "stat": "light", "label": "내 둘레 빛", "fmt": "+%.1fm", "vals": [0.5, 0.8, 1.2], "w": 16},
+	"ring_beast": {"name": "맹수의 반지", "stat": "crit", "label": "치명타 확률", "fmt": "+%.1f%%", "vals": [2.0, 3.5, 5.0], "w": 24},
+	"ring_wind": {"name": "바람의 반지", "stat": "speed", "label": "이동 속도", "fmt": "+%.1f%%", "vals": [3.0, 4.5, 6.0], "w": 22},
+	"ring_thirst": {"name": "갈증의 반지", "stat": "leech", "label": "준 피해만큼 회복", "fmt": "%.1f%%", "vals": [0.5, 1.0, 1.5], "w": 18},
+	"ring_time": {"name": "시간의 반지", "stat": "cdr", "label": "기술 대기 시간", "fmt": "-%.1f%%", "vals": [3.0, 5.0, 7.0], "w": 20},
+	"ring_lamp": {"name": "등불의 반지", "stat": "light", "label": "내 둘레 빛", "fmt": "+%.1fm", "vals": [0.4, 0.6, 0.9], "w": 16},
 }
 const RING_ORDER := ["ring_beast", "ring_wind", "ring_thirst", "ring_time", "ring_lamp"]
 ## 희귀 반지 특수 효과 (하나가 무작위로 붙는다)
 const RING_SPECIALS := {
-	"hunt": "사냥꾼: 몬스터를 잡으면 3초 동안 이동 속도 +20%",
-	"grit": "불굴: 생명이 30% 아래일 때 받는 피해 -25%",
-	"treasure": "보물 사냥: 상자를 처음 열 때 최대 생명의 10% 회복",
+	"hunt": "사냥꾼: 몬스터를 잡으면 3초 동안 이동 속도 +15%",
+	"grit": "불굴: 생명이 30% 아래일 때 받는 피해 -20%",
+	"treasure": "보물 사냥: 상자를 처음 열 때 최대 생명의 7% 회복",
 }
 const RING_STATS := ["crit", "speed", "leech", "cdr", "light"]
 
