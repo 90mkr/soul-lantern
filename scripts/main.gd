@@ -616,7 +616,7 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	# 꽝: 일반 35% · 고급 15% (희귀 상자는 꽝 없음). 꽝이면 잡동사니나 푼돈만
 	if randf() < [0.35, 0.15, 0.0][tier]:
 		var items0: Array = []
-		if randf() < 0.5:
+		if randf() < 0.35:
 			Game.fill_loot(items0, ItemDB.random_junk(Game.next_uid()))
 		else:
 			var g0 := randi_range(2, 6)
@@ -633,8 +633,8 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	var items: Array = []
 	# 장비: 일반 상자 1개 · 고급 1~2개 · 희귀 2~3개
 	var cnt: int = [1, randi_range(1, 2), randi_range(2, 3)][tier]
-	# 잡동사니: 일반 55% · 고급 40% · 희귀 25%
-	if randf() < [0.55, 0.4, 0.25][tier]:
+	# 잡동사니: 일반 40% · 고급 30% · 희귀 20% (12-01 하향)
+	if randf() < [0.4, 0.3, 0.2][tier]:
 		Game.fill_loot(items, ItemDB.random_junk(Game.next_uid()))
 	# 귀중품: 3 / 6 / 15% (깊을수록 √배, 황금 손 능력만큼 더, 상한 30%)
 	if randf() < minf(0.3, [0.03, 0.06, 0.15][tier] * sd * (1.0 + 0.01 * Game.perk_val("gold"))):
@@ -979,12 +979,10 @@ func on_monster_dead(m: Monster) -> void:
 		if m.elite:
 			Game.raid["elites"] = int(Game.raid.get("elites", 0)) + 1
 	if m.elite:
-		var g2: Array = tt["gold"]
-		spawn_drop("gold", m.position, randi_range(int(g2[0]), int(g2[1])) * 3)
-		# (12-01 대폭 하향) 장비 6% ×배율(상한 30%, 고급 30% · 희귀 1%) · 물약 15% · 귀중품 4% · 정예의 핵 8% · 잡동사니 30%
+		# (12-01 대폭 하향) 장비 6% ×배율(상한 30%, 고급 30% · 희귀 1%) · 물약 15% · 귀중품 4% · 정예의 핵 8% · 잡동사니 15% (골드 없음)
 		if randf() < minf(0.3, 0.06 * Game.depth_mult()):
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.3, Game.next_uid(), clampf(0.01 * Game.depth_mult(), 0.0, 0.05)))
-		if randf() < 0.3:
+		if randf() < 0.15:
 			spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
 		if randf() < 0.15:
 			spawn_drop("potion", m.position, 1)
@@ -994,10 +992,9 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))
 		add_shake(0.2)
 		return
-	var g: Array = tt["gold"]
+	# (12-01 팀장님) 몬스터는 골드를 떨어뜨리지 않는다 — 골드는 상자·귀중품·잡동사니 판매로
 	var ilvl := maxi(m.level, zone.floor_no)
 	if m.is_boss:
-		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])))
 		spawn_drop("item", m.position, 0, ItemDB.random_rune(2 if m.mega else 1, Game.next_uid()))
 		# (12-01 하향) 장비 1/2개(고급 40%, 희귀 5/15% ×배율) · 물약 1 · 영혼 구슬 25% / 1개 · 정예의 핵 1/2 · 귀중품 50% / 1개
 		for i in (2 if m.mega else 1):
@@ -1015,10 +1012,8 @@ func on_monster_dead(m: Monster) -> void:
 			(zone as DungeonZone).on_boss_dead()
 		Game.save()
 		return
-	# (12-01 대폭 하향) 일반 몬스터: 골드 50% · 잡동사니 6% · 귀중품 0.3% · 혼령의 재 1.5% · 장비 0.4% ×배율 · 물약 1.5%
-	if randf() < 0.5:
-		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])) + zone.floor_no)
-	if randf() < 0.06:
+	# (12-01 대폭 하향) 일반 몬스터: 골드 없음 · 잡동사니 3% · 귀중품 0.3% · 혼령의 재 1.5% · 장비 0.4% ×배율 · 물약 1.5%
+	if randf() < 0.03:
 		spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
 	if randf() < minf(0.02, 0.003 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))):
 		spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
@@ -1039,7 +1034,8 @@ func open_rift(pos: Vector3) -> void:
 	spawn_drop("gold", pos, randi_range(30, 60) + zone.floor_no * 10)
 	for i in randi_range(1, 2):
 		spawn_drop("item", pos, 0, ItemDB.random_drop(zone.floor_no + 1, 0.3, Game.next_uid()))
-	spawn_drop("item", pos, 0, ItemDB.random_junk(Game.next_uid()))
+	if randf() < 0.5:
+		spawn_drop("item", pos, 0, ItemDB.random_junk(Game.next_uid()))
 	if randf() < 0.5:
 		spawn_drop("potion", pos, 1)
 	if randf() < 0.3:
@@ -3082,6 +3078,16 @@ func _droptest() -> void:
 	await _wait(0.5)
 	hud.close_modal()
 	Game.new_character("모험가", "knight", 0)
+	# 잡동사니 10개 겹치기: 녹슨 못 12개 → 10 + 2, 판매가 = 2골드 × 12
+	var jl: Array = []
+	for i in 12:
+		var jn := ItemDB.random_junk(Game.next_uid())
+		jn["base"] = "junk_nail"; jn["name"] = "녹슨 못"; jn["value"] = 2
+		Game.fill_loot(jl, jn)
+	var jsum := 0
+	for o: Dictionary in jl:
+		jsum += ItemDB.sell_price(o)
+	print("T junk stacks=", jl.map(func(o): return ItemDB.count(o)), " sell=", jsum)
 	start_game()
 	await _wait(0.5)
 	start_raid("dungeon")

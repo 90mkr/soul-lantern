@@ -169,8 +169,8 @@ const MATERIALS := {
 	"spirit_ash": {"name": "혼령의 재", "rarity": 0, "price": 4, "desc": "중형 영혼 제련 재료 (영혼 100 + 재 3)"},
 	"elite_core": {"name": "정예의 핵", "rarity": 1, "price": 12, "desc": "대형 영혼 제련 재료 (중형 영혼 3 + 핵 2)"},
 }
-## 한 칸에 겹쳐 쌓을 수 있는 수 (제련 재료: 5개까지)
-const STACK_MAX := {"spirit_ash": 5, "elite_core": 5}
+## 한 칸에 겹쳐 쌓을 수 있는 수 (제련 재료 5개 · 잡동사니 10개까지)
+const STACK_MAX := {"spirit_ash": 5, "elite_core": 5, "junk_nail": 10, "junk_bone": 10, "junk_cloth": 10, "junk_shard": 10}
 static func stack_max(it: Dictionary) -> int:
 	return int(STACK_MAX.get(String(it.get("base", "")), 1))
 
@@ -285,7 +285,7 @@ static func stat_text(it: Dictionary) -> String:
 	if MATERIALS.has(String(it.get("base", ""))):
 		return "재료 %d개 (한 칸에 %d개까지) · %s" % [count(it), stack_max(it), String(MATERIALS[String(it["base"])]["desc"])]
 	if is_junk(it):
-		return "잡동사니 · 상인에게 팔면 %d 골드" % sell_price(it)
+		return "잡동사니 %d개 (한 칸에 %d개까지) · 상인에게 팔면 %d 골드" % [count(it), stack_max(it), sell_price(it)]
 	if is_valuable(it):
 		var vs := size(it)
 		return "귀중품 · 상인에게 팔면 %d 골드  크기 %d×%d" % [sell_price(it), vs.x, vs.y]
@@ -339,6 +339,8 @@ static func sell_price(it: Dictionary) -> int:
 		return int(MATERIALS[String(it["base"])]["price"]) * count(it)
 	if is_material(it):
 		return 30
+	if is_junk(it):
+		return int(it.get("value", 2)) * count(it)   # 잡동사니는 겹친 개수만큼
 	if is_valuable(it):
 		return int(it.get("value", 50))
 	return int(4 + power(it) * ([1.0, 1.5, 2.5][clampi(int(it["rarity"]), 0, 2)] as float))
