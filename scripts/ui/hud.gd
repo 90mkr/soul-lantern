@@ -345,25 +345,24 @@ func _draw_big_map() -> void:
 			_bm_hi = Vector2i(maxi(_bm_hi.x, cx), maxi(_bm_hi.y, cz))
 		_bm_ver = log.size()
 		if _bm_hi.x < 0:
-			_bm_box = Rect2i(0, 0, z.gw, z.gh)
-		else:
-			# 지나온 곳만 크게, 항상 그 가운데에 둔다. 미궁 끝에 맞춰 자르지 않는다
-			# (판·테두리·쏠림이 없어야 「여기가 지도 끝이구나」를 짐작할 수 없다)
-			var cxm := (_bm_lo.x + _bm_hi.x) / 2
-			var czm := (_bm_lo.y + _bm_hi.y) / 2
-			var side := maxi(40, maxi(_bm_hi.x - _bm_lo.x, _bm_hi.y - _bm_lo.y) + 16)
-			_bm_box = Rect2i(cxm - side / 2, czm - side / 2, side, side)
+			_bm_lo = Vector2i(int(p.position.x), int(p.position.z))
+			_bm_hi = _bm_lo
 		if _bm_tex == null:
 			_bm_tex = ImageTexture.create_from_image(_bm_img)
 		else:
 			_bm_tex.update(_bm_img)
-	var box := _bm_box
+	# 나를 늘 지도 한가운데에 둔다. 지나온 곳이 다 들어오는 만큼만 넓힌다 (미궁 끝에 맞춰 자르지 않음 → 판·쏠림으로 경계를 짐작할 수 없다)
+	var pc := Vector2i(int(p.position.x), int(p.position.z))
+	var reach := maxi(maxi(pc.x - _bm_lo.x, _bm_hi.x - pc.x), maxi(pc.y - _bm_lo.y, _bm_hi.y - pc.y))
+	var side := maxi(40, reach * 2 + 16)
+	var box := Rect2i(pc.x - side / 2, pc.y - side / 2, side, side)
+	_bm_box = box
 	var avail := Vector2(w - 120.0, h - 170.0)
 	# 화면과 같은 방향(대각선 45도 + 기울기)으로 돌려 그린다 → 돌린 뒤 크기에 맞춰 배율을 정한다
 	var span := float(box.size.x + box.size.y) * 0.7072
 	var k := minf(avail.x / span, avail.y / (span * ISO_SQ))
 	var mid := Vector2(w * 0.5, 92.0 + avail.y * 0.5)
-	var xf := _iso_xf(Vector2(box.position) + Vector2(box.size) * 0.5, k, mid)
+	var xf := _iso_xf(Vector2(p.position.x, p.position.z), k, mid)
 	# 판·테두리 없이 어둠 위에 지나온 곳만 띄운다 (미궁 밖으로 나간 부분은 그냥 그리지 않음)
 	var inside := Rect2(box.position, box.size).intersection(Rect2(0, 0, z.gw, z.gh))
 	map_view.draw_set_transform_matrix(xf)
@@ -383,7 +382,11 @@ func _draw_big_map() -> void:
 	# 탈출구·내려가는 길·상자: 지금 시야에 보일 때만 (미니맵과 같은 규칙)
 	for it: Dictionary in z.interactables:
 		var ip: Vector3 = it["pos"]
-		if not main.can_see(ip, 0.9):
+		var is_exit := String(it["label"]).begins_with("탈출")
+		if main.can_see(ip, 0.9):
+			if is_exit:
+				it["found"] = true   # 한 번 찾은 탈출구는 지도에 계속 남는다
+		elif not (is_exit and bool(it.get("found", false))):
 			continue
 		if not cellbox.has_point(Vector2(ip.x, ip.z)):
 			continue
@@ -411,7 +414,7 @@ func _draw_big_map() -> void:
 	# 글
 	var ttl := "%s  ·  지도" % z.title
 	map_view.draw_string(font_b, Vector2(w * 0.5 - font_b.get_string_size(ttl, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x * 0.5, 58), ttl, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, C_TEXT)
-	var lg := "지나온 곳만 그려집니다   ·   ● 탈출구  ◆ 내려가는 길  ■ 상자 (지금 보일 때만)   ·   %s 닫기" % ("M" if pc_mode else "지도 단추")
+	var lg := "지나온 곳만 그려집니다   ·   ● 탈출구 (한 번 찾으면 계속 표시)  ◆ 내려가는 길  ■ 상자 (지금 보일 때만)   ·   %s 닫기" % ("M" if pc_mode else "지도 단추")
 	map_view.draw_string(font, Vector2(w * 0.5 - font.get_string_size(lg, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x * 0.5, h - 30), lg, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, C_DIM)
 
 # ───────── 미니맵 (반투명) ─────────
@@ -474,7 +477,11 @@ func _draw_minimap_view() -> void:
 	# 탈출구·상자 (지금 시야에 보일 때만)
 	for it: Dictionary in z.interactables:
 		var ip: Vector3 = it["pos"]
-		if not main.can_see(ip, 0.9):
+		var is_exit := String(it["label"]).begins_with("탈출")
+		if main.can_see(ip, 0.9):
+			if is_exit:
+				it["found"] = true
+		elif not (is_exit and bool(it.get("found", false))):
 			continue
 		var dp: Vector2 = xf * Vector2(ip.x, ip.z)
 		if not box.has_point(dp):
@@ -880,6 +887,13 @@ func _draw_body() -> void:
 		else:
 			_bar(Rect2(bx, 60, 250, 12), oil_k, oc)
 			_txt(Vector2(bx + 300, 73), "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, oc, 1, true, 3)
+			# 랜턴 시간 기믹 눈금 (10분·5분·3분): 지난 것은 붉게
+			var om := maxf(1.0, float(Game.raid.get("oil_max", 1.0)))
+			for ti in Game.TIME_STAGES.size():
+				var at := float(Game.TIME_STAGES[ti]["at"])
+				if at < om:
+					var tx := bx + 250.0 * at / om
+					draw_line(Vector2(tx, 56), Vector2(tx, 76), Color(1.0, 0.45, 0.35, 0.95) if Game.time_stage() > ti else Color(1, 1, 1, 0.55), 2.0)
 		if z.calm:
 			_txt(Vector2(size.x * 0.5, 126 if info_line != "" else 104), "쉬어 가는 곳 · 랜턴 기름이 줄지 않습니다", 13, Color(0.7, 0.85, 1.0, 0.9), 1, false, 3)
 	else:
@@ -2255,6 +2269,9 @@ var _c_hair := 0
 var _c_pose := 0
 
 # ───────── 메뉴 · 설정 · 타이틀 ─────────
+func _ask_give_up() -> void:
+	show_dialog("포기하고 탈출", "정말 포기할까요?\n\n들고 간 장비·가방 속 물건·물약·주운 골드·이번 판 영혼을 모두 잃고\n보상 없이 은신처로 돌아갑니다. (창고·안전 주머니는 그대로, 메인 경험치는 깎이지 않음)", [["포기하고 돌아가기", Callable(main, "give_up")], ["계속 탐험", Callable()]])
+
 func show_menu() -> void:
 	if main.player == null or main.player.dead:
 		return
@@ -2265,6 +2282,10 @@ func show_menu() -> void:
 	vb.add_child(_btn("능력 (포인트 %d)" % Game.skill_points(), show_skills))
 	vb.add_child(_btn("직업 기술 설명%s" % ("   K" if pc_mode else ""), show_job_skills))
 	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
+	if Game.in_raid():
+		var gb := _btn("포기하고 탈출", _ask_give_up)
+		gb.add_theme_color_override("font_color", Color(1.0, 0.55, 0.5))
+		vb.add_child(gb)
 	vb.add_child(_btn("타이틀 화면으로", _to_title))
 	var info := Label.new()
 	info.text = "진행 상황은 자동으로 저장됩니다."

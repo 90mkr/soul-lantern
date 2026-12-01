@@ -71,6 +71,8 @@ func _ready() -> void:
 		_perftest()
 	elif OS.get_cmdline_user_args().has("--depthtest"):
 		_depthtest_alone()
+	elif OS.get_cmdline_user_args().has("--timetest"):
+		_timetest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -190,6 +192,12 @@ func goto_zone(id: String, fl := 0) -> void:
 		creep_el = 0.0
 		creep_warned = false
 		creep_span = maxf(120.0, float(Game.raid.get("oil", 0.0)) - CREEP_START)
+		if Game.time_stage() >= 2 and not Game.has_mod("creep"):
+			# 랜턴 5분 아래로 내려온 뒤의 새 층: 독안개가 바로 번지기 시작한다
+			creep_el = CREEP_START
+			creep_warned = true
+			creep_span = maxf(60.0, float(Game.raid.get("oil", 0.0)))
+		hunter_t = 8.0
 		hunt_spawn_t = 30.0
 	hud.on_zone(zone)
 	Game.save()
@@ -281,7 +289,7 @@ var _view_zone: Zone = null
 func light_radius() -> float:
 	if in_dusk:
 		return DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
-	return VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + EYE_PER * float(Game.perk("eye")) + Game.ring_stat("light")
+	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + EYE_PER * float(Game.perk("eye")) + Game.ring_stat("light")) * (0.8 if Game.time_stage() >= 1 else 1.0)
 
 # ───────── 횃불 빛: 화면에 들어온 횃불 둘레 칸은 살짝 보인다 (그 안의 몬스터·지형도) ─────────
 var lit_cells: Dictionary = {}       # 지금 횃불 빛이 닿아 보이는 칸
@@ -360,7 +368,7 @@ func _vision_tick(delta: float) -> void:
 	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
 	_dusk_tick(delta)
 	_torch_tick(delta)
-	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (1000.0 if in_dusk else 0.0))
+	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (10000.0 if Game.time_stage() >= 1 else 0.0) + (1000.0 if in_dusk else 0.0))
 	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
 	_view_key = vkey
 	_view_zone = zone
@@ -626,7 +634,7 @@ var creep_span := 780.0
 const CREEP_START := 60.0
 
 func _creep_tick(delta: float) -> void:
-	if not Game.has_mod("creep") or zone.zone_id != "dungeon":
+	if not Game.creep_on() or zone.zone_id != "dungeon":
 		return
 	creep_el += delta
 	var el := creep_el
@@ -637,7 +645,7 @@ func _creep_tick(delta: float) -> void:
 		return
 	# 기름이 다 타는 시점까지 미궁 대부분을 덮을 만큼 퍼진다
 	var span: float = maxf(60.0, creep_span)
-	creep_r = lerpf(4.0, float(zone.gw) * 1.05, clampf((el - CREEP_START) / span, 0.0, 1.0))
+	creep_r = lerpf(4.0, float(maxi(zone.gw, zone.gh)) * 1.05, clampf((el - CREEP_START) / span, 0.0, 1.0))
 	if creep_disk == null or not is_instance_valid(creep_disk):
 		creep_disk = Art.fan(1.0, 360.0, Color(0.42, 0.85, 0.25, 0.26))
 		zone.add_child(creep_disk)
@@ -652,14 +660,62 @@ func _creep_tick(delta: float) -> void:
 			if randf() < 0.25:
 				add_floater(player.position + Vector3(0, 2.2, 0), "독안개!", Color(0.6, 1.0, 0.45), false)
 
+# ───────── 랜턴 시간 기믹 (10분·5분·3분) ─────────
+var hunter_t := 8.0
+func _time_stage_tick(oil: float, delta: float) -> void:
+	var st := Game.time_stage()
+	if st < Game.TIME_STAGES.size() and oil <= float(Game.TIME_STAGES[st]["at"]) and zone.zone_id == "dungeon":
+		st += 1
+		Game.raid["tstage"] = st
+		var ts: Dictionary = Game.TIME_STAGES[st - 1]
+		Game.message.emit("랜턴이 흔들린다 — %s: %s" % [String(ts["name"]), String(ts["desc"])], Color(1.0, 0.6, 0.4))
+		add_floater(player.position + Vector3(0, 2.6, 0), String(ts["name"]), Color(1.0, 0.6, 0.4), true)
+		sfx.play("wave", -4.0, 0.8)
+		add_shake(0.25)
+		if st == 2 and not Game.has_mod("creep"):
+			creep_el = CREEP_START
+			creep_warned = true
+			creep_span = maxf(60.0, oil)
+		if st == 3:
+			hunter_t = 4.0
+		Game.changed.emit()
+	if st >= 3 and zone.zone_id == "dungeon":
+		hunter_t -= delta
+		if hunter_t <= 0.0:
+			hunter_t = 20.0
+			_spawn_hunters()
+
+## 사냥하는 혼령: 내 빛 바로 바깥에서 2~3마리가 피어올라 쫓아온다
+func _spawn_hunters() -> void:
+	var n := randi_range(2, 3) + (1 if Game.depth() >= 3 else 0)
+	var made := 0
+	for tries in 60:
+		if made >= n:
+			break
+		var a := randf() * TAU
+		var d := light_radius() + randf_range(1.0, 3.0)
+		var sp := player.position + Vector3(sin(a) * d, 0, cos(a) * d)
+		sp = Vector3(floorf(sp.x) + 0.5, 0, floorf(sp.z) + 0.5)
+		if not zone.can_stand(sp, 0.35):
+			continue
+		var m := spawn_monster("wraith", floor_level(), sp, false)
+		if m:
+			m.make_wraith()
+			m.hunter = true
+			m.no_soul = true
+			made += 1
+	if made > 0:
+		sfx.play("shout", -8.0, 0.5)
+
 func in_creep(pos: Vector3) -> bool:
-	return Game.has_mod("creep") and zone.zone_id == "dungeon" and creep_r > 0.0 and pos.distance_to(zone.spawn) < creep_r
+	return Game.creep_on() and zone.zone_id == "dungeon" and creep_r > 0.0 and pos.distance_to(zone.spawn) < creep_r
 
 func _raid_tick(delta: float) -> void:
 	if not Game.in_raid() or player.dead or zone.zone_id == "village" or zone.calm:
 		return   # 갈림길·상인 방 같은 쉬어 가는 곳에서는 기름이 줄지 않는다
 	var oil := float(Game.raid["oil"]) - delta * (1.35 if Game.has_mod("blackout") else 1.0)
 	Game.raid["oil"] = oil
+	_time_stage_tick(oil, delta)
 	_creep_tick(delta)
 	if oil <= 0.0:
 		if not bool(Game.raid.get("dark", false)):
@@ -947,6 +1003,18 @@ func on_player_dead() -> void:
 		hud.close_modal()
 	Game.message.emit("랜턴 불빛이 꺼져 갑니다…", Color(1.0, 0.5, 0.45))
 	get_tree().create_timer(2.4, false).timeout.connect(_revive)
+
+## 포기하고 탈출 (메뉴): 들고 간 것을 모두 잃고 보상 없이 은신처로
+func give_up() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	var r := Game.give_up_raid()
+	Game.p["hp"] = Game.max_hp()
+	goto_zone("village")
+	player.rebuild_visual()
+	Game.changed.emit()
+	var safe: Dictionary = Game.p.get("safe", {})
+	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 안전 주머니(%s)" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_souls", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
 
 func _revive() -> void:
 	var r := {}
@@ -2738,4 +2806,98 @@ func _lanterntest() -> void:
 	await _wait(2.5)
 	print("T death souls before=", before, " after=", Game.souls(), " lantern_atk=", Game.lantern("weapon"))
 	print("LANTERNTEST DONE")
+	get_tree().quit()
+
+
+# ───────── 점검: 미궁 모양 · 탈출구 2곳 · 랜턴 시간 기믹 · 포기 · 지도 ─────────
+func _timetest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	var shapes := {}
+	for k in 8:
+		start_raid("dungeon")
+		hud.close_modal()
+		await _wait(0.15)
+		var dz := zone as DungeonZone
+		var ex := 0
+		for it: Dictionary in zone.interactables:
+			if String(it["label"]).begins_with("탈출"):
+				ex += 1
+		shapes[dz.shape] = int(shapes.get(dz.shape, 0)) + 1
+		print("T shape=", dz.shape, " grid=", zone.gw, "x", zone.gh, " rooms=", dz.rooms.size(), " exits=", ex)
+		if k < 7:
+			Game.give_up_raid()
+			goto_zone("village")
+	print("T shapes seen=", shapes)
+	for fs: String in ["ell", "cup", "hourglass", "tall", "wide"]:
+		DungeonZone.force_shape = fs
+		Game.give_up_raid()
+		goto_zone("village")
+		start_raid("dungeon")
+		hud.close_modal()
+		await _wait(0.15)
+		var dz2 := zone as DungeonZone
+		# 모든 방이 이어져 있나 (시작 방에서 걸어서)
+		var seen := {}
+		var q: Array = [Vector2i(int(zone.spawn.x), int(zone.spawn.z))]
+		seen[q[0]] = true
+		while not q.is_empty():
+			var c: Vector2i = q.pop_back()
+			for dv: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n2 := c + dv
+				if n2.x < 0 or n2.y < 0 or n2.x >= zone.gw or n2.y >= zone.gh or seen.has(n2) or zone.is_blocked(n2.x, n2.y):
+					continue
+				seen[n2] = true
+				q.append(n2)
+		var reach := 0
+		for rr in dz2.rooms:
+			var cc := Vector2i(rr.position.x + rr.size.x / 2, rr.position.y + rr.size.y / 2)
+			if seen.has(cc):
+				reach += 1
+		print("T forced shape=", dz2.shape, " grid=", zone.gw, "x", zone.gh, " rooms=", dz2.rooms.size(), " reachable=", reach)
+	DungeonZone.force_shape = ""
+	# 지도: 나를 가운데
+	await _wait(0.6)
+	hud.toggle_map()
+	await _wait(0.3)
+	await _shot("t1_map_center")
+	hud.toggle_map()
+	# 시간 기믹
+	var r0 := light_radius()
+	Game.raid["oil"] = 601.0
+	await _wait(1.5)
+	print("T stage after 600=", Game.time_stage(), " light ", snappedf(r0, 0.1), "->", snappedf(light_radius(), 0.1))
+	Game.raid["oil"] = 301.0
+	await _wait(3.0)
+	print("T stage after 300=", Game.time_stage(), " creep_on=", Game.creep_on(), " creep_r=", snappedf(creep_r, 0.1))
+	await _shot("t2_creep")
+	Game.raid["oil"] = 181.0
+	var m0 := zone.monsters.size()
+	await _wait(6.0)
+	var hunters := 0
+	for m: Monster in zone.monsters:
+		if m.hunter:
+			hunters += 1
+	print("T stage after 180=", Game.time_stage(), " hunters=", hunters, " monsters ", m0, "->", zone.monsters.size())
+	await _shot("t3_hunters")
+	# 포기하고 탈출
+	player.invuln = 99.0
+	Game.add_item(ItemDB.make_rune("rune_life", 1, Game.next_uid()))
+	var lvl_exp := float(Game.p["exp"])
+	hud.show_menu()
+	await _wait(0.3)
+	await _shot("t4_menu")
+	hud._ask_give_up()
+	await _wait(0.3)
+	await _shot("t5_giveup_ask")
+	hud.close_modal()
+	give_up()
+	await _wait(0.6)
+	print("T gave up in_raid=", Game.in_raid(), " zone=", zone.zone_id, " bag=", (Game.p["bag"] as Array).size(), " exp kept=", is_equal_approx(lvl_exp, float(Game.p["exp"])))
+	await _shot("t6_giveup_done")
+	print("TIMETEST DONE")
 	get_tree().quit()

@@ -165,6 +165,7 @@ func make_mega() -> void:
 ## 황혼의 혼령: 안개 속에서 점점이 피어올라 덤빈다. 안개 밖으로 오래 나가면 흩어진다.
 var ghost_t := 0.0
 var ghost_out := 0.0
+var hunter := false   # 랜턴이 3분 아래로 줄면 나오는 「사냥하는 혼령」: 안개 밖에서도 흩어지지 않는다
 func make_wraith() -> void:
 	state = "chase"
 	hunt_t = 30.0
@@ -181,7 +182,7 @@ func _ghost_tick(delta: float) -> bool:
 		# 처음 0.8초 동안 피어오르고, 그 뒤로는 반쯤 비치며 일렁인다
 		var f := clampf(ghost_t / 0.8, 0.0, 1.0) * (0.72 + 0.12 * sin(ghost_t * 5.0 + float(get_instance_id() % 7)))
 		(vis as ModelActor).set_fade(f)
-	if zone.dusk_at(position) < 0:
+	if not hunter and zone.dusk_at(position) < 0:
 		ghost_out += delta
 		if ghost_out > 6.0:
 			# 안개 밖에서는 오래 버티지 못하고 흩어진다 (보상 없음)

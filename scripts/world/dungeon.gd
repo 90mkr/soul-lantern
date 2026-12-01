@@ -49,17 +49,57 @@ func _wall_height() -> float:
 func _center(r: Rect2i) -> Vector3:
 	return Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
 
+## 미궁 모양: 매번 정사각형이 아니라 세로로 길거나, 가로로 길거나, ㄱ자·ㄷ자처럼 비거나, 모래시계처럼 가운데가 좁다
+## (넓이는 대략 비슷하게 맞춘다. 방은 「놓을 수 있는 곳」 안에만 놓는다)
+const SHAPES := ["square", "tall", "wide", "ell", "cup", "hourglass", "tall", "wide"]
+var shape := "square"
+var _blocked_zones: Array[Rect2i] = []
+
+static var force_shape := ""   # 점검용
+func _pick_shape() -> void:
+	shape = force_shape if force_shape != "" else String(SHAPES[randi() % SHAPES.size()])
+	_blocked_zones.clear()
+	match shape:
+		"tall":
+			init_grid(randi_range(84, 100), randi_range(190, 215), true)
+		"wide":
+			init_grid(randi_range(190, 215), randi_range(84, 100), true)
+		"ell":
+			init_grid(160, 160, true)
+			# 네 귀퉁이 중 하나를 크게 비운다 (ㄱ·ㄴ자)
+			var q := randi() % 4
+			var hx := 0 if q % 2 == 0 else 80
+			var hz := 0 if q < 2 else 80
+			_blocked_zones.append(Rect2i(hx, hz, 80, 80))
+		"cup":
+			init_grid(170, 150, true)
+			# 위쪽 가운데를 비운다 (ㄷ·U자)
+			_blocked_zones.append(Rect2i(55, 0, 60, 95))
+		"hourglass":
+			init_grid(170, 170, true)
+			# 가운데 양옆을 비워 허리를 좁힌다
+			_blocked_zones.append(Rect2i(0, 62, 62, 46))
+			_blocked_zones.append(Rect2i(108, 62, 62, 46))
+		_:
+			init_grid(randi_range(128, 148), randi_range(128, 148), true)
+
+func _room_ok(r: Rect2i) -> bool:
+	for bz in _blocked_zones:
+		if r.grow(2).intersects(bz):
+			return false
+	return true
+
 func _build_rooms() -> void:
-	init_grid(138, 138, true)   # 미궁 크기 (처음의 3배)
+	_pick_shape()   # 미궁 모양·크기
 	rooms.clear()
 	var want := 24
-	for t in 3000:
+	for t in 4000:
 		if rooms.size() >= want:
 			break
 		var w := randi_range(9, 17)
 		var h := randi_range(8, 15)
 		var r := Rect2i(randi_range(2, gw - w - 2), randi_range(2, gh - h - 2), w, h)
-		var ok := true
+		var ok := _room_ok(r)
 		for o in rooms:
 			if r.grow(2).intersects(o):
 				ok = false
@@ -68,8 +108,29 @@ func _build_rooms() -> void:
 			rooms.append(r)
 	for r in rooms:
 		block_rect(r.position.x, r.position.y, r.end.x, r.end.y, false)
-	for i in rooms.size() - 1:
-		_corridor(_center(rooms[i]), _center(rooms[i + 1]))
+	# 가까운 방끼리 잇는다 (빈 구역을 가로지르는 긴 통로가 덜 생기게, 다음 방은 아직 안 이은 방 중 가장 가까운 곳)
+	var linked: Array[Rect2i] = [rooms[0]]
+	var rest: Array[Rect2i] = rooms.slice(1)
+	while not rest.is_empty():
+		var bi := 0
+		var bj := 0
+		var bd := INF
+		for i in rest.size():
+			for j in linked.size():
+				var dd := _center(rest[i]).distance_squared_to(_center(linked[j]))
+				if dd < bd:
+					bd = dd
+					bi = i
+					bj = j
+		_corridor(_center(linked[bj]), _center(rest[bi]))
+		linked.append(rest[bi])
+		rest.remove_at(bi)
+	# 고리 몇 개: 막다른 길만 있지 않게
+	for k in 3:
+		var a := rooms[randi() % rooms.size()]
+		var b := rooms[randi() % rooms.size()]
+		if a != b and _center(a).distance_to(_center(b)) < 45.0:
+			_corridor(_center(a), _center(b))
 	spawn = _center(rooms[0])
 	# 내려가는 길: 시작 방에서 가장 먼 방 (탈출구·보물 방·무덤지기와 겹치지 않게 이 방은 따로 비워 둔다)
 	var far := 1
@@ -78,7 +139,7 @@ func _build_rooms() -> void:
 			far = i
 	stairs_pos = _center(rooms[far])
 	add_descent(stairs_pos, "내려가는 길", "더 깊이 내려가기 (%d층으로)" % (Game.depth() + 1), Callable(main, "ask_descend"))
-	# 탈출구 1~2곳: 시작 방에서 먼 방들 중에서
+	# 탈출구 2곳: 시작 방에서 가장 먼 쪽 하나 + 중간쯤 거리 하나 (찾기 너무 힘들지 않게)
 	var order: Array = []
 	for i in range(1, rooms.size()):
 		if i != far:
@@ -101,7 +162,13 @@ func _build_rooms() -> void:
 				best = bi2
 		boss_room = best
 		order.erase(boss_room)
-	var exit_rooms: Array = order.slice(0, randi_range(1, 2))   # 탈출구는 1~2곳
+	var exit_rooms: Array = []
+	if order.size() > 0:
+		exit_rooms.append(order[0])
+	if order.size() > 3:
+		exit_rooms.append(order[randi_range(order.size() / 3, order.size() / 2)])
+	elif order.size() > 1:
+		exit_rooms.append(order[1])
 	for ei: int in exit_rooms:
 		add_exit(_center(rooms[ei]) + Vector3(0.0, 0, 0.0))
 	# 보물 방 2~3곳: 상자가 모여 있고 정예가 지킨다 (장비는 주로 여기서 얻는다)

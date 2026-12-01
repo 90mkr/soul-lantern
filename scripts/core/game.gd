@@ -279,6 +279,27 @@ const MODS := {
 	"quiet": {"name": "고요한 미궁", "desc": "몬스터가 적습니다", "bad": false, "reward": -0.1},
 }
 
+# ───────── 랜턴 시간 기믹: 기름이 줄수록 미궁이 사나워진다 (10분·5분·3분 남았을 때) ─────────
+const TIME_STAGES := [
+	{"at": 600.0, "name": "짙어지는 어둠", "desc": "랜턴 빛이 약해져 내 둘레 빛이 20% 줄어듭니다"},
+	{"at": 300.0, "name": "번지는 독안개", "desc": "들어온 곳에서부터 독안개가 퍼집니다. 기름이 다 떨어질 즈음 미궁 전체를 덮습니다"},
+	{"at": 180.0, "name": "사냥하는 혼령", "desc": "혼령들이 랜턴 냄새를 맡고 20초마다 몰려옵니다"},
+]
+
+## 지금 단계 (0 = 아직 없음, 1~3)
+func time_stage() -> int:
+	return int(raid.get("tstage", 0)) if in_raid() else 0
+
+## 독안개가 퍼지는 중인가 (미궁 특성 「몰려오는 독안개」 또는 랜턴 5분 아래)
+func creep_on() -> bool:
+	return has_mod("creep") or time_stage() >= 2
+
+## 포기하고 탈출: 죽은 것과 같이 들고 간 것을 모두 잃고 보상도 없다. 대신 메인 경험치는 깎이지 않는다
+func give_up_raid() -> Dictionary:
+	var r := die_in_raid(false)
+	r["gave_up"] = true
+	return r
+
 func has_mod(id: String) -> bool:
 	return in_raid() and (raid.get("mods", []) as Array).has(id)
 
@@ -997,7 +1018,7 @@ func finish_raid() -> Dictionary:
 	return r
 
 ## 출격 중 사망: 들고 간 것(가방·장비·물약·주운 골드)과 이번 경험치를 잃는다. 안전 주머니만 남는다.
-func die_in_raid() -> Dictionary:
+func die_in_raid(exp_penalty := true) -> Dictionary:
 	var r := raid.duplicate()
 	var lost_items := (p["bag"] as Array).size()
 	var eq: Dictionary = p["equip"]
@@ -1007,7 +1028,7 @@ func die_in_raid() -> Dictionary:
 	r["lost_souls"] = int(raid.get("souls", 0))   # 이번 판 영혼은 전부 잃는다 (확정된 영혼·각인은 그대로)
 	# 경험치: 이번 출격에서 얻은 만큼 + 다음 레벨까지의 10% (레벨은 내려가지 않음)
 	var before := float(p["exp"])
-	var loss := exp_need() * 0.1   # 이번 출격 경험치는 못 얻고, 다음 레벨까지의 10%를 더 잃는다
+	var loss := exp_need() * 0.1 if exp_penalty else 0.0   # 이번 출격 경험치는 못 얻고, 다음 레벨까지의 10%를 더 잃는다 (포기는 빼 줌)
 	p["exp"] = maxf(0.0, before - loss)
 	r["lost_exp"] = roundf(before - float(p["exp"]))
 	p["bag"] = []
