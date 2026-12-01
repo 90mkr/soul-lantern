@@ -3,13 +3,13 @@ class_name ItemDB
 
 const RARITY_NAMES := ["일반", "고급", "희귀"]
 const RARITY_COLORS := [Color(0.84, 0.84, 0.8), Color(0.42, 0.86, 0.5), Color(0.45, 0.68, 1.0)]
-const SLOT_NAMES := {"rune": "룬", "armor": "갑옷", "helm": "투구", "bag": "가방", "valuable": "귀중품", "material": "재료", "ring": "반지", "weapon": "무기", "shield": "방패"}
-const SLOTS := ["rune", "armor", "helm", "ring", "bag"]
+const SLOT_NAMES := {"rune": "룬", "armor": "갑옷", "helm": "투구", "gloves": "장갑", "boots": "신발", "bag": "가방", "valuable": "귀중품", "material": "재료", "ring": "반지", "weapon": "무기", "shield": "방패"}
+const SLOTS := ["rune", "helm", "armor", "gloves", "boots", "ring", "bag"]
 ## 룬 판: 가로 4 x 세로 2 = 8칸. 룬마다 모양(칸 크기)이 있어 칸이 허락하는 만큼 낀다 (작은 룬이면 8개까지)
 const RUNE_DIMS := Vector2i(4, 2)
 const OLD_RUNE_SLOTS := ["rune0", "rune1", "rune2", "rune3"]   # 예전 네 칸 (저장 파일 옮기기용)
 ## 물건이 가방에서 차지하는 칸 (가로, 세로). 저장 파일에 넣지 않고 그때그때 계산한다.
-const SLOT_SIZE := {"ring": Vector2i(1, 1), "rune": Vector2i(1, 1), "armor": Vector2i(2, 2), "helm": Vector2i(2, 1), "bag": Vector2i(1, 1)}
+const SLOT_SIZE := {"ring": Vector2i(1, 1), "rune": Vector2i(1, 1), "helm": Vector2i(2, 2), "armor": Vector2i(2, 3), "gloves": Vector2i(2, 1), "boots": Vector2i(2, 2), "bag": Vector2i(1, 1)}
 const BASE_SIZE := {"bag_satchel": Vector2i(2, 1), "bag_raider": Vector2i(2, 2), "gold_cup": Vector2i(1, 2), "gold_bar": Vector2i(2, 1), "gold_crown": Vector2i(2, 2)}
 
 ## 귀중품: 낄 수 없고, 상인에게 팔아 골드를 버는 물건. 가방 칸을 차지하니 무엇을 들고 나올지 고르는 재미
@@ -89,13 +89,123 @@ const RUNE_STAT_INFO := {
 const RUNE_STATS := ["atk", "pen", "elite", "def", "hp", "dr", "aspd", "crit", "critdmg"]
 const OLD_RUNE_MAP := {"rune_destroy": "rune_myeol", "rune_arcane": "rune_myeol", "rune_guard": "rune_deung", "rune_life": "rune_deung", "rune_fortune": "rune_yeong"}
 ## 마력은 없앴다 (2026-12-01): 모든 레이더스가 공격력 하나로 강해진다. 옛 비전의 룬 → 파괴의 룬
-## 레이더스 고유 무기: 바꾸거나 잃지 않는다 (강화는 소울 랜턴 공격 각인)
-const HERO_WEAPON := {
-	"knight": {"name": "기사의 검과 방패", "atk": 5.0, "def": 2.0},
-	"barbarian": {"name": "전투 도끼", "atk": 6.5, "def": 0.0},
-	"rogue": {"name": "쌍단검", "atk": 5.5, "def": 0.5},
-	"mage": {"name": "견습 지팡이", "atk": 5.0, "def": 0.5},
+## (12-02) 고유 무기 칸은 없앴다. 영웅마다의 차이는 기본 능력치로 남긴다 (옛 기본 공격 8 + 무기 공격)
+const HERO_BASE := {
+	"knight": {"atk": 13.0, "def": 2.0},
+	"barbarian": {"atk": 14.5, "def": 0.0},
+	"rogue": {"atk": 13.5, "def": 0.5},
+	"mage": {"atk": 13.0, "def": 0.5},
 }
+
+# ───────── 방어구 (12-02 개편): 투구·갑옷·장갑·신발. 재질 = 등급 (일반 천 · 고급 가죽 · 희귀 철) ─────────
+## 수치는 범위 안에서 무작위 (룬과 같은 방식: 낮은 쪽이 잘 나온다). 방어·생명·공격은 층마다 +14%
+const GEAR_SLOTS := ["helm", "armor", "gloves", "boots"]
+const GEAR := {
+	"helm": {"names": ["천 두건", "가죽 투구", "철 투구"], "stats": ["def", "hp"]},
+	"armor": {"names": ["천 갑옷", "가죽 갑옷", "철 갑옷"], "stats": ["def", "hp"]},
+	"gloves": {"names": ["천 장갑", "가죽 장갑", "철 건틀릿"], "stats": ["atk", "aspd"]},
+	"boots": {"names": ["천 신발", "가죽 장화", "철 장화"], "stats": ["def", "speed"]},
+}
+## 능력별 [천, 가죽, 철] 범위 (1층 기준)
+const GEAR_RANGES := {
+	"helm": {"def": [[2.0, 3.0], [3.5, 5.0], [5.5, 7.5]], "hp": [[18.0, 30.0], [30.0, 45.0], [45.0, 65.0]]},
+	"armor": {"def": [[3.5, 6.0], [6.0, 9.0], [9.5, 13.0]], "hp": [[36.0, 54.0], [54.0, 80.0], [85.0, 120.0]]},
+	"gloves": {"atk": [[2.5, 5.0], [5.0, 7.5], [7.5, 11.0]], "aspd": [[2.5, 5.0], [5.0, 7.5], [7.5, 11.0]]},
+	"boots": {"def": [[1.2, 2.4], [2.0, 3.6], [3.0, 5.5]], "speed": [[3.5, 6.0], [6.0, 8.5], [8.5, 12.0]]},
+}
+const GEAR_FLOOR_STATS := ["def", "hp", "atk"]   # 층 보정을 받는 능력 (속도는 받지 않음)
+const GEAR_STAT_INFO := {
+	"def": {"label": "방어", "fmt": "+%.1f"}, "hp": {"label": "생명", "fmt": "+%d"}, "atk": {"label": "공격", "fmt": "+%.1f"},
+	"aspd": {"label": "공격 속도", "fmt": "+%.1f%%"}, "speed": {"label": "이동 속도", "fmt": "+%.1f%%"},
+}
+## 초심자 장비: 은신처 잡화점에서 판다. 수치 고정, 되팔면 1골드
+const STARTER := {
+	"starter_helm": {"slot": "helm", "name": "초심자의 천 두건", "def": 1.5, "hp": 15.0, "price": 25},
+	"starter_armor": {"slot": "armor", "name": "초심자의 천 갑옷", "def": 3.0, "hp": 30.0, "price": 40},
+	"starter_gloves": {"slot": "gloves", "name": "초심자의 천 장갑", "atk": 2.0, "aspd": 1.0, "price": 30},
+	"starter_boots": {"slot": "boots", "name": "초심자의 천 신발", "def": 1.0, "speed": 1.0, "price": 30},
+}
+const STARTER_ORDER := ["starter_helm", "starter_armor", "starter_gloves", "starter_boots"]
+## 옛 방어구 → 새 방어구 (같은 부위·같은 등급, 수치는 새로 뽑음)
+const OLD_GEAR := {"armor_leather": "armor", "armor_chain": "armor", "helm_hood": "helm", "helm_iron": "helm"}
+
+static func is_gear(it: Variant) -> bool:
+	return typeof(it) == TYPE_DICTIONARY and String((it as Dictionary).get("slot", "")) in GEAR_SLOTS
+
+static func is_starter(it: Variant) -> bool:
+	return typeof(it) == TYPE_DICTIONARY and STARTER.has(String((it as Dictionary).get("base", "")))
+
+static func gear_floor_mult(ilvl: int) -> float:
+	return 1.0 + 0.14 * float(maxi(1, ilvl) - 1)
+
+static func make_gear(slot: String, rarity: int, ilvl: int, uid: int) -> Dictionary:
+	var rr := clampi(rarity, 0, 2)
+	var g: Dictionary = GEAR[slot]
+	var it := {"uid": uid, "base": "gear_" + slot, "name": String(g["names"][rr]), "slot": slot, "rarity": rr, "ilvl": maxi(1, ilvl), "atk": 0.0, "def": 0.0, "hp": 0.0}
+	var fm := gear_floor_mult(ilvl)
+	for k: String in g["stats"]:
+		var rg: Array = GEAR_RANGES[slot][k][rr]
+		var v := lerpf(float(rg[0]), float(rg[1]), pow(randf(), 1.6))
+		if k in GEAR_FLOOR_STATS:
+			v *= fm
+		it[k] = roundf(v) if k == "hp" else snappedf(v, 0.1)
+	return it
+
+static func make_starter(base_id: String, uid: int) -> Dictionary:
+	var s0: Dictionary = STARTER[base_id]
+	var it := {"uid": uid, "base": base_id, "name": s0["name"], "slot": s0["slot"], "rarity": 0, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0}
+	for k: String in ["atk", "def", "hp", "aspd", "speed"]:
+		if s0.has(k):
+			it[k] = float(s0[k])
+	return it
+
+static func random_gear(rarity: int, ilvl: int, uid: int) -> Dictionary:
+	return make_gear(GEAR_SLOTS[randi() % GEAR_SLOTS.size()], rarity, ilvl, uid)
+
+## 그 능력이 범위에서 얼마나 높은 쪽인지 (0~1, 층 보정을 빼고 본다)
+static func gear_roll_pct(it: Dictionary, key: String) -> float:
+	var slot := String(it.get("slot", ""))
+	if is_starter(it) or not GEAR_RANGES.has(slot) or not (GEAR_RANGES[slot] as Dictionary).has(key):
+		return 0.0
+	var rg: Array = GEAR_RANGES[slot][key][clampi(int(it.get("rarity", 0)), 0, 2)]
+	var v := float(it.get(key, 0.0))
+	if key in GEAR_FLOOR_STATS:
+		v /= gear_floor_mult(int(it.get("ilvl", 1)))
+	return clampf((v - float(rg[0])) / maxf(0.001, float(rg[1]) - float(rg[0])), 0.0, 1.0)
+
+## 그 능력의 범위 (지금 층 보정을 넣은 값) [lo, hi]
+static func gear_range(it: Dictionary, key: String) -> Array:
+	var slot := String(it.get("slot", ""))
+	if not GEAR_RANGES.has(slot) or not (GEAR_RANGES[slot] as Dictionary).has(key):
+		return []
+	var rg: Array = GEAR_RANGES[slot][key][clampi(int(it.get("rarity", 0)), 0, 2)]
+	var fm := gear_floor_mult(int(it.get("ilvl", 1))) if key in GEAR_FLOOR_STATS else 1.0
+	return [float(rg[0]) * fm, float(rg[1]) * fm]
+
+## 장비에 붙은 능력 키 (보여 줄 순서)
+static func gear_stats(it: Dictionary) -> Array:
+	var out: Array = []
+	for k: String in ["atk", "def", "hp", "aspd", "speed"]:
+		if float(it.get(k, 0.0)) > 0.0:
+			out.append(k)
+	return out
+
+## 옛 방어구(가죽 갑옷·사슬 갑옷·두건·철 투구) → 새 방어구
+static func convert_old_gear(it: Variant) -> Variant:
+	if typeof(it) != TYPE_DICTIONARY:
+		return it
+	var d: Dictionary = it
+	var b := String(d.get("base", ""))
+	if not OLD_GEAR.has(b):
+		return it
+	var n := make_gear(String(OLD_GEAR[b]), int(d.get("rarity", 0)), int(d.get("ilvl", 1)), int(d.get("uid", 0)))
+	if d.has("gx"):
+		n["gx"] = d["gx"]
+		n["gy"] = d["gy"]
+	return n
+
+static func is_old_gear(it: Variant) -> bool:
+	return typeof(it) == TYPE_DICTIONARY and OLD_GEAR.has(String((it as Dictionary).get("base", "")))
 
 static func is_rune(it: Dictionary) -> bool:
 	return String(it.get("slot", "")) == "rune"
@@ -301,10 +411,6 @@ static func bag_rows(it: Dictionary) -> int:
 	return int(BASES[b].get("rows", 0)) if BASES.has(b) else 0
 
 const BASES := {
-	"armor_leather": {"name": "가죽 갑옷", "slot": "armor", "def": 2.5, "hp": 15.0},
-	"armor_chain": {"name": "사슬 갑옷", "slot": "armor", "def": 4.0, "hp": 24.0},
-	"helm_hood": {"name": "가죽 두건", "slot": "helm", "def": 1.0, "hp": 8.0},
-	"helm_iron": {"name": "철 투구", "slot": "helm", "def": 2.0, "hp": 14.0},
 	# 가방: 메면 칸과 들 수 있는 무게가 늘어난다. 큰 가방은 조금 느려진다.
 	"bag_pouch": {"name": "허리 주머니", "slot": "bag", "rows": 1},
 	"bag_satchel": {"name": "여행 가방", "slot": "bag", "rows": 2},
@@ -319,9 +425,17 @@ static func icon(it: Dictionary) -> String:
 	var rb := String(it.get("base", ""))
 	if RUNES.has(rb):
 		return "%s_%d" % [String(RUNES[rb]["icon"]), clampi(int(it.get("rarity", 0)), 0, 2)]
+	if is_gear(it):   # 방어구: 부위_재질 (초심자 장비는 천 그림)
+		return "%s_%d" % [String(it["slot"]), 0 if is_starter(it) else clampi(int(it.get("rarity", 0)), 0, 2)]
 	return String(ICONS.get(String(it.get("base", "")), "book"))
 
 static func make(base_id: String, rarity: int, ilvl: int, uid: int) -> Dictionary:
+	if base_id.begins_with("gear_"):
+		return make_gear(base_id.substr(5), rarity, ilvl, uid)
+	if STARTER.has(base_id):
+		return make_starter(base_id, uid)
+	if OLD_GEAR.has(base_id):
+		return make_gear(String(OLD_GEAR[base_id]), rarity, ilvl, uid)
 	var b: Dictionary = BASES[base_id]
 	var scale := (1.0 + 0.14 * float(ilvl - 1)) * ([1.0, 1.35, 1.8][clampi(rarity, 0, 2)] as float)
 	var it := {
@@ -343,23 +457,18 @@ static func random_drop(ilvl: int, uncommon_chance: float, uid: int, rare_chance
 	var rarity := 1 if randf() < uncommon_chance else 0
 	if randf() < rare_chance:
 		rarity = 2   # 희귀: 희귀 상자에서만 나온다
-	# 룬 45% · 반지 15% · 갑옷·투구 40%
+	# (12-02) 룬 40% · 반지 15% · 방어구 45% (투구·갑옷·장갑·신발 똑같이)
 	var roll := randf()
-	if roll < 0.45:
+	if roll < 0.40:
 		return random_rune(rarity, uid)
-	if roll < 0.6:
+	if roll < 0.55:
 		return random_ring(rarity, uid)
-	var ids: Array = []
-	for k: String in BASES.keys():
-		if not k.begins_with("bag_"):
-			ids.append(k)
-	var base_id: String = ids[randi() % ids.size()]
-	return make(base_id, rarity, maxi(1, ilvl), uid)
+	return random_gear(rarity, maxi(1, ilvl), uid)
 
 static func stat_text(it: Dictionary) -> String:
 	var parts: Array[String] = []
 	if is_orb(it):
-		return "희귀 재료 · 소울 랜턴 7단계부터 필요  (가방·창고·안전 주머니에 있으면 모르칸이 씀)"
+		return "희귀 재료 · 소울 랜턴 7단계부터 필요  (가방·창고에 있으면 모르칸이 씀)"
 	if MATERIALS.has(String(it.get("base", ""))):
 		return "재료 %d개 (한 칸에 %d개까지) · %s" % [count(it), stack_max(it), String(MATERIALS[String(it["base"])]["desc"])]
 	if is_junk(it):
@@ -382,6 +491,16 @@ static func stat_text(it: Dictionary) -> String:
 		parts.append("크기 %d×%d" % [rs.x, rs.y])
 		if not String(it.get("base", "")) in RUNE_NO_HALF:
 			parts.append("같은 룬 두 번째부터 절반")
+		return "  ".join(parts)
+	if is_gear(it):
+		for k: String in gear_stats(it):
+			var gi: Dictionary = GEAR_STAT_INFO[k]
+			var v: float = float(it[k])
+			parts.append("%s %s" % [String(gi["label"]), (String(gi["fmt"]) % int(roundf(v))) if k == "hp" else (String(gi["fmt"]) % v)])
+		var gs := size(it)
+		parts.append("크기 %d×%d" % [gs.x, gs.y])
+		if is_starter(it):
+			parts.append("초심자 장비 (고정 수치)")
 		return "  ".join(parts)
 	if float(it.get("atk", 0)) > 0: parts.append("공격 +%d" % int(it["atk"]))
 	if float(it.get("def", 0)) > 0: parts.append("방어 +%d" % int(it["def"]))
@@ -413,13 +532,15 @@ static func power(it: Dictionary) -> float:
 		return float(it.get("atk", 0)) * 4.0 + float(it.get("pen", 0)) * 0.4 + float(it.get("elite", 0)) * 0.8 \
 			+ float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.4 + float(it.get("dr", 0)) * 2.0 \
 			+ float(it.get("aspd", 0)) * 1.2 + float(it.get("crit", 0)) * 2.0 + float(it.get("critdmg", 0)) * 0.5
-	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(bag_rows(it)) * 14.0
+	return float(it.get("atk", 0)) * 2.5 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(it.get("aspd", 0)) * 1.2 + float(it.get("speed", 0)) * 2.5 + float(bag_rows(it)) * 14.0
 
 ## 상인에게 팔 때 받는 값 (메인 능력 「흥정꾼」만큼 더 받는다)
 static func sell_price(it: Dictionary) -> int:
 	var ml := Engine.get_main_loop() as SceneTree
 	var g: Node = ml.root.get_node_or_null("Game") if ml else null
 	var k: float = g.call("sell_mult") if g else 1.0
+	if is_starter(it):
+		return 1
 	return int(roundf(float(base_price(it)) * k))
 
 ## 물건 자체의 값 (흥정꾼 전). 상점에서 사는 값은 이것을 기준으로 한다
@@ -432,4 +553,6 @@ static func base_price(it: Dictionary) -> int:
 		return int(it.get("value", 2)) * count(it)   # 잡동사니는 겹친 개수만큼
 	if is_valuable(it):
 		return int(it.get("value", 50))
+	if is_starter(it):
+		return 1   # 초심자 장비: 되팔면 1골드 (사서 되파는 구멍 막기)
 	return int(4 + power(it) * ([1.0, 1.5, 2.5][clampi(int(it["rarity"]), 0, 2)] as float))

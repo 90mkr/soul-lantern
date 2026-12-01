@@ -9,10 +9,10 @@ signal run_level_up(level: int)
 
 const SAVE_VERSION := 1
 # ───────── 가방 격자 (다크 앤 다커·디아블로식): 물건마다 차지하는 칸 크기가 있고, 칸에 맞춰 넣는다 ─────────
-const GRID_W := 5           # 가방 가로 칸 (시작 5 x 2 = 10칸)
-const BAG_ROWS := 2
+const GRID_W := 5           # 가방 가로 칸 (시작 5 x 4 = 20칸)
+const BAG_ROWS := 4         # (12-02) 2 → 4: 방어구가 커져서 (갑옷 2×3)
 const STASH_W := 8
-const STASH_ROWS := 5
+const STASH_ROWS := 8       # (12-02) 5 → 8
 const BAG_UP_MAX := 3       # 은신처에서 늘리는 가방 줄
 const STASH_UP_MAX := 6
 const BAG_PRICE := 120      # 허리 주머니 값
@@ -29,18 +29,17 @@ func bag_rows() -> int:
 ## vals: 단계별 「누적」 효과 / cost: 그 단계를 찍는 데 드는 포인트
 ## (예전 넉넉한 가방·비상 물약·빠른 손·행운·배움은 없앰 — 옛 저장은 포인트를 전부 돌려준다)
 const SKILLS_VERSION := 2
-const SKILL_ORDER := ["oil", "herb", "bargain", "light", "swift", "safe", "reroll"]
+const SKILL_ORDER := ["oil", "herb", "bargain", "light", "swift", "reroll"]
 const SKILLS := {
 	"oil": {"name": "기름통", "desc": "랜턴 기름", "fmt": "+%s초", "vals": [15, 45, 90, 150, 240], "cost": [1, 2, 3, 3, 3]},
 	"herb": {"name": "약초 지식", "desc": "물약 회복량 (기본 45%)", "fmt": "+%s%%", "vals": [3, 8, 15, 24, 35], "cost": [1, 2, 3, 3, 3]},
 	"bargain": {"name": "흥정꾼", "desc": "상인에게 파는 값", "fmt": "+%s%%", "vals": [2, 5, 9, 14, 20], "cost": [1, 2, 3, 3, 3]},
 	"light": {"name": "밝은 랜턴", "desc": "내 둘레 빛 거리 (기본 7m)", "fmt": "+%sm", "vals": [0.2, 0.5, 1.0, 1.6, 2.4], "cost": [1, 2, 3, 3, 3]},
 	"swift": {"name": "날랜 걸음", "desc": "이동 속도", "fmt": "+%s%%", "vals": [2, 4, 7, 11, 15], "cost": [1, 2, 3, 3, 3]},
-	"safe": {"name": "안전 주머니", "desc": "죽어도 안 잃는 칸 (기본 1개)", "fmt": "%s개", "vals": [2, 3], "cost": [3, 4], "base": 1},
 	"reroll": {"name": "다시 뽑기", "desc": "미궁 능력 다시 뽑기 (기본 판마다 1회)", "fmt": "+%s회", "vals": [1, 2, 4], "cost": [1, 2, 3]},
 }
-## 안전 주머니 칸 (1칸은 기본, 능력으로 2·3칸)
-const SAFE_KEYS := ["safe", "safe2", "safe3"]
+## (12-02) 안전 주머니는 없앴다. 옛 저장의 칸 이름 (옮기기용)
+const OLD_SAFE_KEYS := ["safe", "safe2", "safe3"]
 
 func skill(id: String) -> int:
 	return int((p.get("skills", {}) as Dictionary).get(id, 0))
@@ -102,7 +101,6 @@ func skill_reset() -> bool:
 	if in_raid():
 		return false
 	p["skills"] = {}
-	_trim_safe()
 	if not _all_inside("bag"):
 		_repack("bag")
 	p["hp"] = minf(float(p["hp"]), max_hp())
@@ -114,47 +112,20 @@ func skill_reset() -> bool:
 func sell_mult() -> float:
 	return 1.0 + 0.01 * skill_val("bargain")
 
-## 안전 주머니 칸 수 (1~3)
-func safe_slots() -> int:
-	return clampi(int(skill_val("safe")), 1, SAFE_KEYS.size())
-
-## 쓸 수 있는 안전 주머니 칸 이름들
-func safe_keys() -> Array:
-	return SAFE_KEYS.slice(0, safe_slots())
-
-## 칸 수가 줄면 남는 칸의 물건은 창고로 (창고가 차면 판다)
-func _trim_safe() -> void:
-	for i in range(safe_slots(), SAFE_KEYS.size()):
-		var k: String = SAFE_KEYS[i]
-		var it: Dictionary = p.get(k, {})
-		if it.is_empty():
-			continue
-		if not _place("stash", it):
-			p["gold"] = int(p["gold"]) + ItemDB.sell_price(it)
-		p[k] = {}
-
-## 안전 주머니에 든 물건 이름들 (빈 칸 빼고)
-func safe_titles() -> String:
-	var out: Array = []
-	for k: String in safe_keys():
-		var it: Dictionary = p.get(k, {})
-		if not it.is_empty():
-			out.append(ItemDB.title(it))
-	return ", ".join(out) if not out.is_empty() else "비어 있음"
-
 # ───────── 소울 랜턴: 장비 부위에 영혼을 넣어 그 부위에 낀 장비의 능력을 % 올린다 (모든 레이더스 공용) ─────────
 ## 영혼은 장비가 아니라 「부위」에 들어간다 → 죽어서 장비를 잃어도 남고, 더 좋은 장비를 낄수록 더 강해진다
 ## base: 1단계 % / 단계마다 1.15배 복리, 10단계까지 (무기 +122% · 갑옷·투구 +81% · 반지 +61%)
 ## 영혼 제련사 모르칸은 돈을 밝힌다 → 새길 때마다 영혼과 함께 골드(보수)도 받는다
-const LANTERN_ORDER := ["weapon", "armor", "helm", "ring"]
+const LANTERN_ORDER := ["gloves", "armor", "helm", "boots", "ring"]
 const LANTERN := {
-	"weapon": {"name": "무기의 영혼", "stat": "고유 무기", "on": "고유 무기 공격력(기본 공격 포함)·방어", "base": 6.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "swords"},
+	"gloves": {"name": "장갑의 영혼", "stat": "장갑", "on": "낀 장갑의 공격·공격 속도", "base": 6.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "gloves"},
 	"armor": {"name": "갑옷의 영혼", "stat": "갑옷", "on": "낀 갑옷의 방어·생명", "base": 4.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.62, 0.92), "icon": "armor"},
 	"helm": {"name": "투구의 영혼", "stat": "투구", "on": "낀 투구의 방어·생명", "base": 4.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.78, 0.55), "icon": "helm"},
+	"boots": {"name": "신발의 영혼", "stat": "신발", "on": "낀 신발의 방어·이동 속도", "base": 4.0, "fmt": "+%.0f%%", "color": Color(0.82, 0.62, 0.4), "icon": "boots"},
 	"ring": {"name": "반지의 영혼", "stat": "반지", "on": "낀 반지의 능력 (치명·이속·흡혈·기술 대기·빛)", "base": 3.0, "fmt": "+%.0f%%", "color": Color(0.86, 0.72, 0.4), "icon": "ring"},
 }
 ## 옛 각인 → 부위 영혼 (같은 단계로 옮김)
-const LANTERN_OLD := {"atk": "weapon", "def": "armor", "hp": "helm"}
+const LANTERN_OLD := {"atk": "gloves", "def": "armor", "hp": "helm", "weapon": "gloves"}   # (12-02) 무기의 영혼 → 장갑의 영혼
 const LANTERN_MAX := 10
 const LANTERN_GROW := 0.15     # 단계마다 1.15배 복리
 const LANTERN_COST := 30        # n단계로 올리는 값 = 30 × n 영혼
@@ -216,20 +187,16 @@ func soul_mid() -> int:
 func soul_big() -> int:
 	return int(p.get("soul_big", 0))
 
-## 가진 재료 수: 창고·가방·안전 주머니 (은신처에서 셈)
+## 가진 재료 수: 창고·가방 (은신처에서 셈)
 func count_base(base: String) -> int:
 	var n := 0
 	for src: String in ["stash", "bag"]:
 		for it: Dictionary in _list(src):
 			if String(it.get("base", "")) == base:
 				n += ItemDB.count(it)
-	for k: String in SAFE_KEYS:
-		var sf: Dictionary = p.get(k, {})
-		if String(sf.get("base", "")) == base:
-			n += ItemDB.count(sf)
 	return n
 
-## 재료 쓰기: 창고 → 가방 → 안전 주머니 순서 (겹친 묶음은 개수만 줄인다)
+## 재료 쓰기: 창고 → 가방 순서 (겹친 묶음은 개수만 줄인다)
 func use_base(base: String, n: int) -> void:
 	for src: String in ["stash", "bag"]:
 		var lst := _list(src)
@@ -243,16 +210,6 @@ func use_base(base: String, n: int) -> void:
 					return
 				lst.erase(it)
 				n -= c
-	for k: String in SAFE_KEYS:
-		var sf: Dictionary = p.get(k, {})
-		if n > 0 and String(sf.get("base", "")) == base:
-			var c2 := ItemDB.count(sf)
-			if c2 > n:
-				sf["n"] = c2 - n
-				n = 0
-			else:
-				p[k] = {}
-				n -= c2
 
 ## 겹치기: it를 list 안의 같은 재료 묶음에 채워 넣는다. 다 들어가면 true (남으면 it["n"]이 남은 수)
 func merge_into(list: Array, it: Dictionary) -> bool:
@@ -1103,6 +1060,19 @@ func buy_stash_up() -> bool:
 	changed.emit()
 	return true
 
+## (12-02) 잡화점: 초심자 장비 (고정 수치)
+func buy_starter(base: String) -> bool:
+	var it := ItemDB.make_starter(base, int(p.get("uid", 100)) + 1)
+	var price := int(ItemDB.STARTER[base]["price"])
+	if int(p["gold"]) < price or not has_room(it):
+		return false
+	next_uid()
+	p["gold"] = int(p["gold"]) - price
+	_place("bag", it)
+	save()
+	changed.emit()
+	return true
+
 func buy_bag() -> bool:
 	var it := ItemDB.make("bag_pouch", 0, 1, int(p.get("uid", 100)) + 1)
 	if int(p["gold"]) < BAG_PRICE or not has_room(it):
@@ -1174,7 +1144,8 @@ var debug_rarity := 2   # 장비·반지·룬 받을 등급 (0 일반 · 1 고�
 func debug_give_item(kind: String, base: String) -> void:
 	var u := next_uid()
 	match kind:
-		"gear": debug_give(ItemDB.make(base, debug_rarity, maxi(1, depth()), u))
+		"gear": debug_give(ItemDB.make_gear(base, debug_rarity, maxi(1, depth()), u))
+		"starter": debug_give(ItemDB.make_starter(base, u))
 		"ring": debug_give(ItemDB.make_ring(base, debug_rarity, u))
 		"rune": debug_give(ItemDB.make_rune(base, debug_rarity, u))   # 일반 1×1·능력 1 / 고급 1×2·2 / 희귀 2×2·3
 		"valuable":
@@ -1285,8 +1256,6 @@ func _migrate() -> void:
 				r2["gx"] = gx0
 				r2["gy"] = gy0
 				lst.append(r2)
-	if typeof(p.get("safe", {})) == TYPE_DICTIONARY and not (p.get("safe", {}) as Dictionary).is_empty():
-		p["safe"] = ItemDB.convert_old(p["safe"])
 	var eq0: Dictionary = p.get("equip", {})
 	if eq0.has("weapon"):
 		eq0["rune0" if not eq0.has("rune0") else "rune2"] = ItemDB.convert_old(eq0["weapon"])
@@ -1324,7 +1293,39 @@ func _migrate() -> void:
 		for it2: Variant in p.get(key2, []):
 			ItemDB.convert_ring(it2)
 	ItemDB.convert_ring(eq0.get("ring", {}))
-	ItemDB.convert_ring(p.get("safe", {}))
+	# (12-02) 안전 주머니 폐지: 들어 있던 물건은 창고로 (자리가 없으면 가방, 그래도 없으면 판 값으로)
+	for sk0: String in OLD_SAFE_KEYS:
+		var sf0: Variant = p.get(sk0, {})
+		p.erase(sk0)
+		if typeof(sf0) != TYPE_DICTIONARY or (sf0 as Dictionary).is_empty():
+			continue
+		var sfd: Dictionary = ItemDB.convert_ring(ItemDB.convert_old_gear(ItemDB.convert_old(sf0) if ItemDB.is_old_rune(sf0) else sf0))
+		sfd.erase("gx")
+		sfd.erase("gy")
+		if not _place("stash", sfd) and not _place("bag", sfd):
+			p["gold"] = int(p.get("gold", 0)) + ItemDB.sell_price(sfd)
+	# (12-02) 방어구 개편: 옛 갑옷·투구 → 새 방어구 (크기가 커졌으니 가방·창고에서는 자리를 다시 찾는다)
+	for slot0: String in ["helm", "armor"]:
+		if ItemDB.is_old_gear(eq0.get(slot0, {})):
+			eq0[slot0] = ItemDB.convert_old_gear(eq0[slot0])
+	for key3: String in ["bag", "stash"]:
+		var lst3: Array = p.get(key3, [])
+		var moved3: Array = []
+		for i3 in range(lst3.size() - 1, -1, -1):
+			if ItemDB.is_old_gear(lst3[i3]):
+				moved3.append(ItemDB.convert_old_gear(lst3[i3]))
+				lst3.remove_at(i3)
+		for g3: Dictionary in moved3:
+			g3.erase("gx")
+			g3.erase("gy")
+			g3["rot"] = 0
+			if not _place(key3, g3) and not _place("stash" if key3 == "bag" else "bag", g3):
+				p["gold"] = int(p.get("gold", 0)) + ItemDB.sell_price(g3)
+	# (12-02) 무기의 영혼 → 장갑의 영혼 (단계 그대로)
+	if p.has("lantern") and (p["lantern"] as Dictionary).has("weapon"):
+		var lw: Dictionary = p["lantern"]
+		lw["gloves"] = maxi(int(lw.get("gloves", 0)), int(lw["weapon"]))
+		lw.erase("weapon")
 	# 마력 각인은 없앴다 (마력 쓰는 영웅이 없어 잠겨 있었으므로 새긴 것은 없음)
 	if p.has("lantern"):
 		(p["lantern"] as Dictionary).erase("mag")
@@ -1332,8 +1333,6 @@ func _migrate() -> void:
 		p["hero"] = "rogue" if int(p.get("gender", 0)) == 1 else "knight"
 	if not p.has("stash"):
 		p["stash"] = []
-	if not p.has("safe"):
-		p["safe"] = {}
 	if not p.has("skills"):
 		p["skills"] = {}
 	if not p.has("lantern"):
@@ -1365,10 +1364,6 @@ func _migrate() -> void:
 			(p["skills"] as Dictionary).erase(k)
 		else:
 			p["skills"][k] = clampi(int(p["skills"][k]), 0, skill_max(k))
-	for k: String in SAFE_KEYS:
-		if not p.has(k):
-			p[k] = {}
-	_trim_safe()
 	p["bag_up"] = mini(int(p.get("bag_up", 0)), BAG_UP_MAX)
 	p["stash_up"] = mini(int(p.get("stash_up", 0)), STASH_UP_MAX)
 	# 격자 자리가 없는 예전 물건: 다시 채워 넣고, 넘치면 창고로, 그래도 넘치면 골드로
@@ -1429,7 +1424,7 @@ func finish_raid() -> Dictionary:
 	changed.emit()
 	return r
 
-## 출격 중 사망: 들고 간 것(가방·장비·물약·주운 골드)과 이번 경험치를 잃는다. 안전 주머니만 남는다.
+## 출격 중 사망: 들고 간 것(가방·장비·물약·주운 골드)과 이번 경험치를 잃는다. 창고·부위 영혼은 남는다.
 func die_in_raid(exp_penalty := true) -> Dictionary:
 	var r := raid.duplicate()
 	var lost_items := (p["bag"] as Array).size()
@@ -1454,7 +1449,7 @@ func die_in_raid(exp_penalty := true) -> Dictionary:
 	changed.emit()
 	return r
 
-## 고유 무기는 잃지 않으므로 다시 줄 기본 장비는 없다 (예전 이름 유지)
+## (12-02) 죽으면 맨몸 — 잡화점에서 초심자 장비를 사 입는다 (예전 이름 유지)
 func _give_basic_gear() -> void:
 	pass
 
@@ -1493,7 +1488,7 @@ func unequip_to(uid: int, dst: String, x: int, y: int) -> bool:
 	return false
 
 ## 가방에서 버리기 (출격 중 자리 비우기)
-## 끌어서 버리기 (12-02 팀장님): 가방·창고·룬 판·착용 칸·안전 주머니에서 물건을 꺼내 없앤다.
+## 끌어서 버리기 (12-02 팀장님): 가방·창고·룬 판·착용 칸에서 물건을 꺼내 없앤다.
 ## 꺼낸 물건을 돌려준다 (못 꺼내면 빈 것). 상자 속·팔 물건 칸은 버리지 않는다.
 func take_out(uid: int, src: String) -> Dictionary:
 	var it := {}
@@ -1517,10 +1512,6 @@ func take_out(uid: int, src: String) -> Dictionary:
 					return {}
 				it = e
 				break
-	elif src.begins_with("safe"):
-		it = p.get(src, {})
-		if not it.is_empty():
-			p[src] = {}
 	if it.is_empty():
 		return {}
 	it.erase("gx")
@@ -1587,53 +1578,6 @@ func from_stash(uid: int) -> bool:
 	changed.emit()
 	return true
 
-## 안전 주머니: 칸마다 물건 하나(크기 상관없음). 죽어도 잃지 않는다. 칸 수는 메인 능력 「안전 주머니」로 1~3칸
-## key를 안 주면 빈 칸부터 채우고, 다 찼으면 첫 칸과 맞바꾼다
-func to_safe(uid: int, src := "bag", key := "") -> bool:
-	if key == "":
-		key = SAFE_KEYS[0]
-		for k: String in safe_keys():
-			if (p.get(k, {}) as Dictionary).is_empty():
-				key = k
-				break
-	if not safe_keys().has(key):
-		return false
-	var list := _list(src)
-	var i := -1
-	for j in list.size():
-		if int(list[j]["uid"]) == uid:
-			i = j
-	if i < 0:
-		return false
-	var it: Dictionary = list[i]
-	list.remove_at(i)
-	var old: Dictionary = p.get(key, {})
-	if not old.is_empty() and not _place(src, old) and not (src != "bag" and _place("bag", old)):
-		list.append(it)
-		message.emit("자리가 없어 바꿀 수 없습니다.", Color(1, 0.6, 0.5))
-		return false
-	p[key] = it
-	changed.emit()
-	return true
-
-func from_safe(key := "safe") -> void:
-	from_safe_to("bag", -1, -1, key)
-
-func from_safe_to(dst: String, x: int, y: int, key := "safe") -> bool:
-	var old: Dictionary = p.get(key, {})
-	if old.is_empty():
-		return false
-	if x >= 0 and fits(_list(dst), old, x, y, _dims(dst)):
-		old["gx"] = x
-		old["gy"] = y
-		_list(dst).append(old)
-	elif not _place(dst, old):
-		message.emit("자리가 없습니다.", Color(1, 0.6, 0.5))
-		return false
-	p[key] = {}
-	changed.emit()
-	return true
-
 func sell_stash(uid: int) -> void:
 	var i := find_stash(uid)
 	if i < 0:
@@ -1650,13 +1594,15 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 	loot = []
 	sell_items = []
 	p = {
-		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "safe2": {}, "safe3": {}, "skills": {}, "skills_v": SKILLS_VERSION, "bag_up": 0, "stash_up": 0,
+		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "skills": {}, "skills_v": SKILLS_VERSION, "bag_up": 0, "stash_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
 		"bag": [], "equip": {}, "runes": [], "best_floor": 0, "lantern": {}, "souls": 0,
 	}
 	var eq: Dictionary = p["equip"]
-	eq["armor"] = ItemDB.make("armor_leather", 0, 1, next_uid())
+	# (12-02) 초심자의 천 장갑·신발을 끼고 시작
+	eq["gloves"] = ItemDB.make_starter("starter_gloves", next_uid())
+	eq["boots"] = ItemDB.make_starter("starter_boots", next_uid())
 	_place("rune", ItemDB.make_rune("rune_myeol", 0, next_uid(), "atk"))
 	p["hp"] = max_hp()
 	has_character = true
@@ -1709,23 +1655,22 @@ func _sum_items(all: Array, key: String) -> float:
 			s += float(vs[i]) * (1.0 if (i == 0 or no_half) else 0.5)
 	return s
 
-## 지금 고른 레이더스의 고유 무기
-func hero_weapon() -> Dictionary:
-	return ItemDB.HERO_WEAPON.get(String(p.get("hero", "knight")), ItemDB.HERO_WEAPON["knight"])
-
-const BASE_ATK := 8.0   # 기본 공격 (고유 무기 쪽으로 친다 → 무기의 영혼이 함께 올린다)
+## 지금 고른 레이더스의 기본 능력치 (12-02: 고유 무기 대신)
+func hero_base() -> Dictionary:
+	return ItemDB.HERO_BASE.get(String(p.get("hero", "knight")), ItemDB.HERO_BASE["knight"])
 
 func max_hp() -> float:
 	return roundf((100.0 + _equip_sum("hp")) * (1.0 + 0.01 * perk_val("vital") - (PACT_HP if perk("pact") > 0 else 0.0)) * tox_hp_mult())
 
-func weapon_atk() -> float:
-	return (BASE_ATK + float(hero_weapon()["atk"])) * soul_mult("weapon")
+## 영웅 기본 공격 (장비·룬 빼고)
+func base_atk() -> float:
+	return float(hero_base()["atk"])
 
 func atk() -> float:
-	return (weapon_atk() + _equip_sum("atk")) * (1.0 + 0.01 * perk_val("blade") + (PACT_ATK if perk("pact") > 0 else 0.0))
+	return (base_atk() + _equip_sum("atk")) * (1.0 + 0.01 * perk_val("blade") + (PACT_ATK if perk("pact") > 0 else 0.0))
 
 func defense() -> float:
-	return float(hero_weapon()["def"]) * soul_mult("weapon") + _equip_sum("def")
+	return float(hero_base()["def"]) + _equip_sum("def")
 
 # ───────── 반지 능력 (반지의 영혼 % 포함). 미궁 레벨 능력과 합치되 상한을 둔다 ─────────
 func ring_stat(key: String) -> float:
@@ -1776,9 +1721,10 @@ func potion_cd() -> float:
 func cd_mult() -> float:
 	return maxf(0.5, 1.0 - 0.01 * perk_val("haste") - 0.01 * ring_stat("cdr"))
 
-## 이동 속도 배율 (반지는 최대 +30%)
+## 이동 속도 배율 (12-02: 신발·반지·능력 합쳐 최대 +30%)
+const SPEED_CAP := 30.0
 func move_mult() -> float:
-	return 1.0 + 0.01 * perk_val("swift") + 0.01 * skill_val("swift") + minf(0.3, 0.01 * ring_stat("speed"))
+	return 1.0 + 0.01 * minf(SPEED_CAP, perk_val("swift") + skill_val("swift") + ring_stat("speed"))
 
 ## 준 피해 중 회복 비율 (최대 8%)
 func leech_rate() -> float:

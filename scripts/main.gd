@@ -81,6 +81,8 @@ func _ready() -> void:
 		_droptest()
 	elif OS.get_cmdline_user_args().has("--dbgtest"):
 		_dbgtest()
+	elif OS.get_cmdline_user_args().has("--geartest"):
+		_geartest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -1226,7 +1228,7 @@ func give_up() -> void:
 	goto_zone("village")
 	player.rebuild_visual()
 	Game.changed.emit()
-	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 안전 주머니(%s) · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), Game.safe_titles()], [["확인", Callable()]])
+	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
 
 func _revive() -> void:
 	var r := {}
@@ -1238,7 +1240,7 @@ func _revive() -> void:
 	player.rebuild_visual()
 	Game.changed.emit()
 	if was_raid:
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s) · 금고 골드\n고유 무기는 언제나 그대로입니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0)), Game.safe_titles()], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 금고 골드 · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -1807,7 +1809,7 @@ func _updtest() -> void:
 	# ── 복리 능력
 	var line := ""
 	for n in [1, 3, 5, 10]:
-		line += " weapon%d=%.1f%% armor%d=%.0f%% ring%d=%.1f%%" % [n, Game.lantern_value_at("weapon", n), n, Game.lantern_value_at("armor", n), n, Game.lantern_value_at("ring", n)]
+		line += " gloves%d=%.1f%% armor%d=%.0f%% ring%d=%.1f%%" % [n, Game.lantern_value_at("gloves", n), n, Game.lantern_value_at("armor", n), n, Game.lantern_value_at("ring", n)]
 	print("T skills", line, " | oil5=", Game.skill_value_at("oil", 5), " bag3=", Game.skill_value_at("bag", 3))
 	Game.p["level"] = 12
 	for i in 5:
@@ -2389,7 +2391,7 @@ func _autotest() -> void:
 	hud.close_modal()
 	# 상인 일괄 판매 칸 점검
 	Game.add_item(ItemDB.make_rune("rune_deung", 0, Game.next_uid()))
-	Game.add_item(ItemDB.make("helm_hood", 1, 1, Game.next_uid()))
+	Game.add_item(ItemDB.make_gear("helm", 1, 1, Game.next_uid()))
 	hud._shop_sell_open()
 	var g0 := int(Game.p["gold"])
 	for sb: Dictionary in (Game.p["bag"] as Array).duplicate():
@@ -2531,7 +2533,7 @@ func _autotest() -> void:
 	hud.show_inventory()
 	await _wait(0.3)
 	await _shot("08_bag_grid")
-	# 가방 조작 점검: 돌리기 · 끌어다 놓기(칸/장비 칸/안전 주머니) · 빠른 동작
+	# 가방 조작 점검: 돌리기 · 끌어다 놓기(칸/장비 칸) · 빠른 동작
 	var bag0: Array = Game.p["bag"]
 	var tw: Dictionary = {}
 	for bi: Dictionary in bag0:
@@ -2566,8 +2568,6 @@ func _autotest() -> void:
 			hud.sel_uid = su
 			hud.sel_src = "bag"
 			hud.drag = {"uid": su, "src": "bag", "rot0": int(bag0[0].get("rot", 0)), "grab": Vector2i.ZERO}
-			hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "safe"})
-			print("T drag-safe=", int((Game.p.get("safe", {}) as Dictionary).get("uid", -1)) == su)
 		# 자리 바꾸기: 가방 속 다른 물건 위에 놓으면 두 물건의 자리가 서로 바뀐다
 		if bag0.size() >= 2:
 			var a0: Dictionary = bag0[0]
@@ -3051,15 +3051,15 @@ func _lanterntest() -> void:
 	var okl := Game.equip(int(lr["uid"]), "loot")
 	print("T loot-rune bagfull equip=", okl, " on_board=", Game._list("rune").has(lr), " loot=", Game.loot.map(func(b): return b["name"]))
 	# 갑옷: 가방 꽉 참 + 상자의 더 좋은 갑옷 → 맞바꿈 / 창고 갑옷 → 맞바꿈
-	var la := ItemDB.make("armor_chain", 1, 3, Game.next_uid())
+	var la := ItemDB.make_gear("armor", 1, 3, Game.next_uid())
 	Game.loot = []
 	Game.fill_loot(Game.loot, la)
 	var oka := Game.equip(int(la["uid"]), "loot")
 	print("T loot-armor bagfull equip=", oka, " worn=", Game.p["equip"]["armor"]["name"], " loot=", Game.loot.map(func(b): return b["name"]))
 	Game.p["stash"] = []
-	var sa := ItemDB.make("helm_iron", 1, 2, Game.next_uid())
+	var sa := ItemDB.make_gear("helm", 1, 2, Game.next_uid())
 	Game._place("stash", sa)
-	Game.p["equip"]["helm"] = ItemDB.make("helm_hood", 0, 1, Game.next_uid())
+	Game.p["equip"]["helm"] = ItemDB.make_gear("helm", 0, 1, Game.next_uid())
 	var okh := Game.equip(int(sa["uid"]), "stash")
 	print("T stash-helm bagfull equip=", okh, " worn=", Game.p["equip"]["helm"]["name"], " stash=", (Game.p["stash"] as Array).map(func(b): return b["name"]))
 	Game.p["stash"] = []
@@ -3088,41 +3088,41 @@ func _lanterntest() -> void:
 	await _wait(0.5)
 	await _shot("k2_lantern")
 	var c0 := Game.souls()
-	var ok := Game.lantern_up("weapon")
-	hud.show_lantern("weapon")
+	var ok := Game.lantern_up("gloves")
+	hud.show_lantern("gloves")
 	await _wait(0.25)
 	await _shot("k3_imprint")
-	print("T up ok=", ok, " souls ", c0, "->", Game.souls(), " atk_lv=", Game.lantern("weapon"))
+	print("T up ok=", ok, " souls ", c0, "->", Game.souls(), " atk_lv=", Game.lantern("gloves"))
 	# 4단계부터 영혼 구슬
 	Game.p["souls"] = 5000
-	Game.p["lantern"]["weapon"] = 3
+	Game.p["lantern"]["gloves"] = 3
 	Game.p["souls"] = 250
 	Game.p["stash"] = []
-	var no_mid := Game.lantern_up("weapon")
+	var no_mid := Game.lantern_up("gloves")
 	var c_fail := Game.craft("mid")
 	for k in 3:
 		Game._place("stash", ItemDB.make_mat("spirit_ash", Game.next_uid()))
 	var g0 := int(Game.p["gold"])
 	var c_ok := Game.craft("mid")
 	print("T craft mid no-ash=", c_fail, " ok=", c_ok, " mid=", Game.soul_mid(), " souls=", Game.souls(), " gold-", g0 - int(Game.p["gold"]), " ash_left=", Game.count_base("spirit_ash"))
-	var up4 := Game.lantern_up("weapon")
-	print("T lv4 without mid=", no_mid, " with mid=", up4, " lv=", Game.lantern("weapon"), " mid=", Game.soul_mid())
-	Game.p["lantern"]["weapon"] = 6
+	var up4 := Game.lantern_up("gloves")
+	print("T lv4 without mid=", no_mid, " with mid=", up4, " lv=", Game.lantern("gloves"), " mid=", Game.soul_mid())
+	Game.p["lantern"]["gloves"] = 6
 	Game.p["soul_mid"] = 3
 	for k in 2:
 		Game._place("stash", ItemDB.make_mat("elite_core", Game.next_uid()))
 	var cb := Game.craft("big")
-	var no_orb := Game.lantern_up("weapon")
+	var no_orb := Game.lantern_up("gloves")
 	Game._place("bag", ItemDB.make_orb(Game.next_uid()))
-	var with_orb := Game.lantern_up("weapon")
-	print("T craft big=", cb, " big_left=", Game.soul_big(), " lv7 without orb=", no_orb, " with orb=", with_orb, " lv=", Game.lantern("weapon"), " orbs=", Game.orbs())
-	Game.p["lantern"]["weapon"] = 4
+	var with_orb := Game.lantern_up("gloves")
+	print("T craft big=", cb, " big_left=", Game.soul_big(), " lv7 without orb=", no_orb, " with orb=", with_orb, " lv=", Game.lantern("gloves"), " orbs=", Game.orbs())
+	Game.p["lantern"]["gloves"] = 4
 	# 부위 영혼: 낀 장비에 % · 반지
 	Game.p["lantern"]["armor"] = 5
 	Game.p["lantern"]["ring"] = 10
-	Game.p["equip"]["armor"] = ItemDB.make("armor_chain", 2, 3, Game.next_uid())
+	Game.p["equip"]["armor"] = ItemDB.make_gear("armor", 2, 3, Game.next_uid())
 	var ar: Dictionary = Game.p["equip"]["armor"]
-	print("T armor-soul def raw=", ar["def"], " x", snappedf(Game.soul_mult("armor"), 0.01), " sum_def=", snappedf(Game._equip_sum("def"), 0.1), " weapon_atk=", snappedf(Game.weapon_atk(), 0.1), " (13 x", snappedf(Game.soul_mult("weapon"), 0.01), ")")
+	print("T armor-soul def raw=", ar["def"], " x", snappedf(Game.soul_mult("armor"), 0.01), " sum_def=", snappedf(Game._equip_sum("def"), 0.1), " atk=", snappedf(Game.atk(), 0.1), " gloves_soul x", snappedf(Game.soul_mult("gloves"), 0.01))
 	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_beast", 2, Game.next_uid())
 	print("T ring killheal=", snappedf(Game.ring_stat("killheal"), 0.1), " (3.5 x 1.61) crit_chance=", snappedf(Game.crit_chance(), 0.001), " sp=", Game.ring_special(), " text=", ItemDB.stat_text(Game.p["equip"]["ring"]))
 	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_time", 2, Game.next_uid())
@@ -3175,7 +3175,7 @@ func _lanterntest() -> void:
 	var before := Game.souls()
 	player.take_damage(999999.0, null, false)
 	await _wait(2.5)
-	print("T death souls before=", before, " after=", Game.souls(), " lantern_atk=", Game.lantern("weapon"))
+	print("T death souls before=", before, " after=", Game.souls(), " lantern_atk=", Game.lantern("gloves"))
 	# 재료 겹치기 · 창고 정리 · 귀중품 일괄 판매
 	await _wait(0.5)
 	hud.close_modal()
@@ -3501,11 +3501,93 @@ func _dbgtest() -> void:
 		Game.debug_give_item("valuable", b)
 	Game.debug_give_item("junk", "junk_shard")
 	Game.debug_give_item("ring", "ring_lamp")
-	Game.debug_give_item("gear", "armor_chain")
+	for gs: String in ItemDB.GEAR_SLOTS:
+		Game.debug_give_item("gear", gs)
+	Game.debug_give_item("starter", "starter_helm")
 	var names := []
 	for it: Dictionary in Game.p["bag"] + Game.p["stash"]:
 		if ItemDB.is_rune(it):
 			names.append("%s(%d %s 능력%d)" % [String(it["name"]), int(it.get("rarity", 0)), str(ItemDB.size(it)), ItemDB.rune_opts(it).size()])
 	print("T dbg got=", names)
+	get_tree().quit()
+
+## (12-02) 방어구 개편 시험: 새 캐릭터 · 옛 저장 옮기기 · 수치 범위 · 초심자 장비 · 화면
+func _geartest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	var eq: Dictionary = Game.p["equip"]
+	print("T new eq=", eq.keys(), " atk=", snappedf(Game.atk(), 0.1), " def=", snappedf(Game.defense(), 0.1), " hp=", Game.max_hp(), " move=", snappedf(Game.move_mult(), 0.001), " aspd=", Game.aspd_bonus(), " bag=", Game.bag_rows(), "x", Game.GRID_W)
+	# 범위 점검: 부위·등급마다 200개 뽑아 최소·최대
+	for sl: String in ItemDB.GEAR_SLOTS:
+		var line := "T range " + sl
+		for r in 3:
+			var mn := {}
+			var mx := {}
+			for i in 200:
+				var g := ItemDB.make_gear(sl, r, 1, 1)
+				for k: String in ItemDB.GEAR[sl]["stats"]:
+					mn[k] = minf(float(mn.get(k, 999.0)), float(g[k]))
+					mx[k] = maxf(float(mx.get(k, -1.0)), float(g[k]))
+			line += " | %s " % ItemDB.GEAR[sl]["names"][r]
+			for k: String in ItemDB.GEAR[sl]["stats"]:
+				line += "%s %s~%s " % [k, mn[k], mx[k]]
+		print(line)
+	var g5 := ItemDB.make_gear("armor", 2, 5, 1)
+	print("T floor5 armor=", g5, " text=", ItemDB.stat_text(g5))
+	# 옛 저장 흉내: 안전 주머니 3칸 + 옛 갑옷·투구 + 무기의 영혼
+	Game.p["safe"] = {"uid": 801, "base": "gem_ruby", "name": "루비", "slot": "valuable", "rarity": 0, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0, "value": 40}
+	Game.p["safe2"] = {"uid": 802, "base": "armor_chain", "name": "사슬 갑옷", "slot": "armor", "rarity": 1, "ilvl": 2, "atk": 0.0, "def": 6.0, "hp": 32.0}
+	Game.p["safe3"] = {}
+	Game.p["equip"]["helm"] = {"uid": 803, "base": "helm_iron", "name": "철 투구", "slot": "helm", "rarity": 2, "ilvl": 1, "atk": 0.0, "def": 4.0, "hp": 25.0}
+	Game.p["bag"].append({"uid": 804, "base": "armor_leather", "name": "가죽 갑옷", "slot": "armor", "rarity": 0, "ilvl": 1, "atk": 0.0, "def": 3.0, "hp": 15.0, "gx": 0, "gy": 0})
+	Game.p["skills"]["safe"] = 2
+	Game.p["lantern"]["weapon"] = 5
+	Game.p["level"] = 8
+	Game._migrate()
+	var names := []
+	for it: Dictionary in Game.p["bag"] + Game.p["stash"]:
+		names.append("%s(%d)%s" % [String(it["name"]), int(it["rarity"]), str(ItemDB.size(it))])
+	print("T migrate safe_keys=", Game.p.has("safe"), Game.p.has("safe2"), " helm=", Game.p["equip"]["helm"]["name"], " lantern=", Game.p["lantern"], " skills=", Game.p["skills"], " pts=", Game.skill_points(), " items=", names)
+	# 초심자 장비 사기
+	Game.p["gold"] = 200
+	var bought := []
+	for sb: String in ItemDB.STARTER_ORDER:
+		bought.append(Game.buy_starter(sb))
+	print("T buy starter=", bought, " gold=", Game.p["gold"], " sell=", ItemDB.sell_price(ItemDB.make_starter("starter_armor", 1)))
+	# 다 껴 보기
+	Game.p["equip"] = {}
+	for sl2: String in ItemDB.GEAR_SLOTS:
+		Game.p["equip"][sl2] = ItemDB.make_gear(sl2, 2, 1, Game.next_uid())
+	print("T full iron atk=", snappedf(Game.atk(), 0.1), " def=", snappedf(Game.defense(), 0.1), " hp=", Game.max_hp(), " move=", snappedf(Game.move_mult(), 0.001), " aspd=", Game.aspd_bonus())
+	Game.p["lantern"]["gloves"] = 5
+	print("T gloves soul x", snappedf(Game.soul_mult("gloves"), 0.01), " atk=", snappedf(Game.atk(), 0.1))
+	Game.p["stash"] = []
+	Game.p["bag"] = []
+	for sl3: String in ItemDB.GEAR_SLOTS:
+		for r3 in 3:
+			Game._place("stash", ItemDB.make_gear(sl3, r3, 1, Game.next_uid()))
+	Game._place("bag", ItemDB.make_starter("starter_armor", Game.next_uid()))
+	Game._place("bag", ItemDB.make_gear("boots", 2, 3, Game.next_uid()))
+	hud.show_inventory()
+	await _wait(0.4)
+	await _shot("g1_inventory")
+	hud.close_modal()
+	hud.show_inventory(true)
+	await _wait(0.4)
+	await _shot("g2_stash")
+	hud.close_modal()
+	hud.show_shop()
+	await _wait(0.3)
+	await _shot("g3_shop")
+	hud.close_modal()
+	hud.show_lantern()
+	await _wait(0.4)
+	await _shot("g4_lantern")
+	hud.close_modal()
+	Game.debug_on = true
+	hud.show_debug_items()
+	await _wait(0.3)
+	await _shot("g5_debug")
 	get_tree().quit()
 

@@ -52,7 +52,7 @@ func _worn_other() -> Dictionary:
 func _stats(it: Dictionary) -> Array:
 	var out: Array = []
 	var slot := String(it.get("slot", ""))
-	var m := Game.soul_mult(slot) if slot in ["armor", "helm", "ring"] else 1.0
+	var m := Game.soul_mult(slot) if slot in ["armor", "helm", "gloves", "boots", "ring"] else 1.0
 	if ItemDB.is_ring(it):
 		var gd: Dictionary = ItemDB.RINGS.get(String(it.get("base", "")), {})
 		if not gd.is_empty():
@@ -66,10 +66,10 @@ func _stats(it: Dictionary) -> Array:
 	if String(it.get("slot", "")) == "bag":
 		out.append(["가방 줄", float(ItemDB.bag_rows(it)), "줄"])
 		return out
-	for k: Array in [["atk", "공격"], ["def", "방어"], ["hp", "생명"]]:
+	for k: Array in [["atk", "공격", ""], ["def", "방어", ""], ["hp", "생명", ""], ["aspd", "공격 속도", "%"], ["speed", "이동 속도", "%"]]:
 		var v := float(it.get(k[0], 0.0))
 		if v > 0.0:
-			out.append([k[1], v * m, ""])
+			out.append([k[1], v * m, k[2]])
 	return out
 
 static func _num(v: float, unit: String) -> String:
@@ -138,6 +138,25 @@ func _panel(it: Dictionary, on: bool, other: Dictionary) -> PanelContainer:
 		else:
 			rnote += " · 여러 개 껴도 전부 적용"
 		v.add_child(_para(rnote, C_DIM))
+	elif ItemDB.is_gear(it):
+		# 방어구 (12-02): 능력마다 한 줄 + 범위 (부위 영혼 포함 값). 고점(상위 20%)이면 금색
+		var gm := Game.soul_mult(String(it.get("slot", "")))
+		for gk: String in ItemDB.gear_stats(it):
+			var gi: Dictionary = ItemDB.GEAR_STAT_INFO[gk]
+			var unit := "%" if gk in ["aspd", "speed"] else ""
+			var gval := _num(float(it[gk]) * gm, unit)
+			var grg := ItemDB.gear_range(it, gk)
+			if not ItemDB.is_starter(it) and not grg.is_empty():
+				gval += "  (%s~%s)" % [_num(float(grg[0]), unit).trim_prefix("+"), _num(float(grg[1]), unit).trim_prefix("+")]
+			var ghi := not ItemDB.is_starter(it) and ItemDB.gear_roll_pct(it, gk) >= 0.8
+			v.add_child(_row(String(gi["label"]), gval, C_GOLD if ghi else C_TEXT))
+		var gsz := ItemDB.size(it)
+		var gnote := "크기 %d×%d" % [gsz.x, gsz.y]
+		if ItemDB.is_starter(it):
+			gnote += " · 초심자 장비 (고정 수치, 되팔면 1골드)"
+		elif gm > 1.0:
+			gnote += " · %s %s 포함" % [String(Game.LANTERN[String(it["slot"])]["name"]), String(Game.LANTERN[String(it["slot"])]["fmt"]) % Game.lantern_val(String(it["slot"]))]
+		v.add_child(_para(gnote, C_DIM))
 	elif st.is_empty():
 		v.add_child(_para(ItemDB.stat_text(it), C_TEXT))
 	else:
@@ -243,7 +262,7 @@ func _loot_lines(v: VBoxContainer, it: Dictionary) -> void:
 	var base := String(it.get("base", ""))
 	if ItemDB.is_orb(it):
 		v.add_child(_row("쓰임", "소울 랜턴 7단계부터", C_TEXT))
-		v.add_child(_para("가방·창고·안전 주머니에 있으면 모르칸이 강화 때 씁니다.", C_DIM))
+		v.add_child(_para("가방·창고에 있으면 모르칸이 강화 때 씁니다.", C_DIM))
 		return
 	if ItemDB.MATERIALS.has(base) or ItemDB.is_junk(it):
 		v.add_child(_row("가진 개수", "%d / %d" % [ItemDB.count(it), ItemDB.stack_max(it)], C_TEXT))

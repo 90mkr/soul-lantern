@@ -1,24 +1,25 @@
 class_name LanternView
 extends Control
-## 소울 랜턴 강화 창의 가운데 그림: 가운데 랜턴 원 + 대각선 네 부위 영혼 원(무기·갑옷·투구·반지) + 연결선.
+## 소울 랜턴 강화 창의 가운데 그림: 가운데 랜턴 원 + 다섯 부위 영혼 원(투구·장갑·갑옷·신발·반지) + 연결선.
 ## 원을 누르면 고른다. 새기면 원에서 랜턴으로 빛이 빨려 들어가고 불꽃이 크게 일렁인다.
 
 signal picked(id: String)
 
 var font: Font
 var font_b: Font
-var selected := "atk"
+var selected := "gloves"
 var _anim_id := ""
 var _anim_t := 0.0
 var _t := 0.0
 
-const POS := {"weapon": Vector2(-1, -1), "armor": Vector2(1, -1), "helm": Vector2(-1, 1), "ring": Vector2(1, 1)}
+## (12-02) 다섯 부위: 투구는 위, 장갑·갑옷은 양옆, 신발·반지는 아래
+const POS := {"helm": Vector2(0, -1.15), "gloves": Vector2(-1.0, -0.3), "armor": Vector2(1.0, -0.3), "boots": Vector2(-0.62, 1.0), "ring": Vector2(0.62, 1.0)}
 const SMALL_R := 62.0
 const BIG_R := 112.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(560, 420)
+	custom_minimum_size = Vector2(560, 500)
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -187,6 +188,16 @@ func _draw_icon(kind: String, p: Vector2, col: Color) -> void:
 			draw_polyline(hpts, col, lw, true)
 			draw_line(p + Vector2(-8, 3), p + Vector2(8, 3), col, lw, true)
 			draw_line(p + Vector2(0, 3), p + Vector2(0, 10), col, lw, true)
+		"gloves":
+			var gp := PackedVector2Array([p + Vector2(-8, 12), p + Vector2(-8, 0), p + Vector2(-11, -4), p + Vector2(-8, -7), p + Vector2(-5, -2), p + Vector2(-5, -11), p + Vector2(-2, -12), p + Vector2(0, -3), p + Vector2(1, -12), p + Vector2(4, -11), p + Vector2(5, -3), p + Vector2(6, -10), p + Vector2(9, -9), p + Vector2(8, 2), p + Vector2(8, 12), p + Vector2(-8, 12)])
+			draw_colored_polygon(gp, Color(col.r, col.g, col.b, 0.25))
+			draw_polyline(gp, col, lw, true)
+			draw_line(p + Vector2(-8, 7), p + Vector2(8, 7), col, lw, true)
+		"boots":
+			var bp := PackedVector2Array([p + Vector2(-6, -12), p + Vector2(4, -12), p + Vector2(4, 3), p + Vector2(11, 6), p + Vector2(12, 11), p + Vector2(-6, 11), p + Vector2(-6, -12)])
+			draw_colored_polygon(bp, Color(col.r, col.g, col.b, 0.25))
+			draw_polyline(bp, col, lw, true)
+			draw_line(p + Vector2(-6, -6), p + Vector2(4, -6), col, lw, true)
 		"ring":
 			draw_arc(p + Vector2(0, 3), 9.0, 0, TAU, 32, col, lw, true)
 			var gem := PackedVector2Array([p + Vector2(0, -12), p + Vector2(5, -7), p + Vector2(0, -3), p + Vector2(-5, -7), p + Vector2(0, -12)])
