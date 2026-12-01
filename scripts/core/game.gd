@@ -1369,6 +1369,10 @@ func sell_stash(uid: int) -> void:
 	save()
 
 func new_character(char_name: String, hero: String, hair := 0) -> void:
+	# 미궁 안에서 「새로 시작」해도 이전 판 출격 상태(랜턴 시간·고를 능력·열린 상자)가 남지 않게 비운다
+	raid = {"active": false}
+	loot = []
+	sell_items = []
 	p = {
 		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "skills": {}, "bag_up": 0, "stash_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
