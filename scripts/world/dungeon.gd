@@ -349,8 +349,21 @@ var lurker_count := 0
 ## 함정과 매복 지점 놓기
 func _place_hazards(skip_rooms: Array) -> void:
 	var many := Game.has_mod("traps")
-	var trap_n := 52 if many else 26
-	var amb_n := (12 if many else 7) / (2 if Game.has_mod("quiet") else 1)   # 매복(금 간 바닥)은 가끔만
+	# (12-02 팀장님) 층이 깊을수록 함정이 늘어난다 — 1층 17 → 2층 21 → 3층 24 → 4층부터 26 (예전엔 1층부터 26)
+	var ti := clampi(Game.depth(), 1, 4) - 1
+	var trap_n: int = [17, 21, 24, 26][ti] * (2 if many else 1)
+	# 통로 함정은 「칸 수」로 센다: 가시 줄(2칸)만 나오는 낮은 층에서 함정이 덜 줄어 보이던 것을 막는다 (지금 평균 1.45칸/개)
+	var trap_tiles := roundi(float(trap_n) * 1.45)
+	var room_p: float = [0.40, 0.50, 0.55, 0.60][ti]
+	if many:
+		room_p = minf(0.95, room_p + 0.35)
+	var amb_n: int = ([4, 5, 6, 7][ti] * (2 if many else 1)) / (2 if Game.has_mod("quiet") else 1)   # 매복(금 간 바닥)은 가끔만
+	# 함정 종류도 층마다 열린다: 1층 가시·독 웅덩이 / 2층 + 독침·경보 문양 / 3층부터 + 불구멍·폭발 통
+	var kinds: Array = ["spike", "poison"]
+	if ti >= 1:
+		kinds += ["dart", "alarm"]
+	if ti >= 2:
+		kinds += ["flame", "barrel"]
 	# 독가스: 방 여러 곳에 가스 분출구
 	if Game.has_mod("gas"):
 		var gas_rooms: Array = range(1, rooms.size())
@@ -387,23 +400,23 @@ func _place_hazards(skip_rooms: Array) -> void:
 			_add_dusk_mist(rr)
 	# 방 안: 독 웅덩이·경보 문양·폭발 통·가시·불구멍
 	for i in range(1, rooms.size()):
-		if skip_rooms.has(i) or randf() > (0.95 if many else 0.6):
+		if skip_rooms.has(i) or randf() > room_p:
 			continue
 		var r: Rect2i = rooms[i]
 		for k in randi_range(1, 3):
 			var p := Vector3(float(randi_range(r.position.x + 1, r.end.x - 2)) + 0.5, 0, float(randi_range(r.position.y + 1, r.end.y - 2)) + 0.5)
 			if not _free_spot(p):
 				continue
-			var x := randf()
-			if x < 0.25:
+			var rk := _pick_kind({"poison": 0.25, "alarm": 0.17, "barrel": 0.25, "spike": 0.18, "flame": 0.15}, kinds)
+			if rk == "poison":
 				add_trap("poison", p)
-			elif x < 0.42:
+			elif rk == "alarm":
 				add_trap("alarm", p)
-			elif x < 0.67:
+			elif rk == "barrel":
 				add_trap("barrel", p)
 				if randf() < 0.5 and _free_spot(p + Vector3(1, 0, 0)):
 					add_trap("barrel", p + Vector3(1, 0, 0))
-			elif x < 0.85:
+			elif rk == "spike":
 				add_trap("spike", p)
 				if _free_spot(p + Vector3(1, 0, 0)):
 					add_trap("spike", p + Vector3(1, 0, 0))
@@ -414,7 +427,7 @@ func _place_hazards(skip_rooms: Array) -> void:
 	var made := 0
 	var amb := 0
 	for t in 2600:
-		if made >= trap_n and amb >= amb_n:
+		if made >= trap_tiles and amb >= amb_n:
 			break
 		var x2 := randi_range(2, gw - 3)
 		var z2 := randi_range(2, gh - 3)
@@ -429,10 +442,11 @@ func _place_hazards(skip_rooms: Array) -> void:
 			add_ambush(p2, randi_range(2, 3))
 			amb += 1
 			continue
-		if made >= trap_n:
+		if made >= trap_tiles:
 			continue
-		var y := randf()
-		if y < 0.45:
+		var before_n := traps.size()
+		var ck := _pick_kind({"spike": 0.45, "dart": 0.30, "flame": 0.25}, kinds)
+		if ck == "spike":
 			# 통로 폭(2칸)을 다 막는 가시 줄: 솟는 박자를 보고 지나가야 한다
 			var side := Vector3(along.z, 0, along.x)
 			add_trap("spike", p2)
@@ -440,11 +454,26 @@ func _place_hazards(skip_rooms: Array) -> void:
 				add_trap("spike", p2 + side)
 			elif can_stand(p2 - side, 0.3):
 				add_trap("spike", p2 - side)
-		elif y < 0.75:
+		elif ck == "dart":
 			add_trap("dart", p2, along if randf() < 0.5 else -along)
 		else:
 			add_trap("flame", p2, along if randf() < 0.5 else -along)
-		made += 1
+		made += traps.size() - before_n   # 칸 수로 센다 (가시 줄은 2칸)
+
+## 가중치 표에서 지금 층에 열린 종류만 골라 하나를 뽑는다
+func _pick_kind(w: Dictionary, allowed: Array) -> String:
+	var tot := 0.0
+	for k: String in w:
+		if allowed.has(k):
+			tot += float(w[k])
+	var r := randf() * tot
+	for k: String in w:
+		if not allowed.has(k):
+			continue
+		r -= float(w[k])
+		if r <= 0.0:
+			return k
+	return String(allowed[0])
 
 var turns: Array = []   # 복도 꺾이는 곳 {ax, az, bx, bz}
 
