@@ -2701,7 +2701,7 @@ func show_job_skills() -> void:
 		rows.append(["icons/skill_%d" % i, keys[i], String(Player.SKILLS[i]["name"]), "재사용 %.1f초" % (float(Player.SKILLS[i]["cd"]) * haste), long[i]])
 
 	rows.append(["icons/skill_awaken", "D", "검기 구슬 · 검신 각성", "구슬 %d / 3" % int(p.orbs), "구슬 1개: 다음 기술 하나가 1.5배로 강해진다.\n구슬 3개: 「검신 각성」 10초 — 공격력 +30%, 모든 공격이 검기를 날리고, 끝날 때 크게 폭발한다."])
-	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다. 대기 60초.\n한 층에서 2개째부터 물약 중독: 단계마다 최대 생명 -5%%, 받는 치유 -15%% (복리). 층을 내려가면 풀린다." % int(roundf(45.0 + Game.skill_val("herb")))])
+	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다. 대기 60초.\n한 층에서 2개째부터 물약 중독: 단계마다 최대 생명 -5%%, 받는 치유 -15%%. 층을 내려가면 풀린다." % int(roundf(45.0 + Game.skill_val("herb")))])
 	var grid := GridContainer.new()   # 두 줄로 놓아 한 화면에 다 들어오게
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)
@@ -3326,7 +3326,7 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	eff.add_theme_color_override("font_color", Color(0.85, 0.87, 0.92))
 	sv.add_child(eff)
 	var gl := Label.new()
-	gl.text = "단계마다 효과가 15%%씩 커집니다 (복리). 최대 %d단계: %s" % [mx, fmt % Game.lantern_value_at(id, mx)]
+	gl.text = "단계마다 효과가 15%%씩 커집니다. 최대 %d단계: %s" % [mx, fmt % Game.lantern_value_at(id, mx)]
 	gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gl.add_theme_font_size_override("font_size", 12)
 	gl.add_theme_color_override("font_color", C_DIM)
