@@ -1556,7 +1556,7 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			tg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(tg)
 		# 지금 낀 것보다 좋으면 초록 화살표
-		if src != "equip" and src != "safe" and _is_upgrade(it):
+		if src != "equip" and src != "safe" and src != "rune" and _is_upgrade(it):
 			var up := Label.new()
 			up.text = "▲"
 			up.add_theme_font_size_override("font_size", 12)
@@ -1602,12 +1602,11 @@ func _cat_header(parent: Control, text: String, right := "") -> void:
 	parent.add_child(hb)
 
 const CELL := 54.0
-const GRIDS := ["bag", "stash", "loot", "sell"]
+const GRIDS := ["bag", "stash", "loot", "sell", "rune"]
 var inv_mode := "char"      # char: 캐릭터+가방 / stash: 창고+가방 / loot: 상자+가방
 
 ## 칸 격자 한 판: 빈 칸을 누르면 고른 물건이 그 자리로 옮겨진다
 func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra_fn := Callable()) -> PanelContainer:
-	var items: Array = Game._list(src)
 	var dims: Vector2i = Game._dims(src)
 	var pc := PanelContainer.new()
 	pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 12))
@@ -1657,10 +1656,16 @@ func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra
 	sc.custom_minimum_size = Vector2(dims.x * CELL + 12.0, minf(max_h, dims.y * CELL + 4.0))
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(sc)
+	sc.add_child(_grid_canvas(src))
+	return pc
+
+## 칸판 그림: 빈 칸(누르기·놓기) + 물건
+func _grid_canvas(src: String) -> Control:
+	var items: Array = Game._list(src)
+	var dims: Vector2i = Game._dims(src)
 	var canvas := Control.new()
 	canvas.custom_minimum_size = Vector2(dims.x * CELL, dims.y * CELL)
-	sc.add_child(canvas)
-	var cell_sb := _box(C_SLOT_EMPTY, 6, Color(0.27, 0.26, 0.24), 0)
+	var cell_sb := _box(C_SLOT_EMPTY, 6, Color(0.27, 0.26, 0.24), 0) if src != "rune" else _box(Color(0.13, 0.115, 0.17), 6, Color(0.36, 0.3, 0.48), 0)
 	var cell_hv := _box(Color(0.22, 0.21, 0.19), 6, Color(0.6, 0.56, 0.45), 0)
 	for y in dims.y:
 		for x in dims.x:
@@ -1679,14 +1684,17 @@ func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra
 		var ib := _slot(it, src, "", CELL, Vector2(sz.x * CELL - 2.0, sz.y * CELL - 2.0), {"kind": "grid", "src": src, "gx": int(it.get("gx", 0)), "gy": int(it.get("gy", 0))})
 		ib.position = Vector2(int(it.get("gx", 0)) * CELL + 1.0, int(it.get("gy", 0)) * CELL + 1.0)
 		canvas.add_child(ib)
-	return pc
+	return canvas
 
 func _cell_click(src: String, x: int, y: int) -> void:
 	if sel_uid < 0 or not (sel_src in GRIDS):
 		return
 	var from := sel_src
+	if src == "rune" and not ItemDB.is_rune(_find_sel()):
+		add_log("룬 판에는 황혼의 룬만 낄 수 있습니다.", Color(1, 0.6, 0.5))
+		return
 	if Game.move_item(sel_uid, from, src, x, y):
-		if from == "loot" and src == "bag" and Game.in_raid():
+		if from == "loot" and (src == "bag" or src == "rune") and Game.in_raid():
 			Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
 		sel_src = src
 		main.sfx.play("item", -8.0)
@@ -1709,8 +1717,19 @@ var _drag_root: Control
 func _is_upgrade(it: Dictionary) -> bool:
 	if ItemDB.is_valuable(it):
 		return false
+	if ItemDB.is_material(it):
+		return false
 	var eq: Dictionary = Game.p["equip"]
 	var slot := String(it.get("slot", ""))
+	if ItemDB.is_rune(it):
+		# 룬 판에 들어갈 자리가 있거나, 판 위 가장 약한 룬보다 좋으면
+		var runes: Array = Game._list("rune")
+		if Game.find_spot_rot(runes, it.duplicate(), ItemDB.RUNE_DIMS).x >= 0:
+			return true
+		for r: Dictionary in runes:
+			if ItemDB.power(it) > ItemDB.power(r):
+				return true
+		return false
 	if not eq.has(slot) or typeof(eq[slot]) != TYPE_DICTIONARY:
 		return true
 	return ItemDB.power(it) > ItemDB.power(eq[slot])
@@ -1738,12 +1757,23 @@ func _slot_input(ev: InputEvent, uid: int, src: String) -> void:
 ## 우클릭·두 번 누르기: 그 자리에서 가장 흔히 하는 일을 바로 한다
 func _quick(uid: int, src: String) -> void:
 	match src:
-		"loot": Game.take_loot(uid)
+		"loot":
+			# 가방이 꽉 찼어도 낄 수 있는 더 좋은 물건이면 바로 낀다 (낀 것은 상자 그 자리로)
+			var lit := _find_any(uid, "loot")
+			if not ItemDB.is_loot_only(lit) and _is_upgrade(lit) and Game.find_spot_rot(Game._list("bag"), lit.duplicate(), Game._dims("bag")).x < 0:
+				Game.equip(uid, "loot")
+			else:
+				Game.take_loot(uid)
 		"stash":
 			if inv_mode == "sell":
 				Game.to_sell(uid, "stash")
 			else:
-				Game.from_stash(uid)
+				var sit := _find_any(uid, "stash")
+				if not ItemDB.is_loot_only(sit) and Game.find_spot_rot(Game._list("bag"), sit.duplicate(), Game._dims("bag")).x < 0:
+					Game.equip(uid, "stash")   # 가방이 꽉 찼으면 낀 것과 맞바꾼다
+				else:
+					Game.from_stash(uid)
+		"rune": Game.unrune(uid, "stash" if inv_mode == "stash" else "bag")
 		"equip": Game.unequip(uid)
 		"safe": Game.from_safe()
 		"sell": Game.from_sell(uid)
@@ -1752,8 +1782,10 @@ func _quick(uid: int, src: String) -> void:
 				Game.to_sell(uid, "bag")
 			elif inv_mode == "stash":
 				Game.to_stash(uid)
-			elif not ItemDB.is_valuable(_find_any(uid, "bag")):
+			elif not ItemDB.is_loot_only(_find_any(uid, "bag")):
 				Game.equip(uid)
+			elif ItemDB.is_material(_find_any(uid, "bag")):
+				add_log("영혼 구슬은 낄 수 없습니다. 은신처 모르칸이 각인 재료로 씁니다.", ItemDB.ORB_COLOR)
 			else:
 				add_log("귀중품은 낄 수 없습니다. 은신처 상인에게 팔면 골드가 됩니다.", Color(1.0, 0.85, 0.4))
 	main.sfx.play("item", -8.0)
@@ -1849,6 +1881,11 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 			var sz := ItemDB.size(it)
 			var x := clampi(int(target["gx"]) + int(at.x / CELL) - grab.x, 0, maxi(0, dims.x - sz.x))
 			var y := clampi(int(target["gy"]) + int(at.y / CELL) - grab.y, 0, maxi(0, dims.y - sz.y))
+			if dst == "rune" and not ItemDB.is_rune(it):
+				add_log("룬 판에는 황혼의 룬만 낄 수 있습니다.", Color(1, 0.6, 0.5))
+				_drag_revert()
+				_show_inv()
+				return
 			if src in GRIDS:
 				ok = Game.move_item(uid, src, dst, x, y)
 				if not ok and Game.swap_move(uid, src, dst, x, y):
@@ -1858,7 +1895,7 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 					# 놓은 칸이 막혀 있으면 빈자리를 찾아 넣는다
 					var sp := Game.find_spot(Game._list(dst), it, dims)
 					ok = sp.x >= 0 and Game.move_item(uid, src, dst, sp.x, sp.y)
-				if ok and src == "loot" and dst == "bag" and Game.in_raid():
+				if ok and src == "loot" and (dst == "bag" or dst == "rune") and Game.in_raid():
 					Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
 			elif src == "equip":
 				ok = Game.unequip_to(uid, dst, x, y)
@@ -1871,8 +1908,8 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 		"equip":
 			if src in GRIDS:
 				var tslot := String(target["slot"])
-				if String(it.get("slot", "")) == tslot or (tslot.begins_with("rune") and ItemDB.is_rune(it)):
-					ok = Game.equip(uid, src, tslot if tslot.begins_with("rune") else "")
+				if String(it.get("slot", "")) == tslot:
+					ok = Game.equip(uid, src)
 					if ok:
 						sel_uid = -1
 				else:
@@ -2042,20 +2079,28 @@ func _show_inv() -> void:
 		wp.add_child(wl)
 		colR.add_child(wp)
 		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0, Vector2.ZERO, {"kind": "safe"}))
-		# 황혼의 룬 네 칸
-		_cat_header(lv, "황혼의 룬", "같은 룬은 두 번째부터 절반")
+		# 황혼의 룬 판: 4×2 = 8칸, 룬 모양대로 채운다
+		_cat_header(lv, "황혼의 룬", "%d / %d칸 · 같은 룬은 두 번째부터 절반" % [Game.cells_used("rune"), Game.cells_total("rune")])
 		var rrow := HBoxContainer.new()
-		rrow.add_theme_constant_override("separation", 8)
+		rrow.add_theme_constant_override("separation", 14)
 		rrow.alignment = BoxContainer.ALIGNMENT_CENTER
 		lv.add_child(rrow)
-		for rsl: String in ItemDB.RUNE_SLOTS:
-			rrow.add_child(_slot(eq.get(rsl, {}), "equip", "룬", 62.0, Vector2.ZERO, {"kind": "equip", "slot": rsl}))
+		rrow.add_child(_grid_canvas("rune"))
+		var rsum := Label.new()
+		var rparts: Array[String] = []
+		for rk: Array in [["atk", "공격 +%.1f"], ["def", "방어 +%.1f"], ["hp", "생명 +%.0f"], ["gold", "골드 +%.0f%%"]]:
+			var rv := Game.rune_sum(String(rk[0]))
+			if rv > 0.0:
+				rparts.append(String(rk[1]) % rv)
+		rsum.text = "룬 효과\n" + ("\n".join(rparts) if not rparts.is_empty() else "없음")
+		rsum.custom_minimum_size = Vector2(96, 0)
+		rsum.add_theme_font_size_override("font_size", 13)
+		rsum.add_theme_color_override("font_color", Color(0.8, 0.74, 0.95))
+		rrow.add_child(rsum)
 		var stats := HBoxContainer.new()
 		stats.add_theme_constant_override("separation", 8)
 		lv.add_child(stats)
 		var stat_list: Array = [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())]]
-		if Game.uses_magic() or Game.magic() > 0.0:
-			stat_list.append(["마력", int(Game.magic())])
 		for sv2: Array in stat_list:
 			var sp := PanelContainer.new()
 			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2098,12 +2143,18 @@ func _show_inv() -> void:
 		detail.text = "팔 물건을 아래 「일괄 판매」 칸으로 끌어다 놓고(우클릭·두 번 누르기도 됨) 「모두 판매」를 누르세요.\n창을 닫으면 팔지 않은 물건은 가방으로 돌아갑니다."
 		detail.add_theme_color_override("font_color", C_DIM)
 	elif sel.is_empty():
-		detail.text = ("끌어서 옮기기 · 장비 칸에 놓으면 장착 · 우클릭: 바로 장착/옮기기 · R: 돌리기\n같거나 작은 물건 위에 놓으면 두 물건의 자리가 서로 바뀝니다" if pc_mode else "끌어서 옮기기 · 장비 칸에 놓으면 장착 · 두 번 누르기: 바로 장착/옮기기\n고른 뒤 「회전」으로 돌리기 · 초록 ▲ 는 지금 낀 것보다 좋은 물건")
+		detail.text = ("끌어서 옮기기 · 장비 칸·룬 판에 놓으면 장착 · 우클릭: 바로 장착/옮기기 · R: 돌리기\n같거나 작은 물건 위에 놓으면 두 물건의 자리가 서로 바뀝니다 · 룬 판이 꽉 차면 가장 약한 룬과 바꿔 낍니다" if pc_mode else "끌어서 옮기기 · 장비 칸·룬 판에 놓으면 장착 · 두 번 누르기: 바로 장착/옮기기\n고른 뒤 「회전」으로 돌리기 · 초록 ▲ 는 지금 낀 것보다 좋은 물건")
 		detail.add_theme_color_override("font_color", C_DIM)
 	else:
 		var line2 := "빈 칸을 누르면 그 자리로 옮깁니다."
-		if ItemDB.is_valuable(sel):
+		if ItemDB.is_material(sel):
+			line2 = "모르칸이 소울 랜턴 4단계부터 각인 재료로 씁니다. (가진 영혼 구슬 %d개)" % Game.orbs()
+		elif ItemDB.is_valuable(sel):
 			line2 = "상인에게 팔아 골드로 바꾸는 물건입니다."
+		elif ItemDB.is_rune(sel) and sel_src == "rune":
+			line2 = "룬 판에 낀 룬"
+		elif ItemDB.is_rune(sel):
+			line2 = "룬 판 위 가장 약한 룬보다 좋음 ▲ (장착하면 맞바꿈)" if _is_upgrade(sel) else "룬 판의 룬들보다 약하거나 비슷함"
 		elif sel_src != "equip" and eq.has(sel["slot"]):
 			var diff := ItemDB.power(sel) - ItemDB.power(eq[sel["slot"]])
 			line2 = "착용 중인 %s 보다 %s" % [String(eq[sel["slot"]]["name"]), "좋음 ▲" if diff > 0.0 else ("비슷함" if diff == 0.0 else "약함 ▼")]
@@ -2118,7 +2169,7 @@ func _show_inv() -> void:
 				fr.add_child(_btn("회전 ▶", _rotate_sel.bind(1), 84))
 		match sel_src:
 			"bag":
-				if not ItemDB.is_valuable(sel):
+				if not ItemDB.is_loot_only(sel):
 					fr.add_child(_btn("장착", _equip_sel, 90))
 				if inv_mode == "sell":
 					fr.add_child(_btn("판매 칸으로", _inv_act.bind("to_sell"), 120))
@@ -2133,10 +2184,16 @@ func _show_inv() -> void:
 				elif inv_mode != "loot":
 					fr.add_child(_btn("버리기", _inv_act.bind("discard"), 90))
 			"stash":
+				if not ItemDB.is_loot_only(sel):
+					fr.add_child(_btn("장착", _equip_sel, 90))
 				fr.add_child(_btn("가방으로", _inv_act.bind("from_stash"), 110))
 				fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _inv_act.bind("sell_stash"), 120))
 			"loot":
+				if not ItemDB.is_loot_only(sel):
+					fr.add_child(_btn("바로 장착", _equip_sel, 110))
 				fr.add_child(_btn("가방으로", _inv_act.bind("take_loot"), 110))
+			"rune":
+				fr.add_child(_btn("빼기", _inv_act.bind("unrune"), 90))
 			"sell":
 				fr.add_child(_btn("도로 꺼내기", _inv_act.bind("from_sell"), 120))
 			"safe":
@@ -2161,6 +2218,7 @@ func _inv_act(what: String) -> void:
 		"take_loot": Game.take_loot(sel_uid)
 		"leave_loot": Game.leave_loot(sel_uid)
 		"unequip": Game.unequip(sel_uid)
+		"unrune": Game.unrune(sel_uid, "stash" if inv_mode == "stash" else "bag")
 		"to_sell": Game.to_sell(sel_uid, sel_src)
 		"from_sell": Game.from_sell(sel_uid)
 	sel_uid = -1
@@ -2173,7 +2231,7 @@ func _find_any(uid: int, src: String) -> Dictionary:
 	return {}
 
 func _equip_sel() -> void:
-	Game.equip(sel_uid)
+	Game.equip(sel_uid, sel_src if sel_src in ["bag", "stash", "loot"] else "bag")
 	sel_uid = -1
 	_show_inv()
 
@@ -2759,13 +2817,13 @@ func show_lantern(flash_id := "") -> void:
 	var top := HBoxContainer.new()
 	vb.add_child(top)
 	var sub := Label.new()
-	sub.text = "새긴 각인은 모든 레이더스에게 똑같이 적용되고, 죽어도 사라지지 않습니다."
+	sub.text = "새긴 각인은 모든 레이더스에게 똑같이 적용되고, 죽어도 사라지지 않습니다.  4단계부터는 미궁의 영혼 구슬도 필요합니다."
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.add_theme_color_override("font_color", C_DIM)
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sub)
 	var pill := Label.new()
-	pill.text = "  영혼  %s  " % _comma(Game.souls())
+	pill.text = "  영혼  %s     영혼 구슬  %d  " % [_comma(Game.souls()), Game.orbs()]
 	pill.add_theme_font_override("font", font_b)
 	pill.add_theme_font_size_override("font_size", 18)
 	pill.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0))
@@ -2794,7 +2852,6 @@ func show_lantern(flash_id := "") -> void:
 	var col: Color = lt["color"]
 	var lv := Game.lantern(id)
 	var mx := Game.LANTERN_MAX
-	var locked := Game.lantern_locked(id)
 	var side := PanelContainer.new()
 	side.custom_minimum_size = Vector2(330, 0)
 	side.add_theme_stylebox_override("panel", _box(Color(0.07, 0.085, 0.12, 0.96), 10, C_LINE, 18))
@@ -2854,7 +2911,7 @@ func show_lantern(flash_id := "") -> void:
 		nl.add_theme_color_override("font_color", kc.lightened(0.1) if k == id else Color(0.78, 0.8, 0.86))
 		row.add_child(nl)
 		var vl := Label.new()
-		vl.text = "잠김" if Game.lantern_locked(k) else (String(Game.LANTERN[k]["fmt"]) % Game.lantern_val(k) if Game.lantern(k) > 0 else "-")
+		vl.text = String(Game.LANTERN[k]["fmt"]) % Game.lantern_val(k) if Game.lantern(k) > 0 else "-"
 		vl.add_theme_font_size_override("font_size", 14)
 		vl.add_theme_color_override("font_color", C_TEXT if Game.lantern(k) > 0 else C_DIM)
 		row.add_child(vl)
@@ -2862,15 +2919,17 @@ func show_lantern(flash_id := "") -> void:
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sv.add_child(sp)
 	var cost := Label.new()
-	var enough := Game.souls() >= Game.lantern_cost(id)
-	if locked:
-		cost.text = "마력을 쓰는 레이더스(룬 술사)가 합류하면 열립니다."
-		cost.add_theme_color_override("font_color", C_DIM)
-	elif lv >= mx:
+	var need_orb := Game.lantern_orbs(id)
+	var enough := Game.souls() >= Game.lantern_cost(id) and Game.orbs() >= need_orb
+	if lv >= mx:
 		cost.text = "더 새길 수 없습니다."
 		cost.add_theme_color_override("font_color", C_DIM)
 	else:
 		cost.text = "필요한 영혼  %s   (가진 영혼 %s)" % [_comma(Game.lantern_cost(id)), _comma(Game.souls())]
+		if need_orb > 0:
+			cost.text += "\n필요한 영혼 구슬  %d   (가진 구슬 %d)" % [need_orb, Game.orbs()]
+		elif lv + 1 < Game.ORB_FROM:
+			cost.text += "\n%d단계부터는 영혼 구슬도 필요합니다." % Game.ORB_FROM
 		cost.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0) if enough else Color(1.0, 0.5, 0.45))
 	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cost.add_theme_font_size_override("font_size", 14)
@@ -2878,14 +2937,19 @@ func show_lantern(flash_id := "") -> void:
 	var go := _btn("새기기", _lantern_up.bind(id), 0)
 	go.add_theme_font_override("font", font_b)
 	go.add_theme_font_size_override("font_size", 20)
-	go.disabled = locked or lv >= mx or not enough or Game.in_raid()
+	go.disabled = lv >= mx or not enough or Game.in_raid()
 	sv.add_child(go)
 	# 아래: 모르칸 한마디 + 총 각인 효과 + 닫기
 	var bot := HBoxContainer.new()
 	bot.add_theme_constant_override("separation", 14)
 	vb.add_child(bot)
 	var mk := Label.new()
-	mk.text = "모르칸: " + (String(MORKAN_LINES[randi() % MORKAN_LINES.size()]) if Game.souls() >= 30 else "영혼이 모자라군. 더 깊이 다녀오게.")
+	if Game.souls() < 30:
+		mk.text = "모르칸: 영혼이 모자라군. 더 깊이 다녀오게."
+	elif need_orb > Game.orbs() and lv < mx:
+		mk.text = "모르칸: 여기서부턴 영혼만으론 안 돼. 미궁에서 영혼 구슬을 가져오게. 정예나 무덤지기, 좋은 상자에 잠들어 있지."
+	else:
+		mk.text = "모르칸: " + String(MORKAN_LINES[randi() % MORKAN_LINES.size()])
 	mk.add_theme_font_size_override("font_size", 14)
 	mk.add_theme_color_override("font_color", Color(0.85, 0.8, 0.95))
 	mk.size_flags_horizontal = Control.SIZE_EXPAND_FILL

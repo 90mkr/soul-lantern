@@ -3,9 +3,11 @@ class_name ItemDB
 
 const RARITY_NAMES := ["일반", "고급", "희귀"]
 const RARITY_COLORS := [Color(0.84, 0.84, 0.8), Color(0.42, 0.86, 0.5), Color(0.45, 0.68, 1.0)]
-const SLOT_NAMES := {"rune": "룬", "armor": "갑옷", "helm": "투구", "bag": "가방", "valuable": "귀중품", "weapon": "무기", "shield": "방패"}
+const SLOT_NAMES := {"rune": "룬", "armor": "갑옷", "helm": "투구", "bag": "가방", "valuable": "귀중품", "material": "재료", "weapon": "무기", "shield": "방패"}
 const SLOTS := ["rune", "armor", "helm", "bag"]
-const RUNE_SLOTS := ["rune0", "rune1", "rune2", "rune3"]   # 룬은 네 칸까지 낀다
+## 룬 판: 가로 4 x 세로 2 = 8칸. 룬마다 모양(칸 크기)이 있어 칸이 허락하는 만큼 낀다 (작은 룬이면 8개까지)
+const RUNE_DIMS := Vector2i(4, 2)
+const OLD_RUNE_SLOTS := ["rune0", "rune1", "rune2", "rune3"]   # 예전 네 칸 (저장 파일 옮기기용)
 ## 물건이 가방에서 차지하는 칸 (가로, 세로). 저장 파일에 넣지 않고 그때그때 계산한다.
 const SLOT_SIZE := {"rune": Vector2i(1, 1), "armor": Vector2i(2, 2), "helm": Vector2i(1, 1), "bag": Vector2i(1, 1)}
 const BASE_SIZE := {"bag_satchel": Vector2i(2, 1), "bag_raider": Vector2i(2, 2), "gold_cup": Vector2i(1, 2), "gold_bar": Vector2i(2, 1), "gold_crown": Vector2i(2, 2)}
@@ -23,18 +25,18 @@ const VALUABLES := {
 const VALUABLE_ORDER := ["gold_ring", "gem_ruby", "gold_cup", "gem_sapphire", "gold_bar", "gold_crown"]
 
 
-# ───────── 황혼의 룬: 무기·방패 대신 모든 레이더스가 함께 쓰는 파밍 물건 (네 칸) ─────────
+# ───────── 황혼의 룬: 무기·방패 대신 모든 레이더스가 함께 쓰는 파밍 물건 (룬 판 8칸) ─────────
 ## vals: 등급별(일반·고급·희귀) 효과 / shapes: 등급별 가방 칸 모양 (가로, 세로)
 ## 같은 종류를 여러 개 끼면 두 번째부터는 효과가 절반
 const RUNES := {
-	"rune_destroy": {"name": "파괴의 룬", "stat": "atk", "label": "공격", "fmt": "+%.1f", "vals": [2.0, 3.5, 5.0], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(1, 3)], "w": 30},
-	"rune_arcane": {"name": "비전의 룬", "stat": "mag", "label": "마력", "fmt": "+%.1f", "vals": [2.0, 3.5, 5.0], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(1, 3)], "w": 14},
+	"rune_destroy": {"name": "파괴의 룬", "stat": "atk", "label": "공격", "fmt": "+%.1f", "vals": [2.0, 3.5, 5.0], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(1, 3)], "w": 40},
 	"rune_guard": {"name": "수호의 룬", "stat": "def", "label": "방어", "fmt": "+%.1f", "vals": [1.5, 2.5, 3.5], "shapes": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2)], "w": 24},
 	"rune_life": {"name": "생명의 룬", "stat": "hp", "label": "생명", "fmt": "+%.0f", "vals": [12.0, 20.0, 30.0], "shapes": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2)], "w": 22},
 	"rune_fortune": {"name": "행운의 룬", "stat": "gold", "label": "줍는 골드", "fmt": "+%.0f%%", "vals": [5.0, 8.0, 12.0], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(3, 1)], "w": 10},
 }
-const RUNE_ORDER := ["rune_destroy", "rune_arcane", "rune_guard", "rune_life", "rune_fortune"]
-## 레이더스 고유 무기: 바꾸거나 잃지 않는다 (강화는 소울 랜턴 공격·마력 각인)
+const RUNE_ORDER := ["rune_destroy", "rune_guard", "rune_life", "rune_fortune"]
+## 마력은 없앴다 (2026-12-01): 모든 레이더스가 공격력 하나로 강해진다. 옛 비전의 룬 → 파괴의 룬
+## 레이더스 고유 무기: 바꾸거나 잃지 않는다 (강화는 소울 랜턴 공격 각인)
 const HERO_WEAPON := {
 	"knight": {"name": "기사의 검과 방패", "atk": 5.0, "def": 2.0},
 	"barbarian": {"name": "전투 도끼", "atk": 6.5, "def": 0.0},
@@ -49,7 +51,7 @@ static func make_rune(base_id: String, rarity: int, uid: int) -> Dictionary:
 	var r: Dictionary = RUNES[base_id]
 	var rr := clampi(rarity, 0, 2)
 	var it := {"uid": uid, "base": base_id, "name": r["name"], "slot": "rune", "rarity": rr, "ilvl": 1,
-		"atk": 0.0, "def": 0.0, "hp": 0.0, "mag": 0.0, "gold": 0.0}
+		"atk": 0.0, "def": 0.0, "hp": 0.0, "gold": 0.0}
 	it[String(r["stat"])] = float(r["vals"][rr])
 	return it
 
@@ -64,9 +66,11 @@ static func random_rune(rarity: int, uid: int) -> Dictionary:
 			return make_rune(k, rarity, uid)
 	return make_rune("rune_destroy", rarity, uid)
 
-## 옛 무기·방패를 같은 등급의 룬으로 바꾼다 (저장 파일 옮기기)
+## 옛 무기·방패·비전의 룬을 같은 등급의 룬으로 바꾼다 (저장 파일 옮기기)
 static func convert_old(it: Dictionary) -> Dictionary:
 	var sl := String(it.get("slot", ""))
+	if String(it.get("base", "")) == "rune_arcane":
+		return make_rune("rune_destroy", int(it.get("rarity", 0)), int(it["uid"]))
 	if sl == "weapon":
 		return make_rune("rune_destroy", int(it.get("rarity", 0)), int(it["uid"]))
 	if sl == "shield":
@@ -75,6 +79,22 @@ static func convert_old(it: Dictionary) -> Dictionary:
 
 static func is_valuable(it: Dictionary) -> bool:
 	return String(it.get("slot", "")) == "valuable"
+
+# ───────── 재료: 낄 수 없고, 은신처에서 쓰는 물건 ─────────
+## 영혼 구슬: 소울 랜턴 4단계부터 각인에 들어가는 재료. 미궁에서만 나오고, 가지고 탈출해야 쓸 수 있다
+const ORB_COLOR := Color(0.78, 0.6, 1.0)
+static func is_material(it: Dictionary) -> bool:
+	return String(it.get("slot", "")) == "material"
+
+## 낄 수 없는 물건 (귀중품·재료)
+static func is_loot_only(it: Dictionary) -> bool:
+	return is_valuable(it) or is_material(it)
+
+static func make_orb(uid: int) -> Dictionary:
+	return {"uid": uid, "base": "soul_orb", "name": "영혼 구슬", "slot": "material", "rarity": 2, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0}
+
+static func is_orb(it: Dictionary) -> bool:
+	return String(it.get("base", "")) == "soul_orb"
 
 ## 귀중품 하나 뽑기. good: 좋은 물건 배율(층·출격 배율) — 높을수록 비싼 것이 잘 나온다
 static func random_valuable(uid: int, good := 1.0) -> Dictionary:
@@ -129,7 +149,7 @@ const BASES := {
 const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
 const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag", "bag_satchel": "bag", "bag_raider": "bag",
-	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "rune_arcane": "rune_arcane", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown"}
+	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown"}
 
 static func icon(it: Dictionary) -> String:
 	return String(ICONS.get(String(it.get("base", "")), "book"))
@@ -168,6 +188,8 @@ static func random_drop(ilvl: int, uncommon_chance: float, uid: int, rare_chance
 
 static func stat_text(it: Dictionary) -> String:
 	var parts: Array[String] = []
+	if is_orb(it):
+		return "재료 · 소울 랜턴 4단계부터 각인에 필요  (가방·창고·안전 주머니에 있으면 모르칸이 씀)"
 	if is_valuable(it):
 		var vs := size(it)
 		return "귀중품 · 상인에게 팔면 %d 골드  크기 %d×%d" % [sell_price(it), vs.x, vs.y]
@@ -189,19 +211,25 @@ static func stat_text(it: Dictionary) -> String:
 	return "  ".join(parts)
 
 static func title(it: Dictionary) -> String:
+	if is_material(it):
+		return "[재료] %s" % it["name"]
 	if is_valuable(it):
 		return "[귀중품] %s" % it["name"]
 	return "[%s] %s" % [RARITY_NAMES[clampi(int(it["rarity"]), 0, 2)], it["name"]]
 
 static func color(it: Dictionary) -> Color:
+	if is_material(it):
+		return ORB_COLOR
 	return RARITY_COLORS[clampi(int(it["rarity"]), 0, 2)]
 
 static func power(it: Dictionary) -> float:
 	if is_rune(it):
-		return float(it.get("atk", 0)) * 4.0 + float(it.get("mag", 0)) * 4.0 + float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.6 + float(it.get("gold", 0)) * 1.5
+		return float(it.get("atk", 0)) * 4.0 + float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.6 + float(it.get("gold", 0)) * 1.5
 	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(bag_rows(it)) * 14.0
 
 static func sell_price(it: Dictionary) -> int:
+	if is_material(it):
+		return 15
 	if is_valuable(it):
 		return int(it.get("value", 50))
 	return int(4 + power(it) * ([1.0, 1.5, 2.5][clampi(int(it["rarity"]), 0, 2)] as float))

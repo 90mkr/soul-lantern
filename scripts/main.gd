@@ -567,6 +567,9 @@ func extract() -> void:
 			vgold += ItemDB.sell_price(vb)
 	if vals > 0:
 		txt += "\n가져온 귀중품  %d개 (상인에게 팔면 %d 골드)" % [vals, vgold]
+	var orb_n := (Game.p["bag"] as Array).filter(func(o: Dictionary) -> bool: return ItemDB.is_orb(o)).size()
+	if orb_n > 0:
+		txt += "\n가져온 영혼 구슬  %d개 (가진 구슬 %d · 랜턴 4단계부터 재료)" % [orb_n, Game.orbs()]
 	if lvs > 0:
 		txt += "\n\n메인 레벨이 %d 올랐습니다! 능력 포인트 %d개를 쓸 수 있습니다." % [lvs, Game.skill_points()]
 	var opts: Array = [["확인", Callable()]]
@@ -595,6 +598,9 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	# 귀중품: 상자 등급이 좋을수록 잘 들어 있다
 	if randf() < minf(0.9, [0.1, 0.2, 0.4][tier] * sqrt(dm)):
 		Game.fill_loot(items, ItemDB.random_valuable(Game.next_uid(), dm * (1.0 + float(tier))))
+	# 영혼 구슬 (소울 랜턴 4단계부터 재료): 나무 4% · 고급 12% · 희귀 35%, 깊을수록 조금 더
+	if randf() < minf(0.8, [0.04, 0.12, 0.35][tier] * sqrt(dm)):
+		Game.fill_loot(items, ItemDB.make_orb(Game.next_uid()))
 	for i in cnt:
 		Game.fill_loot(items, ItemDB.random_drop(lv, clampf([0.12, 0.5, 0.6][tier] * dm, 0.0, 0.95), Game.next_uid(), clampf([0.0, 0.04, 0.35][tier] * dm, 0.0, 0.8)))
 	return items
@@ -869,6 +875,8 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("potion", m.position, 1)
 		if randf() < minf(0.45, 0.12 * sqrt(Game.depth_mult())):
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
+		if not m.no_soul and not m.respawn and randf() < minf(0.35, 0.1 * sqrt(Game.depth_mult())):
+			spawn_drop("item", m.position, 0, ItemDB.make_orb(Game.next_uid()))   # 정예: 영혼 구슬 10%
 		add_shake(0.2)
 		return
 	var g: Array = tt["gold"]
@@ -880,6 +888,8 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.6, Game.next_uid(), clampf((0.3 if m.mega else 0.1) * Game.depth_mult(), 0.0, 0.8)))
 		for i in 2:
 			spawn_drop("potion", m.position, 1)
+		for i in (2 if m.mega else 1):
+			spawn_drop("item", m.position, 0, ItemDB.make_orb(Game.next_uid()))   # 무덤지기: 영혼 구슬 1개 (성난 무덤지기 2개)
 		for i in (2 if m.mega else 1):
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 2.0))
 		add_shake(0.5)
@@ -1222,13 +1232,16 @@ func _pickup(d: Drop) -> void:
 			var eq: Dictionary = Game.p["equip"]
 			var free_slot := ""
 			if ItemDB.is_rune(it):
-				for rs: String in ItemDB.RUNE_SLOTS:
-					if not eq.has(rs):
-						free_slot = rs
-						break
+				# 룬 판에 빈자리가 있으면 바로 낀다
+				if Game.find_spot_rot(Game._list("rune"), it, ItemDB.RUNE_DIMS).x >= 0:
+					free_slot = "rune"
 			elif ItemDB.SLOTS.has(String(it["slot"])) and not eq.has(it["slot"]):
 				free_slot = String(it["slot"])
-			if free_slot != "":
+			if free_slot == "rune":
+				Game._place("rune", it)
+				Game.changed.emit()
+				Game.message.emit("%s 획득 · 룬 판에 바로 꼈습니다." % ItemDB.title(it), ItemDB.color(it))
+			elif free_slot != "":
 				eq[free_slot] = it
 				Game.changed.emit()
 				Game.message.emit("%s 획득 · 바로 장착했습니다." % ItemDB.title(it), ItemDB.color(it))
@@ -1239,7 +1252,10 @@ func _pickup(d: Drop) -> void:
 					Game.message.emit("가방에 자리가 없습니다. (B: 칸 정리·버리기)", Color(1, 0.6, 0.5))
 				return
 			elif Game.add_item(it):
-				Game.message.emit("%s 획득" % ItemDB.title(it), ItemDB.color(it))
+				if ItemDB.is_orb(it):
+					Game.message.emit("영혼 구슬 획득! 가지고 탈출하면 모르칸이 랜턴 각인에 씁니다.", ItemDB.ORB_COLOR)
+				else:
+					Game.message.emit("%s 획득" % ItemDB.title(it), ItemDB.color(it))
 			else:
 				return
 			sfx.play("item", -3.0)
@@ -2214,19 +2230,15 @@ func _autotest() -> void:
 		hud.sel_uid = tu
 		hud.sel_src = "bag"
 		hud.drag = {"uid": tu, "src": "bag", "rot0": int(tw.get("rot", 0)), "grab": Vector2i.ZERO}
-		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "equip", "slot": "rune2"})
-		print("T drag-equip rune2=", Game.p["equip"].has("rune2") and int((Game.p["equip"]["rune2"] as Dictionary)["uid"]) == tu, " bag=", bag0.size())
+		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "grid", "src": "rune", "gx": 2, "gy": 0})
+		print("T drag-equip rune-board=", Game._list("rune").has(tw), " at=", tw.get("gx"), ",", tw.get("gy"), " bag=", bag0.size())
 		hud.sel_uid = tu
-		hud.sel_src = "equip"
-		hud.drag = {"uid": tu, "src": "equip", "rot0": 0, "grab": Vector2i.ZERO}
+		hud.sel_src = "rune"
+		hud.drag = {"uid": tu, "src": "rune", "rot0": int(tw.get("rot", 0)), "grab": Vector2i.ZERO}
 		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "grid", "src": "bag", "gx": 4, "gy": 0})
-		print("T drag-unequip inbag=", Game.find_bag(tu) >= 0, " at=", tw.get("gx"), ",", tw.get("gy"), " rune2_slot=", Game.p["equip"].has("rune2"))
+		print("T drag-unequip inbag=", Game.find_bag(tu) >= 0, " at=", tw.get("gx"), ",", tw.get("gy"), " runes=", Game._list("rune").size())
 		hud._quick(tu, "bag")
-		var qe := false
-		for rs: String in ItemDB.RUNE_SLOTS:
-			if Game.p["equip"].has(rs) and int((Game.p["equip"][rs] as Dictionary)["uid"]) == tu:
-				qe = true
-		print("T quick-equip=", qe)
+		print("T quick-equip=", Game._list("rune").has(tw))
 		if bag0.size() > 0:
 			var su := int(bag0[0]["uid"])
 			hud.sel_uid = su
@@ -2540,14 +2552,62 @@ func _lanterntest() -> void:
 	Game.p["equip"] = {"weapon": {"uid": 901, "base": "sword_worn", "name": "낡은 검", "slot": "weapon", "rarity": 0, "ilvl": 1, "atk": 4.0, "def": 0.0, "hp": 0.0},
 		"shield": {"uid": 902, "base": "shield_wood", "name": "나무 방패", "slot": "shield", "rarity": 0, "ilvl": 1, "atk": 0.0, "def": 2.0, "hp": 0.0}}
 	Game.p["bag"] = [{"uid": 903, "base": "sword_steel", "name": "강철 검", "slot": "weapon", "rarity": 1, "ilvl": 2, "atk": 9.0, "def": 0.0, "hp": 0.0, "gx": 0, "gy": 0}]
+	# 옛 저장 흉내: 룬 네 칸 시절 + 비전의 룬 + 마력 각인
+	Game.p.erase("runes")
+	Game.p["equip"]["rune2"] = {"uid": 904, "base": "rune_arcane", "name": "비전의 룬", "slot": "rune", "rarity": 2, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0, "mag": 5.0, "gold": 0.0}
+	Game.p["lantern"] = {"mag": 0}
 	Game._migrate()
 	var eqn: Array = []
 	for k in Game.p["equip"]:
 		eqn.append("%s=%s" % [k, Game.p["equip"][k]["name"]])
-	print("T rune-migrate equip=", eqn, " bag=", (Game.p["bag"] as Array).map(func(b): return "%s %s" % [b["name"], ItemDB.size(b)]))
-	# 같은 룬 두 번째부터 절반
-	Game.p["equip"]["rune2"] = ItemDB.make_rune("rune_destroy", 2, Game.next_uid())
+	print("T rune-migrate equip=", eqn, " runes=", Game._list("rune").map(func(b): return "%s %s@%d,%d" % [b["name"], ItemDB.size(b), b["gx"], b["gy"]]), " bag=", (Game.p["bag"] as Array).map(func(b): return "%s %s" % [b["name"], ItemDB.size(b)]), " lantern=", Game.p["lantern"])
+	# 같은 룬 두 번째부터 절반: 지금 판 = 파괴(일반 2) + 수호 + 파괴(희귀 5, 옛 비전)
 	print("T rune-stack atk_sum=", Game._equip_sum("atk"), " (희귀5 + 일반2의 절반 1 = 6)")
+	# 룬 판 8칸: 1×1 룬이면 8개까지
+	Game.p["runes"] = []
+	var n8 := 0
+	for i in 9:
+		var r1 := ItemDB.make_rune("rune_life", 0, Game.next_uid())
+		if Game._place("rune", r1):
+			n8 += 1
+	print("T rune-board 1x1 fits=", n8, " (8)")
+	# 꽉 찬 판에 2×2 룬 끼기 → 실패, 1×1 룬 끼기 → 가장 약한 것과 맞바꿈
+	Game.p["bag"] = []
+	var big := ItemDB.make_rune("rune_guard", 2, Game.next_uid())
+	Game._place("bag", big)
+	var okb := Game.equip(int(big["uid"]))
+	print("T full-board big2x2=", okb, " runes=", Game._list("rune").size(), " bag=", (Game.p["bag"] as Array).map(func(b): return b["name"]))
+	# 상자에서 바로 끼기: 가방이 꽉 차도 밀려난 룬은 상자 쪽으로
+	Game.p["runes"] = []
+	for i in 8:
+		Game._place("rune", ItemDB.make_rune("rune_life", 0, Game.next_uid()))
+	Game.p["bag"] = []
+	while Game._place("bag", ItemDB.random_valuable(Game.next_uid())):
+		pass
+	Game.loot = []
+	var lr := ItemDB.make_rune("rune_destroy", 2, Game.next_uid())
+	Game.fill_loot(Game.loot, lr)
+	var okl := Game.equip(int(lr["uid"]), "loot")
+	print("T loot-rune bagfull equip=", okl, " on_board=", Game._list("rune").has(lr), " loot=", Game.loot.map(func(b): return b["name"]))
+	# 갑옷: 가방 꽉 참 + 상자의 더 좋은 갑옷 → 맞바꿈 / 창고 갑옷 → 맞바꿈
+	var la := ItemDB.make("armor_chain", 1, 3, Game.next_uid())
+	Game.loot = []
+	Game.fill_loot(Game.loot, la)
+	var oka := Game.equip(int(la["uid"]), "loot")
+	print("T loot-armor bagfull equip=", oka, " worn=", Game.p["equip"]["armor"]["name"], " loot=", Game.loot.map(func(b): return b["name"]))
+	Game.p["stash"] = []
+	var sa := ItemDB.make("helm_iron", 1, 2, Game.next_uid())
+	Game._place("stash", sa)
+	Game.p["equip"]["helm"] = ItemDB.make("helm_hood", 0, 1, Game.next_uid())
+	var okh := Game.equip(int(sa["uid"]), "stash")
+	print("T stash-helm bagfull equip=", okh, " worn=", Game.p["equip"]["helm"]["name"], " stash=", (Game.p["stash"] as Array).map(func(b): return b["name"]))
+	Game.p["stash"] = []
+	Game.loot = []
+	Game.p["runes"] = []
+	Game._place("rune", ItemDB.make_rune("rune_destroy", 0, Game.next_uid()))
+	Game._place("rune", ItemDB.make_rune("rune_destroy", 2, Game.next_uid()))
+	Game.p["bag"] = []
+	print("T stack2 atk_sum=", Game._equip_sum("atk"), " (6)")
 	print("T migrate lantern=", Game.p["lantern"], " skills=", Game.p["skills"], " points=", Game.skill_points(), " (level 9 → 8, used oil1, moved 6 → 1)")
 	print("T stats atk=%.2f hp=%d def=%.1f" % [Game.atk(), int(Game.max_hp()), Game.defense()])
 	start_game()
@@ -2570,7 +2630,19 @@ func _lanterntest() -> void:
 	hud.show_lantern("atk")
 	await _wait(0.25)
 	await _shot("k3_imprint")
-	print("T up ok=", ok, " souls ", c0, "->", Game.souls(), " atk_lv=", Game.lantern("atk"), " mag_locked=", Game.lantern_locked("mag"), " up_mag=", Game.lantern_up("mag"))
+	print("T up ok=", ok, " souls ", c0, "->", Game.souls(), " atk_lv=", Game.lantern("atk"))
+	# 4단계부터 영혼 구슬
+	Game.p["souls"] = 5000
+	Game.p["lantern"]["atk"] = 3
+	var no_orb := Game.lantern_up("atk")
+	Game._place("stash", ItemDB.make_orb(Game.next_uid()))
+	Game._place("bag", ItemDB.make_orb(Game.next_uid()))
+	print("T orb need lv4=", Game.orbs_for(4), " lv6=", Game.orbs_for(6), " lv10=", Game.orbs_for(10), " sum4-10=", range(4, 11).reduce(func(a, n): return a + Game.orbs_for(n), 0), " have=", Game.orbs())
+	var with_orb := Game.lantern_up("atk")
+	print("T lv4 without orb=", no_orb, " with orb=", with_orb, " atk_lv=", Game.lantern("atk"), " orbs left=", Game.orbs())
+	hud.show_lantern()
+	await _wait(0.3)
+	await _shot("k4_orb")
 	hud._lv_sel = "hp"
 	hud.show_lantern()
 	await _wait(0.3)

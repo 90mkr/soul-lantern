@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://buvtcnw3cf661"
-path="res://.godot/imported/rune_arcane.png-2e4699ffe8a5608265c63cd569987535.ctex"
+uid="uid://bwb7nx8s4u6o3"
+path="res://.godot/imported/soul_orb.png-aeef96567ea8cddfe686a173cd9f7012.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/rune_arcane.png"
-dest_files=["res://.godot/imported/rune_arcane.png-2e4699ffe8a5608265c63cd569987535.ctex"]
+source_file="res://assets/icons/soul_orb.png"
+dest_files=["res://.godot/imported/soul_orb.png-aeef96567ea8cddfe686a173cd9f7012.ctex"]
 
 [params]
 

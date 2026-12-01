@@ -84,15 +84,15 @@ func skill_reset() -> bool:
 
 # ───────── 소울 랜턴: 영혼으로 새기는 영구 강화 (모든 레이더스 공용). 영혼 제련사 모르칸이 새겨 준다 ─────────
 ## 수치는 옛 메인 전투 능력과 같은 공식: 1단계 효과 × 단계마다 1.15배 복리, 10단계까지
-const LANTERN_ORDER := ["atk", "mag", "def", "hp"]
+const LANTERN_ORDER := ["atk", "def", "hp"]   # 마력 각인은 없앴다 (공격 하나로 통합)
 const LANTERN := {
 	"atk": {"name": "공격 각인", "stat": "공격력", "on": "고유 무기", "base": 5.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "swords"},
-	"mag": {"name": "마력 각인", "stat": "마력", "on": "고유 무기", "base": 5.0, "fmt": "+%.0f%%", "color": Color(0.68, 0.5, 0.95), "icon": "flame"},
 	"def": {"name": "방어 각인", "stat": "방어", "on": "몸", "base": 1.0, "fmt": "+%.1f", "color": Color(0.42, 0.62, 0.92), "icon": "shield"},
 	"hp": {"name": "생명 각인", "stat": "최대 생명", "on": "몸", "base": 10.0, "fmt": "+%.0f", "color": Color(0.42, 0.78, 0.55), "icon": "heart"},
 }
 const LANTERN_MAX := 10
 const LANTERN_COST := 30        # n단계로 올리는 값 = 30 × n 영혼
+const ORB_FROM := 4             # 이 단계부터는 영혼 구슬도 넣어야 새겨진다 (1~3단계는 영혼만)
 # 영혼 얻기 (탈출해야 확정, 죽으면 이번 판 영혼 0)
 const SOUL_NORMAL := 1
 const SOUL_ELITE := 5
@@ -112,11 +112,39 @@ func lantern_val(id: String) -> float:
 func lantern_cost(id: String) -> int:
 	return LANTERN_COST * (lantern(id) + 1)
 
-## 마력 각인은 마력을 쓰는 레이더스(룬 술사)가 들어오기 전까지 잠겨 있다
-func lantern_locked(id: String) -> bool:
-	return id == "mag" and not uses_magic()
+## n단계로 올릴 때 드는 영혼 구슬: 4·5단계 1개, 6·7단계 2개, 8·9단계 3개, 10단계 4개 (한 각인 다 새기면 16개)
+func orbs_for(n: int) -> int:
+	return 0 if n < ORB_FROM else ceili(float(n - ORB_FROM + 1) / 2.0)
 
-func uses_magic() -> bool:
+func lantern_orbs(id: String) -> int:
+	return orbs_for(lantern(id) + 1)
+
+## 가진 영혼 구슬: 창고·가방·안전 주머니에 있는 것 전부 (출격 중 가방 속 것은 아직 내 것이 아니므로 은신처에서만 셈)
+func orbs() -> int:
+	var n := 0
+	for src: String in ["stash", "bag"]:
+		for it: Dictionary in _list(src):
+			if ItemDB.is_orb(it):
+				n += 1
+	if ItemDB.is_orb(p.get("safe", {})):
+		n += 1
+	return n
+
+## 영혼 구슬 쓰기: 창고 → 가방 → 안전 주머니 순서
+func _use_orbs(n: int) -> void:
+	for src: String in ["stash", "bag"]:
+		var lst := _list(src)
+		for it: Dictionary in lst.duplicate():
+			if n <= 0:
+				return
+			if ItemDB.is_orb(it):
+				lst.erase(it)
+				n -= 1
+	if n > 0 and ItemDB.is_orb(p.get("safe", {})):
+		p["safe"] = {}
+
+## (예전 마력 각인 자리) 잠긴 각인 없음
+func lantern_locked(_id: String) -> bool:
 	return false
 
 func souls() -> int:
@@ -133,15 +161,16 @@ func add_raid_souls(n: int) -> void:
 ## 지금 새길 수 있는 각인이 하나라도 있나
 func can_any_lantern() -> bool:
 	for id: String in LANTERN_ORDER:
-		if not lantern_locked(id) and lantern(id) < LANTERN_MAX and souls() >= lantern_cost(id):
+		if lantern(id) < LANTERN_MAX and souls() >= lantern_cost(id) and orbs() >= lantern_orbs(id):
 			return true
 	return false
 
 ## 각인 새기기: 성공하면 true
 func lantern_up(id: String) -> bool:
-	if in_raid() or lantern_locked(id) or lantern(id) >= LANTERN_MAX or souls() < lantern_cost(id):
+	if in_raid() or lantern(id) >= LANTERN_MAX or souls() < lantern_cost(id) or orbs() < lantern_orbs(id):
 		return false
 	var hp_before := max_hp()
+	_use_orbs(lantern_orbs(id))
 	p["souls"] = souls() - lantern_cost(id)
 	if not p.has("lantern"):
 		p["lantern"] = {}
@@ -329,8 +358,12 @@ func perk(id: String) -> int:
 func run_level() -> int:
 	return int(raid.get("rlv", 1))
 
+## 미궁 레벨 경험치 통: 레벨마다 25%씩 커진다 (복리) + 레벨마다 10씩 더
+## 1→2: 60 · 5→6: 186 · 10→11: 535 (예전 40+25씩 늘던 것보다 10레벨까지 약 45% 느림, 그 뒤로 점점 더 느려짐)
+const RUN_EXP_BASE := 60.0
+const RUN_EXP_GROW := 1.25
 func run_exp_need() -> float:
-	return 40.0 + 25.0 * float(run_level() - 1)
+	return roundf(RUN_EXP_BASE * pow(RUN_EXP_GROW, float(run_level() - 1)) + 10.0 * float(run_level() - 1))
 
 func add_run_exp(n: float) -> void:
 	if not in_raid():
@@ -433,6 +466,8 @@ func return_sell() -> void:
 	save()
 
 func _dims(src: String) -> Vector2i:
+	if src == "rune":
+		return ItemDB.RUNE_DIMS
 	if src == "sell":
 		return SELL_DIMS
 	if src == "loot":
@@ -440,6 +475,10 @@ func _dims(src: String) -> Vector2i:
 	return Vector2i(STASH_W, stash_rows()) if src == "stash" else Vector2i(GRID_W, bag_rows())
 
 func _list(src: String) -> Array:
+	if src == "rune":
+		if not p.has("runes"):
+			p["runes"] = []
+		return p["runes"]
 	if src == "sell":
 		return sell_items
 	if src == "loot":
@@ -534,7 +573,13 @@ func find_spot_rot(list: Array, it: Dictionary, dims: Vector2i) -> Vector2i:
 			it["rot"] = old_rot
 	return sp
 
+## 그 칸판에 놓을 수 있는 물건인가: 룬 판에는 룬만
+func accepts(src: String, it: Dictionary) -> bool:
+	return ItemDB.is_rune(it) if src == "rune" else true
+
 func _place(src: String, it: Dictionary) -> bool:
+	if not accepts(src, it):
+		return false
 	var list := _list(src)
 	var sp := find_spot_rot(list, it, _dims(src))
 	if sp.x < 0:
@@ -557,6 +602,8 @@ func move_item(uid: int, from: String, to: String, x: int, y: int) -> bool:
 	if idx < 0:
 		return false
 	var it: Dictionary = fl[idx]
+	if not accepts(to, it):
+		return false
 	if not fits(_list(to), it, x, y, _dims(to), uid if from == to else -1):
 		return false
 	if from != to:
@@ -575,7 +622,7 @@ func swap_move(uid: int, from: String, to: String, x: int, y: int) -> bool:
 	for o: Dictionary in fl:
 		if int(o["uid"]) == uid:
 			it = o
-	if it.is_empty():
+	if it.is_empty() or not accepts(to, it):
 		return false
 	var tl := _list(to)
 	var d := _dims(to)
@@ -592,6 +639,8 @@ func swap_move(uid: int, from: String, to: String, x: int, y: int) -> bool:
 		if x < ox + os.x and ox < x + sz.x and y < oy + os.y and oy < y + sz.y:
 			if os.x * os.y > sz.x * sz.y:
 				return false   # 더 큰 물건은 밀어내지 못한다
+			if not accepts(from, o):
+				return false   # 룬 판으로 룬 아닌 것이 밀려 들어가면 안 된다
 			hit.append(o)
 	if hit.is_empty():
 		return false
@@ -775,6 +824,20 @@ func _migrate() -> void:
 	if eq0.has("shield"):
 		eq0["rune1" if not eq0.has("rune1") else "rune3"] = ItemDB.convert_old(eq0["shield"])
 		eq0.erase("shield")
+	# 룬 네 칸 → 룬 판(4×2 격자). 판에 안 들어가는 것은 가방, 그다음 창고로
+	if not p.has("runes"):
+		p["runes"] = []
+	for i in (p["runes"] as Array).size():
+		p["runes"][i] = ItemDB.convert_old(p["runes"][i])
+	for rs: String in ItemDB.OLD_RUNE_SLOTS:
+		if eq0.has(rs):
+			var ro: Dictionary = ItemDB.convert_old(eq0[rs])
+			eq0.erase(rs)
+			if not _place("rune", ro) and not _place("bag", ro):
+				_place("stash", ro)
+	# 마력 각인은 없앴다 (마력 쓰는 영웅이 없어 잠겨 있었으므로 새긴 것은 없음)
+	if p.has("lantern"):
+		(p["lantern"] as Dictionary).erase("mag")
 	if not p.has("hero"):
 		p["hero"] = "rogue" if int(p.get("gender", 0)) == 1 else "knight"
 	if not p.has("stash"):
@@ -854,7 +917,7 @@ func die_in_raid() -> Dictionary:
 	var r := raid.duplicate()
 	var lost_items := (p["bag"] as Array).size()
 	var eq: Dictionary = p["equip"]
-	lost_items += eq.size()
+	lost_items += eq.size() + (p.get("runes", []) as Array).size()
 	r["lost_items"] = lost_items
 	r["lost_potions"] = int(p["potions"])
 	r["lost_souls"] = int(raid.get("souls", 0))   # 이번 판 영혼은 전부 잃는다 (확정된 영혼·각인은 그대로)
@@ -865,6 +928,7 @@ func die_in_raid() -> Dictionary:
 	r["lost_exp"] = roundf(before - float(p["exp"]))
 	p["bag"] = []
 	p["equip"] = {}
+	p["runes"] = []
 	p["potions"] = 0
 	_give_basic_gear()
 	p["hp"] = max_hp()
@@ -1013,11 +1077,11 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "safe": {}, "skills": {}, "bag_up": 0, "stash_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
-		"bag": [], "equip": {}, "best_floor": 0, "lantern": {}, "souls": 0,
+		"bag": [], "equip": {}, "runes": [], "best_floor": 0, "lantern": {}, "souls": 0,
 	}
 	var eq: Dictionary = p["equip"]
 	eq["armor"] = ItemDB.make("armor_leather", 0, 1, next_uid())
-	eq["rune0"] = ItemDB.make_rune("rune_destroy", 0, next_uid())
+	_place("rune", ItemDB.make_rune("rune_destroy", 0, next_uid()))
 	p["hp"] = max_hp()
 	has_character = true
 	save()
@@ -1035,11 +1099,18 @@ func level() -> int:
 	return int(p.get("level", 1))
 
 func _equip_sum(key: String) -> float:
+	var all: Array = (p.get("equip", {}) as Dictionary).values()
+	all.append_array(p.get("runes", []))
+	return _sum_items(all, key)
+
+## 룬 판에 낀 룬만의 합 (같은 종류 두 번째부터 절반 적용)
+func rune_sum(key: String) -> float:
+	return _sum_items(p.get("runes", []), key)
+
+func _sum_items(all: Array, key: String) -> float:
 	var s := 0.0
-	var eq: Dictionary = p.get("equip", {})
 	var rune_vals := {}   # 룬 종류별 값들 (같은 종류 두 번째부터 절반)
-	for slot in eq:
-		var it: Variant = eq[slot]
+	for it: Variant in all:
 		if typeof(it) != TYPE_DICTIONARY:
 			continue
 		if ItemDB.is_rune(it):
@@ -1060,10 +1131,6 @@ func _equip_sum(key: String) -> float:
 ## 지금 고른 레이더스의 고유 무기
 func hero_weapon() -> Dictionary:
 	return ItemDB.HERO_WEAPON.get(String(p.get("hero", "knight")), ItemDB.HERO_WEAPON["knight"])
-
-## 마력: 마력을 쓰는 레이더스(룬 술사)용. 지금은 룬·각인 수치만 쌓인다
-func magic() -> float:
-	return (_equip_sum("mag")) * (1.0 + 0.01 * lantern_val("mag"))
 
 func max_hp() -> float:
 	return roundf((100.0 + _equip_sum("hp") + roundf(lantern_val("hp")) + 20.0 * float(perk("vital"))) * tox_hp_mult())
@@ -1118,8 +1185,20 @@ func find_bag(uid: int) -> int:
 			return i
 	return -1
 
+## 룬 판 → 다른 칸판(가방·창고)으로 빼기 (빈자리 자동)
+func unrune(uid: int, dst := "bag") -> bool:
+	for it: Dictionary in _list("rune"):
+		if int(it["uid"]) == uid:
+			for d2: String in ([dst, "bag"] if dst != "bag" else ["bag"]):
+				var sp := find_spot_rot(_list(d2), it, _dims(d2))
+				if sp.x >= 0:
+					return move_item(uid, "rune", d2, sp.x, sp.y)
+			message.emit("가방에 자리가 없습니다.", Color(1, 0.6, 0.5))
+			return false
+	return false
+
 ## 장착. src: 물건이 있는 곳(가방·창고·상자). 끼고 있던 것은 그 자리로 돌아간다
-func equip(uid: int, src := "bag", target_slot := "") -> bool:
+func equip(uid: int, src := "bag", _target_slot := "") -> bool:
 	var list := _list(src)
 	var i := -1
 	for j in list.size():
@@ -1131,18 +1210,13 @@ func equip(uid: int, src := "bag", target_slot := "") -> bool:
 	var eq: Dictionary = p["equip"]
 	var slot: String = it["slot"]
 	if not ItemDB.SLOTS.has(slot):
-		message.emit("%s은(는) 낄 수 없습니다. 상인에게 팔면 골드가 됩니다." % String(it["name"]), Color(1.0, 0.85, 0.4))
+		if ItemDB.is_material(it):
+			message.emit("%s은(는) 낄 수 없습니다. 은신처 모르칸에게 가져가면 각인 재료로 씁니다." % String(it["name"]), ItemDB.ORB_COLOR)
+		else:
+			message.emit("%s은(는) 낄 수 없습니다. 상인에게 팔면 골드가 됩니다." % String(it["name"]), Color(1.0, 0.85, 0.4))
 		return false
 	if slot == "rune":
-		# 룬은 네 칸: 고른 칸 → 빈 칸 → 첫 칸과 바꿔 끼기
-		if target_slot.begins_with("rune"):
-			slot = target_slot
-		else:
-			slot = "rune0"
-			for rs: String in ItemDB.RUNE_SLOTS:
-				if not eq.has(rs):
-					slot = rs
-					break
+		return _equip_rune(it, src)
 	var old: Dictionary = eq[slot] if eq.has(slot) and typeof(eq[slot]) == TYPE_DICTIONARY else {}
 	list.remove_at(i)
 	eq[slot] = it
@@ -1150,6 +1224,7 @@ func equip(uid: int, src := "bag", target_slot := "") -> bool:
 	var ok := _all_inside("bag")
 	if ok and not old.is_empty():
 		# 되도록 새 물건이 있던 바로 그 칸에 넣는다
+		# (src가 상자·창고면 가방이 꽉 차 있어도 그대로 맞바꾼다)
 		if fits(list, old, int(it.get("gx", 0)), int(it.get("gy", 0)), _dims(src)):
 			old["gx"] = int(it.get("gx", 0))
 			old["gy"] = int(it.get("gy", 0))
@@ -1170,6 +1245,113 @@ func equip(uid: int, src := "bag", target_slot := "") -> bool:
 	changed.emit()
 	save()
 	return true
+
+## 룬 끼기: 룬 판에 빈자리(돌려서도)가 있으면 거기로.
+## 판이 꽉 찼으면 새 룬을 놓을 자리 중 밀려나는 룬들이 가장 약한 자리를 골라 맞바꾼다
+## (밀려난 룬은 새 룬이 있던 칸판의 그 자리 → 빈자리 → 가방 순서로. 갈 곳이 없으면 끼지 않음)
+func _equip_rune(it: Dictionary, src: String) -> bool:
+	var runes := _list("rune")
+	var list := _list(src)
+	if src == "rune":
+		return false
+	var sp := find_spot_rot(runes, it, ItemDB.RUNE_DIMS)
+	if sp.x >= 0:
+		list.erase(it)
+		it["gx"] = sp.x
+		it["gy"] = sp.y
+		runes.append(it)
+		_after_equip(src)
+		return true
+	var ox := int(it.get("gx", 0))
+	var oy := int(it.get("gy", 0))
+	var rot0 := int(it.get("rot", 0))
+	var cands: Array = []
+	var rots: Array = [rot0] if ItemDB.base_size(it).x == ItemDB.base_size(it).y else [rot0, (rot0 + 1) % 4]
+	for r: int in rots:
+		it["rot"] = r
+		var sz := ItemDB.size(it)
+		for y in ItemDB.RUNE_DIMS.y - sz.y + 1:
+			for x in ItemDB.RUNE_DIMS.x - sz.x + 1:
+				var hit: Array = []
+				var pw := 0.0
+				for o: Dictionary in runes:
+					var os := ItemDB.size(o)
+					var gx := int(o.get("gx", 0))
+					var gy := int(o.get("gy", 0))
+					if x < gx + os.x and gx < x + sz.x and y < gy + os.y and gy < y + sz.y:
+						hit.append(o)
+						pw += ItemDB.power(o)
+				cands.append({"x": x, "y": y, "rot": r, "hit": hit, "pw": pw})
+	it["rot"] = rot0
+	cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["pw"]) < float(b["pw"]))
+	var best := {}
+	var plan: Array = []
+	for cd: Dictionary in cands:
+		plan = _rune_plan(cd["hit"], it, src, ox, oy)
+		if not plan.is_empty():
+			best = cd
+			break
+	if best.is_empty():
+		message.emit("룬 판에 자리가 없고, 밀려날 룬을 넣을 곳도 없습니다.", Color(1, 0.6, 0.5))
+		return false
+	var names: Array[String] = []
+	for pl: Array in plan:
+		var o2: Dictionary = pl[0]
+		var g2: Dictionary = pl[2]
+		runes.erase(o2)
+		o2["gx"] = int(g2["gx"])
+		o2["gy"] = int(g2["gy"])
+		o2["rot"] = int(g2.get("rot", 0))
+		_list(String(pl[1])).append(o2)
+		names.append(String(o2["name"]))
+	list.erase(it)
+	it["rot"] = int(best["rot"])
+	it["gx"] = int(best["x"])
+	it["gy"] = int(best["y"])
+	runes.append(it)
+	message.emit("%s을(를) 꼈습니다. 빠진 룬: %s" % [String(it["name"]), ", ".join(names)], ItemDB.color(it))
+	_after_equip(src)
+	return true
+
+## 밀려날 룬들이 갈 곳 맞춰 보기 → [[룬, 갈 칸판, 자리 사본], ...] (못 넣으면 빈 배열)
+func _rune_plan(hit: Array, it: Dictionary, src: String, ox: int, oy: int) -> Array:
+	var list := _list(src)
+	var sim_src: Array = list.filter(func(o: Dictionary) -> bool: return int(o["uid"]) != int(it["uid"]))
+	var sim_bag: Array = sim_src if src == "bag" else (p["bag"] as Array).duplicate()
+	var plan: Array = []
+	var first := true
+	for o: Dictionary in hit:
+		var g := o.duplicate()
+		var dst := ""
+		if first and fits(sim_src, g, ox, oy, _dims(src)):
+			g["gx"] = ox
+			g["gy"] = oy
+			dst = src
+		else:
+			var bp := find_spot_rot(sim_src, g, _dims(src))
+			if bp.x >= 0:
+				g["gx"] = bp.x
+				g["gy"] = bp.y
+				dst = src
+			elif src != "bag":
+				bp = find_spot_rot(sim_bag, g, _dims("bag"))
+				if bp.x >= 0:
+					g["gx"] = bp.x
+					g["gy"] = bp.y
+					dst = "bag"
+		if dst == "":
+			return []
+		first = false
+		(sim_src if dst == src else sim_bag).append(g)
+		plan.append([o, dst, g])
+	return plan
+
+func _after_equip(src: String) -> void:
+	if src == "loot" and in_raid():
+		raid["items"] = int(raid.get("items", 0)) + 1
+	p["hp"] = minf(float(p["hp"]), max_hp())
+	changed.emit()
+	save()
 
 func sell(uid: int) -> void:
 	var i := find_bag(uid)

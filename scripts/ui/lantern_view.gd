@@ -1,6 +1,6 @@
 class_name LanternView
 extends Control
-## 소울 랜턴 강화 창의 가운데 그림: 가운데 랜턴 원 + 대각선 네 각인 원(공격·마력·방어·생명) + 연결선.
+## 소울 랜턴 강화 창의 가운데 그림: 가운데 랜턴 원 + 세 각인 원(위 공격, 아래 양쪽 방어·생명) + 연결선.
 ## 원을 누르면 고른다. 새기면 원에서 랜턴으로 빛이 빨려 들어가고 불꽃이 크게 일렁인다.
 
 signal picked(id: String)
@@ -12,7 +12,7 @@ var _anim_id := ""
 var _anim_t := 0.0
 var _t := 0.0
 
-const POS := {"atk": Vector2(-1, -1), "mag": Vector2(1, -1), "def": Vector2(-1, 1), "hp": Vector2(1, 1)}
+const POS := {"atk": Vector2(0, -1.32), "def": Vector2(-1, 0.72), "hp": Vector2(1, 0.72)}
 const SMALL_R := 62.0
 const BIG_R := 112.0
 
@@ -32,7 +32,7 @@ func play_imprint(id: String) -> void:
 	_anim_t = 0.9
 
 func _center() -> Vector2:
-	return size * 0.5
+	return size * 0.5 + Vector2(0, 40)   # 위 원(공격)이 들어갈 자리만큼 아래로
 
 func _circle_pos(id: String) -> Vector2:
 	var d: Vector2 = POS[id]
@@ -90,7 +90,7 @@ func _draw() -> void:
 		var a0 := TAU * float(i) / float(dash) + _t * 0.12
 		draw_arc(c, BIG_R - 20.0, a0, a0 + TAU / float(dash) * 0.5, 4, Color(violet.r, violet.g, violet.b, 0.6), 1.2, true)
 	_draw_lantern(c + Vector2(0, -8), 1.0 + 0.25 * burst)
-	_text(c + Vector2(0, BIG_R + 30.0), "소울 랜턴", 17, Color(0.92, 0.9, 1.0), true)
+	_text(c + Vector2(0, BIG_R + 26.0), "소울 랜턴", 17, Color(0.92, 0.9, 1.0), true)
 	# 각인 원 네 개
 	for id: String in Game.LANTERN_ORDER:
 		_draw_slot(id)
@@ -137,23 +137,21 @@ func _draw_slot(id: String) -> void:
 	var lt: Dictionary = Game.LANTERN[id]
 	var col: Color = lt["color"]
 	var lv := Game.lantern(id)
-	var locked := Game.lantern_locked(id)
 	var sel := id == selected
-	if locked:
-		col = Color(0.5, 0.52, 0.58)
 	if sel:
 		draw_circle(cp, SMALL_R + 9.0, Color(col.r, col.g, col.b, 0.14 + 0.06 * sin(_t * 3.0)))
 	draw_circle(cp, SMALL_R, Color(col.r * 0.22, col.g * 0.22, col.b * 0.26, 0.94))
 	draw_arc(cp, SMALL_R, 0, TAU, 56, Color(col.r, col.g, col.b, 1.0 if sel else 0.75), 1.5 if sel else 1.0, true)
 	_draw_icon(String(lt["icon"]), cp + Vector2(0, -24), col)
 	_text(cp + Vector2(0, 8), String(lt["name"]).replace(" 각인", " 강화"), 15, col.lightened(0.15), true)
-	_text(cp + Vector2(0, 28), "잠김" if locked else "%d / %d" % [lv, Game.LANTERN_MAX], 14, Color(0.9, 0.92, 0.96) if not locked else Color(0.6, 0.62, 0.68), false)
+	_text(cp + Vector2(0, 28), "%d / %d" % [lv, Game.LANTERN_MAX], 14, Color(0.9, 0.92, 0.96), false)
 	# 단계 알갱이 10개
 	var w := 4.6
 	var x0 := cp.x - w * 4.5 - 0.0
 	for i in Game.LANTERN_MAX:
 		var dp := Vector2(x0 + float(i) * w, cp.y + 40.0)
-		draw_circle(dp, 1.5, Color(col.r, col.g, col.b, 0.95) if i < lv else Color(1, 1, 1, 0.16))
+		# 4단계부터(영혼 구슬 필요) 알갱이는 조금 크게
+		draw_circle(dp, 1.5 if i + 1 < Game.ORB_FROM else 1.9, Color(col.r, col.g, col.b, 0.95) if i < lv else (Color(0.78, 0.6, 1.0, 0.3) if i + 1 >= Game.ORB_FROM else Color(1, 1, 1, 0.16)))
 
 ## 얇은 선 아이콘 (두 칼·불꽃·방패·하트)
 func _draw_icon(kind: String, p: Vector2, col: Color) -> void:
