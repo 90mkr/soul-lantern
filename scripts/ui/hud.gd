@@ -1431,20 +1431,20 @@ func _shop_bag(upd: Callable) -> void:
 		add_log("골드가 부족하거나 가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
 	upd.call()
 
-## 미궁 속 떠돌이 상인 (「?」 방): 이번 출격에서 주운 골드로 산다
+## 미궁 속 떠돌이 상인 (「?」 방): 금고 골드로 사고, 가방 물건을 판다 (판 돈은 바로 금고로 — 죽어도 남음)
 func show_deep_shop(sz: SpecialZone) -> void:
 	var pv := _panel("떠돌이 상인", 600)
 	var vb: VBoxContainer = pv[1]
 	vb.add_theme_constant_override("separation", 8)   # 물건이 많아 촘촘하게 (한 화면에 다 들어오게)
 	var l := Label.new()
-	l.text = "이런 깊은 데서 손님을 다 보네. 값은 주운 골드로 치르게.\n기름은 넉넉히 챙겨 가는 게 좋을 걸세."
+	l.text = "이런 깊은 데서 손님을 다 보네. 주운 물건이 있으면 내가 사 주지.\n판 돈은 자네 금고로 바로 보내 두니, 쓰러져도 날아가지 않네."
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(540, 0)
 	vb.add_child(l)
 	var oil := float(Game.raid.get("oil", 0.0))
 	var info := Label.new()
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-	info.text = "주운 골드 %d   ·   랜턴 기름 %d:%02d   ·   물약 %d개   ·   가방 %d/%d칸" % [int(Game.raid.get("gold", 0)), int(oil) / 60, int(oil) % 60, int(Game.p["potions"]), Game.cells_used("bag"), Game.cells_total("bag")]
+	info.text = "골드 %d   ·   랜턴 기름 %d:%02d   ·   물약 %d개   ·   가방 %d/%d칸" % [int(Game.p["gold"]), int(oil) / 60, int(oil) % 60, int(Game.p["potions"]), Game.cells_used("bag"), Game.cells_total("bag")]
 	vb.add_child(info)
 	for i in sz.stock.size():
 		var s: Dictionary = sz.stock[i]
@@ -1465,6 +1465,10 @@ func show_deep_shop(sz: SpecialZone) -> void:
 		elif String(s["id"]) == "oil":
 			_set_icon(b, Art.tex("icons/lantern"), 28)
 		vb.add_child(b)
+	var sb := _btn("가방 물건 팔기  (판 돈은 죽어도 남음)", _shop_sell_open)
+	sb.custom_minimum_size = Vector2(0, 42)
+	sb.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	vb.add_child(sb)
 	var xb := _btn("나가기", close_modal)
 	xb.custom_minimum_size = Vector2(0, 42)
 	vb.add_child(xb)
@@ -2101,7 +2105,7 @@ func _show_inv() -> void:
 	t1.add_theme_font_size_override("font_size", 24)
 	head.add_child(t1)
 	var powv := int(Game.atk() * 10.0 + Game.defense() * 8.0 + Game.max_hp())
-	var chips := [["전투력", str(powv), Color(1.0, 0.7, 0.3)], ["골드", str(int(Game.p["gold"])) + ("  +%d" % int(Game.raid.get("gold", 0)) if Game.in_raid() else ""), Color(1.0, 0.85, 0.4)], ["물약", str(int(Game.p["potions"])), Color(1.0, 0.6, 0.6)]]
+	var chips := [["전투력", str(powv), Color(1.0, 0.7, 0.3)], ["골드", str(int(Game.p["gold"])), Color(1.0, 0.85, 0.4)], ["물약", str(int(Game.p["potions"])), Color(1.0, 0.6, 0.6)]]
 	var sp0 := Control.new()
 	sp0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp0)
@@ -2132,10 +2136,12 @@ func _show_inv() -> void:
 	body.add_theme_constant_override("separation", 14)
 	root.add_child(body)
 	var grid_h := 250.0 if inv_mode == "sell" else 330.0
-	if inv_mode == "stash" or inv_mode == "sell":
+	if inv_mode == "stash" or (inv_mode == "sell" and not Game.in_raid()):
 		body.add_child(_grid_view("창고  (쓰러져도 안전)", "stash", grid_h, "창고 정리", _tidy_stash))
 	elif inv_mode == "loot":
 		body.add_child(_grid_view("상자 속", "loot", 330.0, "모두 담기 [F]" if pc_mode else "모두 담기", _take_all))
+	elif inv_mode == "sell":
+		pass   # 미궁 떠돌이 상인: 가방만 보여 준다 (창고는 못 씀, 창이 화면을 넘지 않게)
 	else:
 		var lp := PanelContainer.new()
 		lp.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 14))
@@ -2260,7 +2266,7 @@ func _show_inv() -> void:
 		jbtn.add_theme_font_size_override("font_size", 15)
 		vr.add_child(jbtn)
 		var vh := Label.new()
-		vh.text = "가방과 창고의 귀중품(금반지·보석·골드바) 또는 잡동사니(못·뼛조각·천·도자기)를 한 번에 팝니다."
+		vh.text = ("가방의" if Game.in_raid() else "가방과 창고의") + " 귀중품(금반지·보석·골드바) 또는 잡동사니(못·뼛조각·천·도자기)를 한 번에 팝니다." + ("\n판 돈은 바로 금고로 — 쓰러져도 잃지 않습니다." if Game.in_raid() else "")
 		vh.add_theme_font_size_override("font_size", 13)
 		vh.add_theme_color_override("font_color", C_DIM)
 		vr.add_child(vh)
@@ -2410,7 +2416,7 @@ var _c_pose := 0
 
 # ───────── 메뉴 · 설정 · 타이틀 ─────────
 func _ask_give_up() -> void:
-	show_dialog("포기하고 탈출", "정말 포기할까요?\n\n들고 간 장비·가방 속 물건·물약·주운 골드·이번 판 영혼을 모두 잃고\n보상 없이 은신처로 돌아갑니다. (창고·안전 주머니는 그대로, 메인 경험치는 깎이지 않음)", [["포기하고 돌아가기", Callable(main, "give_up")], ["계속 탐험", Callable()]])
+	show_dialog("포기하고 탈출", "정말 포기할까요?\n\n들고 간 장비·가방 속 물건·물약·이번 판 영혼을 모두 잃고\n보상 없이 은신처로 돌아갑니다. (창고·안전 주머니는 그대로, 메인 경험치는 깎이지 않음)", [["포기하고 돌아가기", Callable(main, "give_up")], ["계속 탐험", Callable()]])
 
 func show_menu() -> void:
 	if main.player == null or main.player.dead:

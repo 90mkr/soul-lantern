@@ -546,7 +546,7 @@ func _roll_special(d: int) -> String:
 			return id
 	return "shop"
 
-## 미궁 안 상인에게는 이번 출격에서 주운 골드로 값을 치른다
+## (옛) 미궁 안 상인 결제용 — 12-01부터 떠돌이 상인은 금고 골드를 씀
 func spend_raid_gold(n: int) -> bool:
 	if not in_raid() or int(raid.get("gold", 0)) < n:
 		return false
@@ -672,14 +672,18 @@ func to_sell(uid: int, src: String) -> bool:
 			return move_item(uid, src, "sell", sp.x, sp.y)
 	return false
 
+## 상인에게 팔 수 있는 곳: 은신처는 가방·창고, 미궁(떠돌이 상인)은 가방만
+func _sell_srcs() -> Array:
+	return ["bag"] if in_raid() else ["bag", "stash"]
+
 func from_sell(uid: int) -> bool:
 	for o: Dictionary in sell_items:
 		if int(o["uid"]) == uid:
-			for dst: String in ["bag", "stash"]:
+			for dst: String in _sell_srcs():
 				var sp := find_spot_rot(_list(dst), o, _dims(dst))
 				if sp.x >= 0:
 					return move_item(uid, "sell", dst, sp.x, sp.y)
-			message.emit("가방과 창고에 자리가 없습니다.", Color(1, 0.6, 0.5))
+			message.emit("가방에 자리가 없습니다." if in_raid() else "가방과 창고에 자리가 없습니다.", Color(1, 0.6, 0.5))
 			return false
 	return false
 
@@ -687,6 +691,10 @@ func from_sell(uid: int) -> bool:
 func return_sell() -> void:
 	for it: Dictionary in sell_items.duplicate():
 		from_sell(int(it["uid"]))
+	# 미궁에서 가방 자리가 없어 못 돌아간 물건은 그냥 판다 (창고로 몰래 보내지 않게)
+	if in_raid() and not sell_items.is_empty():
+		var g := sell_all()
+		message.emit("가방에 자리가 없어 남은 물건을 %d 골드에 팔았습니다." % g, Color(1.0, 0.85, 0.4))
 	save()
 
 func _dims(src: String) -> Vector2i:
@@ -831,7 +839,7 @@ func has_room(it: Dictionary) -> bool:
 ## 귀중품(junk=false) / 잡동사니(junk=true) 일괄 판매 (상인): 가방·창고에서 한꺼번에 판다 → 번 골드
 func sell_valuables(junk := false) -> int:
 	var g := 0
-	for src: String in ["bag", "stash"]:
+	for src: String in _sell_srcs():
 		var lst := _list(src)
 		for it: Dictionary in lst.duplicate():
 			if ItemDB.is_valuable(it) and ItemDB.is_junk(it) == junk:
@@ -844,7 +852,7 @@ func sell_valuables(junk := false) -> int:
 
 func valuables_total(junk := false) -> int:
 	var g := 0
-	for src: String in ["bag", "stash"]:
+	for src: String in _sell_srcs():
 		for it: Dictionary in _list(src):
 			if ItemDB.is_valuable(it) and ItemDB.is_junk(it) == junk:
 				g += ItemDB.sell_price(it)

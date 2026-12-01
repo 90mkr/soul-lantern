@@ -553,7 +553,7 @@ func enter_special() -> void:
 	goto_zone("special", floor_level())
 	var sz := zone as SpecialZone
 	match sz.kind:
-		"shop": Game.message.emit("「?」의 정체는 떠돌이 상인의 방. 주운 골드로 기름과 장비를 살 수 있습니다.", Color(1.0, 0.86, 0.5))
+		"shop": Game.message.emit("「?」의 정체는 떠돌이 상인의 방. 기름·장비를 사고, 가방 물건을 팔 수 있습니다.", Color(1.0, 0.86, 0.5))
 		"vault": Game.message.emit("「?」의 정체는 잊힌 보물 창고! 지키는 놈이 없습니다.", Color(1.0, 0.86, 0.5))
 		"spring": Game.message.emit("「?」의 정체는 등불 샘. 생명과 랜턴 기름을 채울 수 있습니다.", Color(0.6, 0.85, 1.0))
 		"boss":
@@ -575,7 +575,7 @@ func extract() -> void:
 	goto_zone("village")
 	var lvs := int(r.get("levels", 0))
 	var deep_txt := " (깊이 내려간 보너스 +%d 포함)" % int(r.get("deep_gain", 0)) if int(r.get("deep_gain", 0)) > 0 else ""
-	var txt := ("출격 배율  %s ×%s\n" % [String(r.get("risk_name", "보통")), str(r.get("risk", 1.0))] if float(r.get("risk", 1.0)) > 1.0 else "") + "무사히 돌아왔습니다.\n\n가져온 골드  %d\n잡은 몬스터  %d (정예 %d)\n내려간 층  %d층\n도달한 미궁 레벨  %d\n얻은 메인 경험치  +%d%s\n주운 장비  %d개 (가방에 있음)" % [int(r.get("gold", 0)), int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("depth", 1)), int(r.get("rlv", 1)), int(r.get("gain_exp", 0)), deep_txt, int(r.get("items", 0))]
+	var txt := ("출격 배율  %s ×%s\n" % [String(r.get("risk_name", "보통")), str(r.get("risk", 1.0))] if float(r.get("risk", 1.0)) > 1.0 else "") + "무사히 돌아왔습니다.\n\n잡은 몬스터  %d (정예 %d)\n내려간 층  %d층\n도달한 미궁 레벨  %d\n얻은 메인 경험치  +%d%s\n주운 장비  %d개 (가방에 있음)" % [int(r.get("kills", 0)), int(r.get("elites", 0)), int(r.get("depth", 1)), int(r.get("rlv", 1)), int(r.get("gain_exp", 0)), deep_txt, int(r.get("items", 0))]
 	txt += "\n확정된 영혼  +%d  (가진 영혼 %d · 모르칸에게 가져가 랜턴에 새기세요)" % [int(r.get("souls", 0)), Game.souls()]
 	var vals := 0
 	var vgold := 0
@@ -1038,7 +1038,6 @@ func open_rift(pos: Vector3) -> void:
 	fx_ring(pos, 4.0, Color(0.75, 0.45, 1.0, 0.7), 0.5)
 	add_shake(0.3)
 	Game.message.emit("균열에서 보물이 쏟아집니다!", Color(0.82, 0.62, 1.0))
-	spawn_drop("gold", pos, randi_range(30, 60) + zone.floor_no * 10)
 	for i in randi_range(1, 2):
 		spawn_drop("item", pos, 0, ItemDB.random_drop(zone.floor_no + 1, 0.3, Game.next_uid()))
 	if randf() < 0.5:
@@ -1064,7 +1063,7 @@ func give_up() -> void:
 	player.rebuild_visual()
 	Game.changed.emit()
 	var safe: Dictionary = Game.p.get("safe", {})
-	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 안전 주머니(%s)" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_souls", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
+	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 안전 주머니(%s) · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
 
 func _revive() -> void:
 	var r := {}
@@ -1077,7 +1076,7 @@ func _revive() -> void:
 	Game.changed.emit()
 	if was_raid:
 		var safe: Dictionary = Game.p.get("safe", {})
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s)\n고유 무기는 언제나 그대로입니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s) · 금고 골드\n고유 무기는 언제나 그대로입니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -2067,7 +2066,8 @@ func _depthtest() -> void:
 		print("T special ", kind, " title=", zone.title, " calm=", zone.calm, " depth=", Game.depth(), " interact=", zone.interactables.size())
 		match kind:
 			"shop":
-				Game.raid["gold"] = 2000
+				var gsave := int(Game.p["gold"])
+				Game.p["gold"] = 2000
 				var oilb := float(Game.raid["oil"])
 				var pot := int(Game.p["potions"])
 				var bagn := (Game.p["bag"] as Array).size()
@@ -2082,9 +2082,25 @@ func _depthtest() -> void:
 				await _wait(0.3)
 				await _shot("d4_shop_bought")
 				hud.close_modal()
-				print("T shop results=", res, " oil+", float(Game.raid["oil"]) - oilb, " potions+", int(Game.p["potions"]) - pot, " bag+", (Game.p["bag"] as Array).size() - bagn, " gold_left=", Game.raid["gold"], " reroll=", Game.raid["reroll"])
-				Game.raid["gold"] = 0
+				print("T shop results=", res, " oil+", float(Game.raid["oil"]) - oilb, " potions+", int(Game.p["potions"]) - pot, " bag+", (Game.p["bag"] as Array).size() - bagn, " gold_left=", Game.p["gold"], " reroll=", Game.raid["reroll"])
+				Game.p["gold"] = 0
 				print("T shop no-gold -> ", sz.buy(1))
+				# 떠돌이 상인에게 팔기: 가방만, 판 돈은 금고로 (죽어도 남음)
+				Game.p["bag"].append(ItemDB.random_valuable(Game.next_uid(), 1.0))
+				hud._shop_sell_open()
+				for vb3: Dictionary in (Game.p["bag"] as Array).duplicate():
+					hud._quick(int(vb3["uid"]), "bag")
+				await _wait(0.3)
+				await _shot("d4_shop_sell")
+				var sold := Game.sell_total()
+				hud._sell_all()
+				hud.close_modal()
+				var g_after := int(Game.p["gold"])
+				var rsave := Game.raid.duplicate(true)
+				Game.die_in_raid()
+				Game.raid = rsave
+				print("T deep sell sold=", sold, " gold=", g_after, " gold_after_death=", int(Game.p["gold"]), " kept=", int(Game.p["gold"]) == g_after and sold > 0)
+				Game.p["gold"] = gsave
 				for sb: Dictionary in (Game.p["bag"] as Array).duplicate():
 					if (Game.p["bag"] as Array).size() > st0["bag"]:
 						Game.discard(int(sb["uid"]))
