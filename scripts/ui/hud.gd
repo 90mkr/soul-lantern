@@ -824,6 +824,16 @@ func _draw_body() -> void:
 		var sp: Vector2 = main.world_to_screen(m.position + Vector3(0, 1.75, 0))
 		_bar(Rect2(sp.x - 26, sp.y, 52, 6), m.hp / m.max_hp, Color(0.9, 0.25, 0.22))
 		_txt(sp + Vector2(0, -5), "Lv.%d %s" % [m.level, m.display_name()], 14 if m.elite else 13, Color(1.0, 0.72, 0.35) if m.elite else Color(0.95, 0.9, 0.85), 1, m.elite, 4)
+	# 내 머리 위 작은 생명바 (설정에서 켜기·끄기, 투명도)
+	if bool(Game.settings.get("mini_hp", true)) and not p.dead and not main.chan_on:
+		var ma := clampf(float(Game.settings.get("mini_hp_alpha", 0.85)), 0.1, 1.0)
+		var hp_sp: Vector2 = main.world_to_screen(p.position + Vector3(0, 2.15, 0))
+		var hr := Rect2(hp_sp.x - 30, hp_sp.y, 60, 6)
+		var hk := clampf(float(Game.p["hp"]) / Game.max_hp(), 0.0, 1.0)
+		var hc := Color(0.35, 0.85, 0.4) if hk > 0.5 else (Color(0.95, 0.75, 0.25) if hk > 0.25 else Color(0.95, 0.3, 0.25))
+		draw_rect(hr, Color(0, 0, 0, 0.6 * ma))
+		draw_rect(Rect2(hr.position, Vector2(hr.size.x * hk, hr.size.y)), Color(hc, ma))
+		draw_rect(hr, Color(0, 0, 0, 0.8 * ma), false, 1.0)
 	# 상자 여는 중
 	if main.chan_on:
 		var cp2: Vector2 = main.world_to_screen(p.position + Vector3(0, 2.5, 0))
@@ -2562,6 +2572,31 @@ func show_settings(back := Callable()) -> void:
 	hb.add_child(pct)
 	vb.add_child(hb)
 	_toggle_row(vb, "화면 흔들림", "shake")
+	_toggle_row(vb, "머리 위 생명바", "mini_hp")
+	if bool(Game.settings.get("mini_hp", true)):
+		var ahb := HBoxContainer.new()
+		ahb.add_theme_constant_override("separation", 14)
+		var al := Label.new()
+		al.text = "생명바 진하기"
+		al.custom_minimum_size = Vector2(120, 0)
+		ahb.add_child(al)
+		var asl := HSlider.new()
+		asl.min_value = 0.1
+		asl.max_value = 1.0
+		asl.step = 0.05
+		asl.value = float(Game.settings.get("mini_hp_alpha", 0.85))
+		asl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		asl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		asl.custom_minimum_size = Vector2(200, 28)
+		var apct := Label.new()
+		apct.text = "%d%%" % int(roundf(asl.value * 100.0))
+		apct.custom_minimum_size = Vector2(56, 0)
+		apct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		asl.value_changed.connect(_mini_hp_alpha_changed.bind(apct))
+		asl.drag_ended.connect(func(_c: bool) -> void: Game.save_settings())
+		ahb.add_child(asl)
+		ahb.add_child(apct)
+		vb.add_child(ahb)
 	_toggle_row(vb, "고화질 (느리면 끄기)", "hq")
 	_toggle_row(vb, "초당 화면 수 표시", "fps")
 	if pc_mode:
@@ -2577,6 +2612,11 @@ func show_settings(back := Callable()) -> void:
 func _sfx_changed(v: float, pct: Label) -> void:
 	Game.settings["sfx"] = v
 	pct.text = "%d%%" % int(v * 100.0)
+
+func _mini_hp_alpha_changed(v: float, pct: Label) -> void:
+	Game.settings["mini_hp_alpha"] = v
+	pct.text = "%d%%" % int(roundf(v * 100.0))
+	queue_redraw()
 
 func _sfx_done(_changed: bool) -> void:
 	Game.save_settings()

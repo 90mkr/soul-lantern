@@ -2890,6 +2890,14 @@ func _lanterntest() -> void:
 	hud._sell_junk()
 	print("T sell junk total=", jt, " gold+", int(Game.p["gold"]) - gj0, " junk_left=", Game.valuables_total(true), " valuables_kept=", Game.valuables_total() == vt2 and vt2 > 0)
 	hud.close_modal()
+	# 머리 위 생명바
+	Game.p["hp"] = Game.max_hp() * 0.6
+	await _wait(0.3)
+	await _shot("u_mini_hp")
+	hud.show_settings()
+	await _wait(0.3)
+	await _shot("u_mini_hp_settings")
+	hud.close_modal()
 	await _wait(0.3)
 	await _shot("k8_sold")
 	print("LANTERNTEST DONE")
