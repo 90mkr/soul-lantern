@@ -619,20 +619,14 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	# (12-01 팀장님 「템이 너무 잘 나온다」 → 대폭 하향. 일반·고급 상자는 꽝도 있다. 잡동사니는 조금 잘 나와도 되고, 중요한 건 귀하게)
 	var dm: float = Game.depth_mult()
 	var sd := sqrt(dm)
-	# 꽝: 일반 35% · 고급 15% (희귀 상자는 꽝 없음). 꽝이면 잡동사니나 푼돈만
+	# 꽝: 일반 35% · 고급 15% (희귀 상자는 꽝 없음). 꽝이면 35% 확률로 잡동사니만
+	# (12-01 팀장님) 상자에서는 골드가 나오지 않는다 — 골드는 귀중품·잡동사니를 팔아서
 	if randf() < [0.35, 0.15, 0.0][tier]:
 		var items0: Array = []
 		if randf() < 0.35:
 			Game.fill_loot(items0, ItemDB.random_junk(Game.next_uid()))
-		else:
-			var g0 := randi_range(2, 6)
-			Game.raid_gold(g0)
-			add_floater(pos + Vector3(0, 1.0, 0), "+%d 골드" % g0, Color(1.0, 0.85, 0.35), false)
 		Game.message.emit("텅 빈 상자… 쓸 만한 건 없었습니다.", Color(0.75, 0.72, 0.68))
 		return items0
-	var gd: int = randi_range(5, 12) * [1, 2, 4][tier]
-	Game.raid_gold(gd)
-	add_floater(pos + Vector3(0, 1.0, 0), "+%d 골드" % gd, Color(1.0, 0.85, 0.35), false)
 	if randf() < [0.08, 0.15, 0.35][tier]:
 		Game.p["potions"] = int(Game.p["potions"]) + 1
 		Game.message.emit("상자에서 생명 물약을 챙겼습니다.", Color(1.0, 0.6, 0.6))
