@@ -161,12 +161,13 @@ func count_base(base: String) -> int:
 	for src: String in ["stash", "bag"]:
 		for it: Dictionary in _list(src):
 			if String(it.get("base", "")) == base:
-				n += 1
-	if String((p.get("safe", {}) as Dictionary).get("base", "")) == base:
-		n += 1
+				n += ItemDB.count(it)
+	var sf: Dictionary = p.get("safe", {})
+	if String(sf.get("base", "")) == base:
+		n += ItemDB.count(sf)
 	return n
 
-## 재료 쓰기: 창고 → 가방 → 안전 주머니 순서
+## 재료 쓰기: 창고 → 가방 → 안전 주머니 순서 (겹친 묶음은 개수만 줄인다)
 func use_base(base: String, n: int) -> void:
 	for src: String in ["stash", "bag"]:
 		var lst := _list(src)
@@ -174,10 +175,71 @@ func use_base(base: String, n: int) -> void:
 			if n <= 0:
 				return
 			if String(it.get("base", "")) == base:
+				var c := ItemDB.count(it)
+				if c > n:
+					it["n"] = c - n
+					return
 				lst.erase(it)
-				n -= 1
-	if n > 0 and String((p.get("safe", {}) as Dictionary).get("base", "")) == base:
-		p["safe"] = {}
+				n -= c
+	var sf: Dictionary = p.get("safe", {})
+	if n > 0 and String(sf.get("base", "")) == base:
+		var c2 := ItemDB.count(sf)
+		if c2 > n:
+			sf["n"] = c2 - n
+		else:
+			p["safe"] = {}
+
+## 겹치기: it를 list 안의 같은 재료 묶음에 채워 넣는다. 다 들어가면 true (남으면 it["n"]이 남은 수)
+func merge_into(list: Array, it: Dictionary) -> bool:
+	var mx := ItemDB.stack_max(it)
+	if mx <= 1:
+		return false
+	for o: Dictionary in list:
+		if o == it or int(o["uid"]) == int(it["uid"]) or String(o.get("base", "")) != String(it.get("base", "")):
+			continue
+		var room := mx - ItemDB.count(o)
+		if room <= 0:
+			continue
+		var mv := mini(room, ItemDB.count(it))
+		o["n"] = ItemDB.count(o) + mv
+		it["n"] = ItemDB.count(it) - mv
+		if int(it["n"]) <= 0:
+			return true
+	return false
+
+## 끌어다 같은 재료 묶음 위에 놓기: 들어가는 만큼 합친다 (남는 것은 제자리). 합친 게 있으면 true
+func merge_onto(uid: int, src: String, target_uid: int, dst: String) -> bool:
+	var it := {}
+	for o: Dictionary in _list(src):
+		if int(o["uid"]) == uid:
+			it = o
+	var tg := {}
+	for o2: Dictionary in _list(dst):
+		if int(o2["uid"]) == target_uid:
+			tg = o2
+	if it.is_empty() or tg.is_empty() or uid == target_uid or String(it.get("base", "")) != String(tg.get("base", "")) or ItemDB.stack_max(tg) <= 1:
+		return false
+	var room := ItemDB.stack_max(tg) - ItemDB.count(tg)
+	if room <= 0:
+		return false
+	var mv := mini(room, ItemDB.count(it))
+	tg["n"] = ItemDB.count(tg) + mv
+	it["n"] = ItemDB.count(it) - mv
+	if int(it["n"]) <= 0:
+		_list(src).erase(it)
+	changed.emit()
+	return true
+
+## 칸판 정리: 같은 재료는 묶고, 큰 것부터 다시 채운다 (창고 정리 단추)
+func tidy(src: String) -> void:
+	var lst := _list(src)
+	for it: Dictionary in lst.duplicate():
+		if lst.has(it) and ItemDB.stack_max(it) > 1:
+			var rest: Array = lst.filter(func(o: Dictionary) -> bool: return o != it)
+			if merge_into(rest, it):
+				lst.erase(it)
+	sort_grid(src)
+	save()
 
 func orbs() -> int:
 	return count_base("soul_orb")
@@ -577,6 +639,8 @@ func _list(src: String) -> Array:
 
 ## 상자에 물건을 채워 넣는다 (자리 없으면 버림)
 func fill_loot(list: Array, it: Dictionary) -> void:
+	if merge_into(list, it):
+		return
 	var sp := find_spot(list, it, LOOT_DIMS)
 	if sp.x >= 0:
 		it["gx"] = sp.x
@@ -588,6 +652,10 @@ func take_loot(uid: int) -> bool:
 	for i in loot.size():
 		if int(loot[i]["uid"]) == uid:
 			var it: Dictionary = loot[i]
+			if merge_into(p["bag"], it):
+				loot.remove_at(i)
+				changed.emit()
+				return true
 			var sp := find_spot_rot(p["bag"], it, _dims("bag"))
 			if sp.x < 0:
 				message.emit("가방에 자리가 없습니다. 칸을 정리하거나 버리세요.", Color(1, 0.6, 0.5))
@@ -671,6 +739,8 @@ func _place(src: String, it: Dictionary) -> bool:
 	if not accepts(src, it):
 		return false
 	var list := _list(src)
+	if merge_into(list, it):
+		return true   # 같은 재료 묶음에 다 겹쳐 넣음
 	var sp := find_spot_rot(list, it, _dims(src))
 	if sp.x < 0:
 		return false
@@ -680,7 +750,33 @@ func _place(src: String, it: Dictionary) -> bool:
 	return true
 
 func has_room(it: Dictionary) -> bool:
+	if ItemDB.stack_max(it) > 1:
+		for o: Dictionary in p["bag"]:
+			if String(o.get("base", "")) == String(it.get("base", "")) and ItemDB.count(o) + ItemDB.count(it) <= ItemDB.stack_max(o):
+				return true
 	return find_spot(p["bag"], it, _dims("bag")).x >= 0
+
+## 귀중품 일괄 판매 (상인): 가방·창고의 귀중품을 한꺼번에 판다 → 번 골드
+func sell_valuables() -> int:
+	var g := 0
+	for src: String in ["bag", "stash"]:
+		var lst := _list(src)
+		for it: Dictionary in lst.duplicate():
+			if ItemDB.is_valuable(it):
+				g += ItemDB.sell_price(it)
+				lst.erase(it)
+	if g > 0:
+		add_gold(g)
+		save()
+	return g
+
+func valuables_total() -> int:
+	var g := 0
+	for src: String in ["bag", "stash"]:
+		for it: Dictionary in _list(src):
+			if ItemDB.is_valuable(it):
+				g += ItemDB.sell_price(it)
+	return g
 
 ## 칸을 눌러 옮기기 (가방 안에서, 또는 가방↔창고)
 func move_item(uid: int, from: String, to: String, x: int, y: int) -> bool:
@@ -1105,6 +1201,11 @@ func to_stash(uid: int) -> bool:
 	if i < 0:
 		return false
 	var it: Dictionary = (p["bag"] as Array)[i]
+	if merge_into(p["stash"], it):
+		(p["bag"] as Array).remove_at(i)
+		save()
+		changed.emit()
+		return true
 	var sp := find_spot_rot(p["stash"], it, _dims("stash"))
 	if sp.x < 0:
 		message.emit("창고에 자리가 없습니다.", Color(1, 0.6, 0.5))
@@ -1122,6 +1223,11 @@ func from_stash(uid: int) -> bool:
 	if i < 0:
 		return false
 	var it: Dictionary = (p["stash"] as Array)[i]
+	if merge_into(p["bag"], it):
+		(p["stash"] as Array).remove_at(i)
+		save()
+		changed.emit()
+		return true
 	var sp := find_spot_rot(p["bag"], it, _dims("bag"))
 	if sp.x < 0:
 		message.emit("가방에 자리가 없습니다.", Color(1, 0.6, 0.5))

@@ -1572,6 +1572,21 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			tg.position = Vector2(px - 19, 3)
 			tg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(tg)
+		# 겹친 재료 개수 (오른쪽 아래)
+		if ItemDB.stack_max(it) > 1:
+			var cn := Label.new()
+			cn.text = "%d" % ItemDB.count(it)
+			cn.add_theme_font_override("font", font_b)
+			cn.add_theme_font_size_override("font_size", 13)
+			cn.add_theme_color_override("font_color", Color(1, 1, 1))
+			cn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+			cn.add_theme_constant_override("outline_size", 4)
+			cn.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			var bh := sz.y if sz != Vector2.ZERO else px
+			cn.size = Vector2(px - 6.0, 18)
+			cn.position = Vector2(0, bh - 20.0)
+			cn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(cn)
 		# 지금 낀 것보다 좋으면 초록 화살표
 		if src != "equip" and src != "safe" and src != "rune" and _is_upgrade(it):
 			var up := Label.new()
@@ -1898,6 +1913,16 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 			var sz := ItemDB.size(it)
 			var x := clampi(int(target["gx"]) + int(at.x / CELL) - grab.x, 0, maxi(0, dims.x - sz.x))
 			var y := clampi(int(target["gy"]) + int(at.y / CELL) - grab.y, 0, maxi(0, dims.y - sz.y))
+			# 같은 재료 묶음 위에 놓으면 겹친다
+			if src in GRIDS and ItemDB.stack_max(it) > 1:
+				for o: Dictionary in Game._list(dst):
+					var os := ItemDB.size(o)
+					if int(o["uid"]) != uid and String(o.get("base", "")) == String(it.get("base", "")) and x >= int(o.get("gx", 0)) and x < int(o.get("gx", 0)) + os.x and y >= int(o.get("gy", 0)) and y < int(o.get("gy", 0)) + os.y:
+						if Game.merge_onto(uid, src, int(o["uid"]), dst):
+							drag = {}
+							main.sfx.play("item", -8.0)
+							_show_inv()
+							return
 			if dst == "rune" and not ItemDB.is_rune(it):
 				add_log("룬 판에는 황혼의 룬만 낄 수 있습니다.", Color(1, 0.6, 0.5))
 				_drag_revert()
@@ -2033,7 +2058,7 @@ func _show_inv() -> void:
 	root.add_child(body)
 	var grid_h := 250.0 if inv_mode == "sell" else 330.0
 	if inv_mode == "stash" or inv_mode == "sell":
-		body.add_child(_grid_view("창고  (쓰러져도 안전)", "stash", grid_h))
+		body.add_child(_grid_view("창고  (쓰러져도 안전)", "stash", grid_h, "창고 정리", _tidy_stash))
 	elif inv_mode == "loot":
 		body.add_child(_grid_view("상자 속", "loot", 330.0, "모두 담기 [F]" if pc_mode else "모두 담기", _take_all))
 	else:
@@ -2144,6 +2169,20 @@ func _show_inv() -> void:
 		body.add_child(lp)
 	body.add_child(_grid_view("가방  (쓰러지면 잃음)" if Game.in_raid() else "가방  (출격 때 들고 감)", "bag", grid_h))
 	if inv_mode == "sell":
+		var vr := HBoxContainer.new()
+		vr.add_theme_constant_override("separation", 10)
+		root.add_child(vr)
+		var vt := Game.valuables_total()
+		var vbtn := _btn("귀중품 일괄 판매  +%d 골드" % vt, _sell_valuables, 0)
+		vbtn.disabled = vt <= 0
+		vbtn.custom_minimum_size = Vector2(0, 40)
+		vbtn.add_theme_font_size_override("font_size", 15)
+		vr.add_child(vbtn)
+		var vh := Label.new()
+		vh.text = "가방과 창고의 귀중품(금반지·보석·골드바 등 상인에게 파는 물건)을 한 번에 팝니다."
+		vh.add_theme_font_size_override("font_size", 13)
+		vh.add_theme_color_override("font_color", C_DIM)
+		vr.add_child(vh)
 		root.add_child(_grid_view("일괄 판매", "sell", 120.0))
 
 	var sel := _find_sel()
@@ -2221,6 +2260,19 @@ func _show_inv() -> void:
 			"equip":
 				fr.add_child(_btn("벗기", _inv_act.bind("unequip"), 90))
 	_open_modal(pc, "inventory")
+
+func _tidy_stash() -> void:
+	Game.tidy("stash")
+	main.sfx.play("item", -6.0)
+	add_log("창고를 정리했습니다. (같은 재료는 묶고, 큰 것부터 채움)", Color(0.8, 0.9, 1.0))
+	_show_inv()
+
+func _sell_valuables() -> void:
+	var g := Game.sell_valuables()
+	if g > 0:
+		main.sfx.play("coin", -3.0)
+		add_log("귀중품을 모두 팔아 %d 골드를 받았습니다." % g, Color(1.0, 0.85, 0.4))
+	_show_inv()
 
 func _select_item(uid: int, src := "bag") -> void:
 	sel_uid = uid

@@ -139,6 +139,15 @@ const MATERIALS := {
 	"spirit_ash": {"name": "혼령의 재", "rarity": 0, "price": 4, "desc": "중형 영혼 제련 재료 (영혼 100 + 재 3)"},
 	"elite_core": {"name": "정예의 핵", "rarity": 1, "price": 12, "desc": "대형 영혼 제련 재료 (중형 영혼 3 + 핵 2)"},
 }
+## 한 칸에 겹쳐 쌓을 수 있는 수 (제련 재료: 5개까지)
+const STACK_MAX := {"spirit_ash": 5, "elite_core": 5}
+static func stack_max(it: Dictionary) -> int:
+	return int(STACK_MAX.get(String(it.get("base", "")), 1))
+
+## 이 물건 하나에 든 개수 (겹친 재료)
+static func count(it: Dictionary) -> int:
+	return maxi(1, int(it.get("n", 1)))
+
 static func make_mat(base_id: String, uid: int) -> Dictionary:
 	var m: Dictionary = MATERIALS[base_id]
 	return {"uid": uid, "base": base_id, "name": m["name"], "slot": "material", "rarity": int(m["rarity"]), "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0}
@@ -244,7 +253,7 @@ static func stat_text(it: Dictionary) -> String:
 	if is_orb(it):
 		return "희귀 재료 · 소울 랜턴 7단계부터 필요  (가방·창고·안전 주머니에 있으면 모르칸이 씀)"
 	if MATERIALS.has(String(it.get("base", ""))):
-		return "재료 · " + String(MATERIALS[String(it["base"])]["desc"])
+		return "재료 %d개 (한 칸에 %d개까지) · %s" % [count(it), stack_max(it), String(MATERIALS[String(it["base"])]["desc"])]
 	if is_valuable(it):
 		var vs := size(it)
 		return "귀중품 · 상인에게 팔면 %d 골드  크기 %d×%d" % [sell_price(it), vs.x, vs.y]
@@ -293,7 +302,7 @@ static func power(it: Dictionary) -> float:
 
 static func sell_price(it: Dictionary) -> int:
 	if MATERIALS.has(String(it.get("base", ""))):
-		return int(MATERIALS[String(it["base"])]["price"])
+		return int(MATERIALS[String(it["base"])]["price"]) * count(it)
 	if is_material(it):
 		return 30
 	if is_valuable(it):

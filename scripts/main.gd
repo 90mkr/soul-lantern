@@ -2805,6 +2805,36 @@ func _lanterntest() -> void:
 	player.take_damage(999999.0, null, false)
 	await _wait(2.5)
 	print("T death souls before=", before, " after=", Game.souls(), " lantern_atk=", Game.lantern("weapon"))
+	# 재료 겹치기 · 창고 정리 · 귀중품 일괄 판매
+	await _wait(0.5)
+	hud.close_modal()
+	Game.p["stash"] = []
+	Game.p["bag"] = []
+	for k in 7:
+		Game._place("stash", ItemDB.make_mat("spirit_ash", Game.next_uid()))
+	for k in 3:
+		Game._place("stash", ItemDB.make_mat("elite_core", Game.next_uid()))
+	print("T stack ash stacks=", (Game.p["stash"] as Array).filter(func(o): return o["base"] == "spirit_ash").map(func(o): return ItemDB.count(o)), " ash=", Game.count_base("spirit_ash"), " core=", Game.count_base("elite_core"))
+	Game.use_base("spirit_ash", 3)
+	print("T use 3 ash left=", Game.count_base("spirit_ash"), " stacks=", (Game.p["stash"] as Array).filter(func(o): return o["base"] == "spirit_ash").map(func(o): return ItemDB.count(o)))
+	for k in 4:
+		Game._place("stash", ItemDB.random_valuable(Game.next_uid()))
+	Game._place("bag", ItemDB.random_valuable(Game.next_uid()))
+	var lone := ItemDB.make_mat("spirit_ash", Game.next_uid())
+	(Game.p["stash"] as Array).append(lone)
+	lone["gx"] = 7
+	lone["gy"] = 4
+	Game.tidy("stash")
+	print("T tidy ash stacks=", (Game.p["stash"] as Array).filter(func(o): return o["base"] == "spirit_ash").map(func(o): return ItemDB.count(o)), " grid_ok=", Game._grid_ok("stash"))
+	hud._shop_sell_open()
+	await _wait(0.3)
+	await _shot("k7_sell")
+	var vt := Game.valuables_total()
+	var gs0 := int(Game.p["gold"])
+	hud._sell_valuables()
+	print("T sell valuables total=", vt, " gold+", int(Game.p["gold"]) - gs0, " left=", Game.valuables_total())
+	await _wait(0.3)
+	await _shot("k8_sold")
 	print("LANTERNTEST DONE")
 	get_tree().quit()
 
