@@ -193,10 +193,10 @@ func goto_zone(id: String, fl := 0) -> void:
 		creep_warned = false
 		creep_span = maxf(120.0, float(Game.raid.get("oil", 0.0)) - CREEP_START)
 		if Game.time_stage() >= 2 and not Game.has_mod("creep"):
-			# 랜턴 5분 아래로 내려온 뒤의 새 층: 독안개가 바로 번지기 시작한다
+			# 랜턴 4분 아래로 내려온 뒤의 새 층: 독안개가 번지기 시작한다
 			creep_el = CREEP_START
 			creep_warned = true
-			creep_span = maxf(60.0, float(Game.raid.get("oil", 0.0)))
+			creep_span = maxf(60.0, float(Game.raid.get("oil", 0.0))) + Game.TIME_CREEP_SLACK
 		hunter_t = 8.0
 		hunt_spawn_t = 30.0
 	hud.on_zone(zone)
@@ -289,7 +289,7 @@ var _view_zone: Zone = null
 func light_radius() -> float:
 	if in_dusk:
 		return DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
-	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + EYE_PER * float(Game.perk("eye")) + Game.ring_stat("light")) * (0.8 if Game.time_stage() >= 1 else 1.0)
+	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + EYE_PER * float(Game.perk("eye")) + Game.ring_stat("light")) * (Game.TIME_LIGHT if Game.time_stage() >= 1 else 1.0)
 
 # ───────── 횃불 빛: 화면에 들어온 횃불 둘레 칸은 살짝 보인다 (그 안의 몬스터·지형도) ─────────
 var lit_cells: Dictionary = {}       # 지금 횃불 빛이 닿아 보이는 칸
@@ -656,7 +656,7 @@ func _creep_tick(delta: float) -> void:
 		creep_tick_t = 0.5
 		if player.position.distance_to(zone.spawn) < creep_r and not player.dead:
 			player.slow_t = 0.6
-			player.take_damage(Game.max_hp() * 0.035, null, false)
+			player.take_damage(Game.max_hp() * (0.035 if Game.has_mod("creep") else Game.TIME_CREEP_DMG), null, false)
 			if randf() < 0.25:
 				add_floater(player.position + Vector3(0, 2.2, 0), "독안개!", Color(0.6, 1.0, 0.45), false)
 
@@ -675,19 +675,19 @@ func _time_stage_tick(oil: float, delta: float) -> void:
 		if st == 2 and not Game.has_mod("creep"):
 			creep_el = CREEP_START
 			creep_warned = true
-			creep_span = maxf(60.0, oil)
+			creep_span = maxf(60.0, oil) + Game.TIME_CREEP_SLACK
 		if st == 3:
-			hunter_t = 4.0
+			hunter_t = 10.0
 		Game.changed.emit()
 	if st >= 3 and zone.zone_id == "dungeon":
 		hunter_t -= delta
 		if hunter_t <= 0.0:
-			hunter_t = 20.0
+			hunter_t = Game.HUNTER_EVERY
 			_spawn_hunters()
 
 ## 사냥하는 혼령: 내 빛 바로 바깥에서 2~3마리가 피어올라 쫓아온다
 func _spawn_hunters() -> void:
-	var n := randi_range(2, 3) + (1 if Game.depth() >= 3 else 0)
+	var n := randi_range(1, 2) + (1 if Game.depth() >= 4 else 0)
 	var made := 0
 	for tries in 60:
 		if made >= n:
@@ -2868,16 +2868,16 @@ func _timetest() -> void:
 	hud.toggle_map()
 	# 시간 기믹
 	var r0 := light_radius()
-	Game.raid["oil"] = 601.0
+	Game.raid["oil"] = 481.0
 	await _wait(1.5)
 	print("T stage after 600=", Game.time_stage(), " light ", snappedf(r0, 0.1), "->", snappedf(light_radius(), 0.1))
-	Game.raid["oil"] = 301.0
+	Game.raid["oil"] = 241.0
 	await _wait(3.0)
 	print("T stage after 300=", Game.time_stage(), " creep_on=", Game.creep_on(), " creep_r=", snappedf(creep_r, 0.1))
 	await _shot("t2_creep")
-	Game.raid["oil"] = 181.0
+	Game.raid["oil"] = 91.0
 	var m0 := zone.monsters.size()
-	await _wait(6.0)
+	await _wait(12.0)
 	var hunters := 0
 	for m: Monster in zone.monsters:
 		if m.hunter:
