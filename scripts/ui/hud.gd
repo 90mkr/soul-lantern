@@ -2428,7 +2428,7 @@ func _show_inv() -> void:
 			for sk: String in Game.safe_keys().slice(1):
 				colS.add_child(_slot(Game.p.get(sk, {}), sk, "안전\n주머니", 70.0, Vector2.ZERO, {"kind": "safe", "key": sk}))
 		# 황혼의 룬 판: 4×2 = 8칸, 룬 모양대로 채운다
-		_cat_header(lv, "황혼의 룬", "%d / %d칸 · 같은 룬은 두 번째부터 절반" % [Game.cells_used("rune"), Game.cells_total("rune")])
+		_cat_header(lv, "황혼의 룬", "%d / %d칸 · 같은 룬은 두 번째부터 절반 (등은 예외)" % [Game.cells_used("rune"), Game.cells_total("rune")])
 		var rrow := HBoxContainer.new()
 		rrow.add_theme_constant_override("separation", 14)
 		rrow.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2436,12 +2436,13 @@ func _show_inv() -> void:
 		rrow.add_child(_grid_canvas("rune"))
 		var rsum := Label.new()
 		var rparts: Array[String] = []
-		for rk: Array in [["atk", "공격 +%.1f"], ["def", "방어 +%.1f"], ["hp", "생명 +%.0f"], ["gold", "골드 +%.0f%%"]]:
-			var rv := Game.rune_sum(String(rk[0]))
+		for rk: String in ItemDB.RUNE_STATS:
+			var rv := Game.rune_sum(rk)
 			if rv > 0.0:
-				rparts.append(String(rk[1]) % rv)
+				var rinf: Dictionary = ItemDB.RUNE_STAT_INFO[rk]
+				rparts.append("%s %s" % [String(rinf["label"]), String(rinf["fmt"]) % rv])
 		rsum.text = "룬 효과\n" + ("\n".join(rparts) if not rparts.is_empty() else "없음")
-		rsum.custom_minimum_size = Vector2(96, 0)
+		rsum.custom_minimum_size = Vector2(150, 0)
 		rsum.add_theme_font_size_override("font_size", 13)
 		rsum.add_theme_color_override("font_color", Color(0.8, 0.74, 0.95))
 		rrow.add_child(rsum)

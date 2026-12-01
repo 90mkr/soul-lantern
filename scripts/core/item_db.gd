@@ -50,17 +50,44 @@ static func is_junk(it: Dictionary) -> bool:
 	return JUNK.has(String(it.get("base", "")))
 
 
-# ───────── 황혼의 룬: 무기·방패 대신 모든 레이더스가 함께 쓰는 파밍 물건 (룬 판 8칸) ─────────
-## vals: 등급별(일반·고급·희귀) 효과 / shapes: 등급별 가방 칸 모양 (가로, 세로)
-## (12-01) 효과 = 한 칸 값 × 칸 수 × 등급 덤(1.0 / 1.1 / 1.2) — 큰 룬이 칸당 손해 보지 않게
-## 같은 종류를 여러 개 끼면 두 번째부터는 효과가 절반
+# ───────── 황혼의 룬: 멸·등·영 (2026-12-02 개편) ─────────
+## 크기: 일반 1×1 · 고급 1×2(세로) · 희귀 2×2. 붙는 능력: 일반 1 · 고급 2 · 희귀 3 (겹치지 않음)
+## 수치는 범위 안에서 무작위 (낮은 쪽이 잘 나오고 상위 10% 구간은 약 6%)
+## 같은 종류를 여러 개 끼면 두 번째부터 절반 — 단, 등은 예외 (방어 룬이 밀리지 않게)
 const RUNES := {
-	"rune_destroy": {"name": "파괴의 룬", "stat": "atk", "label": "공격", "fmt": "+%.1f", "vals": [2.0, 4.4, 7.2], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(1, 3)], "w": 40},
-	"rune_guard": {"name": "수호의 룬", "stat": "def", "label": "방어", "fmt": "+%.1f", "vals": [1.5, 3.3, 7.2], "shapes": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2)], "w": 24},
-	"rune_life": {"name": "생명의 룬", "stat": "hp", "label": "생명", "fmt": "+%.0f", "vals": [12.0, 26.0, 58.0], "shapes": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2)], "w": 22},
-	"rune_fortune": {"name": "행운의 룬", "stat": "gold", "label": "줍는 골드", "fmt": "+%.0f%%", "vals": [5.0, 11.0, 18.0], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(3, 1)], "w": 10},
+	"rune_myeol": {"name": "멸의 룬", "kind": "공격", "stats": ["atk", "pen", "elite"], "icon": "rune_myeol", "w": 38},
+	"rune_deung": {"name": "등의 룬", "kind": "수호", "stats": ["def", "hp", "dr"], "icon": "rune_deung", "w": 37},
+	"rune_yeong": {"name": "영의 룬", "kind": "속도·치명", "stats": ["aspd", "crit", "critdmg"], "icon": "rune_yeong", "w": 25},
 }
-const RUNE_ORDER := ["rune_destroy", "rune_guard", "rune_life", "rune_fortune"]
+const RUNE_ORDER := ["rune_myeol", "rune_deung", "rune_yeong"]
+const RUNE_SHAPES := [Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
+const RUNE_NO_HALF := ["rune_deung"]
+## 능력별 [일반, 고급, 희귀] 범위
+const RUNE_RANGES := {
+	"atk": [[3.0, 5.0], [6.0, 10.0], [12.0, 18.0]],
+	"pen": [[15.0, 25.0], [30.0, 45.0], [50.0, 70.0]],
+	"elite": [[6.0, 12.0], [12.0, 20.0], [20.0, 32.0]],
+	"def": [[1.5, 3.0], [3.5, 5.5], [6.0, 9.0]],
+	"hp": [[20.0, 35.0], [45.0, 70.0], [90.0, 140.0]],
+	"dr": [[4.0, 7.0], [8.0, 12.0], [13.0, 18.0]],
+	"aspd": [[5.0, 9.0], [9.0, 15.0], [15.0, 24.0]],
+	"crit": [[3.0, 6.0], [6.0, 10.0], [10.0, 16.0]],
+	"critdmg": [[12.0, 22.0], [22.0, 38.0], [38.0, 60.0]],
+}
+## 능력 이름과 표시 모양
+const RUNE_STAT_INFO := {
+	"atk": {"label": "공격력", "fmt": "+%.1f"},
+	"pen": {"label": "적 방어 무시", "fmt": "%.0f%%"},
+	"elite": {"label": "정예·보스 피해", "fmt": "+%.0f%%"},
+	"def": {"label": "방어력", "fmt": "+%.1f"},
+	"hp": {"label": "최대 생명", "fmt": "+%.0f"},
+	"dr": {"label": "받는 피해 감소", "fmt": "%.0f%%"},
+	"aspd": {"label": "공격 속도", "fmt": "+%.0f%%"},
+	"crit": {"label": "치명타 확률", "fmt": "+%.0f%%"},
+	"critdmg": {"label": "치명타 피해", "fmt": "+%.0f%%"},
+}
+const RUNE_STATS := ["atk", "pen", "elite", "def", "hp", "dr", "aspd", "crit", "critdmg"]
+const OLD_RUNE_MAP := {"rune_destroy": "rune_myeol", "rune_arcane": "rune_myeol", "rune_guard": "rune_deung", "rune_life": "rune_deung", "rune_fortune": "rune_yeong"}
 ## 마력은 없앴다 (2026-12-01): 모든 레이더스가 공격력 하나로 강해진다. 옛 비전의 룬 → 파괴의 룬
 ## 레이더스 고유 무기: 바꾸거나 잃지 않는다 (강화는 소울 랜턴 공격 각인)
 const HERO_WEAPON := {
@@ -73,13 +100,43 @@ const HERO_WEAPON := {
 static func is_rune(it: Dictionary) -> bool:
 	return String(it.get("slot", "")) == "rune"
 
-static func make_rune(base_id: String, rarity: int, uid: int) -> Dictionary:
+static func make_rune(base_id: String, rarity: int, uid: int, first := "") -> Dictionary:
 	var r: Dictionary = RUNES[base_id]
 	var rr := clampi(rarity, 0, 2)
 	var it := {"uid": uid, "base": base_id, "name": r["name"], "slot": "rune", "rarity": rr, "ilvl": 1,
-		"atk": 0.0, "def": 0.0, "hp": 0.0, "gold": 0.0}
-	it[String(r["stat"])] = float(r["vals"][rr])
+		"atk": 0.0, "def": 0.0, "hp": 0.0}
+	var pool: Array = (r["stats"] as Array).duplicate()
+	pool.shuffle()
+	if first != "" and pool.has(first):
+		pool.erase(first)
+		pool.push_front(first)
+	var opts: Array = pool.slice(0, rr + 1)
+	for k: String in opts:
+		it[k] = roll_rune_stat(k, rr)
+	it["opts"] = opts
 	return it
+
+## 범위 안에서 무작위 (낮은 쪽이 잘 나온다: 0~1을 1.6제곱)
+static func roll_rune_stat(key: String, rarity: int) -> float:
+	var rg: Array = RUNE_RANGES[key][clampi(rarity, 0, 2)]
+	var t := pow(randf(), 1.6)
+	var v := lerpf(float(rg[0]), float(rg[1]), t)
+	return roundf(v * 10.0) / 10.0 if key in ["atk", "def"] else roundf(v)
+
+## 그 능력이 범위에서 얼마나 높은 쪽인지 (0~1)
+static func rune_roll_pct(it: Dictionary, key: String) -> float:
+	var rg: Array = RUNE_RANGES[key][clampi(int(it.get("rarity", 0)), 0, 2)]
+	var span := float(rg[1]) - float(rg[0])
+	return clampf((float(it.get(key, 0.0)) - float(rg[0])) / span, 0.0, 1.0) if span > 0.0 else 1.0
+
+static func rune_opts(it: Dictionary) -> Array:
+	if it.has("opts"):
+		return it["opts"]
+	var out: Array = []
+	for k: String in RUNE_STATS:
+		if float(it.get(k, 0.0)) > 0.0:
+			out.append(k)
+	return out
 
 static func random_rune(rarity: int, uid: int) -> Dictionary:
 	var tot := 0.0
@@ -90,22 +147,30 @@ static func random_rune(rarity: int, uid: int) -> Dictionary:
 		x -= float(RUNES[k]["w"])
 		if x <= 0.0:
 			return make_rune(k, rarity, uid)
-	return make_rune("rune_destroy", rarity, uid)
+	return make_rune("rune_myeol", rarity, uid)
 
-## 옛 무기·방패·비전의 룬을 같은 등급의 룬으로 바꾼다 (저장 파일 옮기기)
+## 옛 무기·방패·룬을 같은 등급의 새 룬(멸·등·영)으로 바꾼다 (저장 파일 옮기기). 능력은 새로 뽑는다.
 static func convert_old(it: Dictionary) -> Dictionary:
 	var sl := String(it.get("slot", ""))
-	if String(it.get("base", "")) == "rune_arcane":
-		return make_rune("rune_destroy", int(it.get("rarity", 0)), int(it["uid"]))
+	var b := String(it.get("base", ""))
+	var nb := ""
 	if sl == "weapon":
-		return make_rune("rune_destroy", int(it.get("rarity", 0)), int(it["uid"]))
-	if sl == "shield":
-		return make_rune("rune_guard", int(it.get("rarity", 0)), int(it["uid"]))
-	# (12-01) 룬 수치를 바꿨으니 예전에 주운 룬도 지금 표에 맞춘다
-	if sl == "rune" and RUNES.has(String(it.get("base", ""))):
-		var rd: Dictionary = RUNES[String(it["base"])]
-		it[String(rd["stat"])] = float(rd["vals"][clampi(int(it.get("rarity", 0)), 0, 2)])
-	return it
+		nb = "rune_myeol"
+	elif sl == "shield":
+		nb = "rune_deung"
+	elif OLD_RUNE_MAP.has(b):
+		nb = String(OLD_RUNE_MAP[b])
+	if nb == "":
+		return it
+	var first := "atk" if b in ["rune_destroy", "rune_arcane"] or sl == "weapon" else ("hp" if b == "rune_life" else ("def" if nb == "rune_deung" else ""))
+	var n := make_rune(nb, int(it.get("rarity", 0)), int(it["uid"]), first)
+	for k: String in ["gx", "gy"]:
+		if it.has(k):
+			n[k] = it[k]
+	return n
+
+static func is_old_rune(it: Variant) -> bool:
+	return typeof(it) == TYPE_DICTIONARY and (OLD_RUNE_MAP.has(String((it as Dictionary).get("base", ""))) or String((it as Dictionary).get("slot", "")) in ["weapon", "shield"])
 
 static func is_valuable(it: Dictionary) -> bool:
 	return String(it.get("slot", "")) == "valuable"
@@ -210,7 +275,7 @@ static func random_valuable(uid: int, good := 1.0) -> Dictionary:
 static func base_size(it: Dictionary) -> Vector2i:
 	var b := String(it.get("base", ""))
 	if RUNES.has(b):
-		return RUNES[b]["shapes"][clampi(int(it.get("rarity", 0)), 0, 2)]
+		return RUNE_SHAPES[clampi(int(it.get("rarity", 0)), 0, 2)]
 	if BASE_SIZE.has(b):
 		return BASE_SIZE[b]
 	return SLOT_SIZE.get(String(it.get("slot", "")), Vector2i(1, 1))
@@ -241,6 +306,9 @@ const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shiel
 	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
 
 static func icon(it: Dictionary) -> String:
+	var rb := String(it.get("base", ""))
+	if RUNES.has(rb):
+		return "%s_%d" % [String(RUNES[rb]["icon"]), clampi(int(it.get("rarity", 0)), 0, 2)]
 	return String(ICONS.get(String(it.get("base", "")), "book"))
 
 static func make(base_id: String, rarity: int, ilvl: int, uid: int) -> Dictionary:
@@ -297,12 +365,13 @@ static func stat_text(it: Dictionary) -> String:
 			parts.append(String(RING_SPECIALS.get(String(it["sp"]), "")))
 		return "  ".join(parts)
 	if is_rune(it):
-		var rd: Dictionary = RUNES.get(String(it.get("base", "")), {})
-		if not rd.is_empty():
-			parts.append("%s %s" % [String(rd["label"]), String(rd["fmt"]) % float(it.get(String(rd["stat"]), 0.0))])
+		for k: String in rune_opts(it):
+			var inf: Dictionary = RUNE_STAT_INFO[k]
+			parts.append("%s %s" % [String(inf["label"]), String(inf["fmt"]) % float(it.get(k, 0.0))])
 		var rs := size(it)
 		parts.append("크기 %d×%d" % [rs.x, rs.y])
-		parts.append("같은 룬 두 번째부터 절반")
+		if not String(it.get("base", "")) in RUNE_NO_HALF:
+			parts.append("같은 룬 두 번째부터 절반")
 		return "  ".join(parts)
 	if float(it.get("atk", 0)) > 0: parts.append("공격 +%d" % int(it["atk"]))
 	if float(it.get("def", 0)) > 0: parts.append("방어 +%d" % int(it["def"]))
@@ -331,7 +400,9 @@ static func power(it: Dictionary) -> float:
 	if is_ring(it):
 		return float(it.get("crit", 0)) * 3.0 + float(it.get("speed", 0)) * 2.5 + float(it.get("leech", 0)) * 7.0 + float(it.get("cdr", 0)) * 2.5 + float(it.get("light", 0)) * 18.0 + (10.0 if it.has("sp") else 0.0)
 	if is_rune(it):
-		return float(it.get("atk", 0)) * 4.0 + float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.6 + float(it.get("gold", 0)) * 1.5
+		return float(it.get("atk", 0)) * 4.0 + float(it.get("pen", 0)) * 0.4 + float(it.get("elite", 0)) * 0.8 \
+			+ float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.4 + float(it.get("dr", 0)) * 2.0 \
+			+ float(it.get("aspd", 0)) * 1.2 + float(it.get("crit", 0)) * 2.0 + float(it.get("critdmg", 0)) * 0.5
 	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(bag_rows(it)) * 14.0
 
 ## 상인에게 팔 때 받는 값 (메인 능력 「흥정꾼」만큼 더 받는다)

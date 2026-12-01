@@ -1242,8 +1242,20 @@ func _migrate() -> void:
 	# 옛 무기·방패 → 같은 등급의 황혼의 룬 (검 → 파괴의 룬, 방패 → 수호의 룬)
 	for key: String in ["bag", "stash"]:
 		var lst: Array = p.get(key, [])
-		for i in lst.size():
-			lst[i] = ItemDB.convert_old(lst[i])
+		var moved: Array = []
+		for i in range(lst.size() - 1, -1, -1):
+			if ItemDB.is_old_rune(lst[i]):
+				moved.append(ItemDB.convert_old(lst[i]))
+				lst.remove_at(i)
+		# (12-02) 새 룬은 모양이 달라질 수 있어 빈자리를 다시 찾는다. 못 찾으면 원래 자리에 그대로 둔다
+		for r2: Dictionary in moved:
+			var gx0: Variant = r2.get("gx")
+			var gy0: Variant = r2.get("gy")
+			r2["rot"] = 0
+			if not _place(key, r2) and not _place("stash" if key == "bag" else "bag", r2):
+				r2["gx"] = gx0
+				r2["gy"] = gy0
+				lst.append(r2)
 	if typeof(p.get("safe", {})) == TYPE_DICTIONARY and not (p.get("safe", {}) as Dictionary).is_empty():
 		p["safe"] = ItemDB.convert_old(p["safe"])
 	var eq0: Dictionary = p.get("equip", {})
@@ -1256,8 +1268,22 @@ func _migrate() -> void:
 	# 룬 네 칸 → 룬 판(4×2 격자). 판에 안 들어가는 것은 가방, 그다음 창고로
 	if not p.has("runes"):
 		p["runes"] = []
-	for i in (p["runes"] as Array).size():
-		p["runes"][i] = ItemDB.convert_old(p["runes"][i])
+	# (12-02) 룬 개편: 옛 룬(파괴·수호·생명·행운)이 판에 있으면 새 룬으로 바꾸고 모양이 달라졌으니 판에 다시 놓는다
+	var old_board := false
+	for r0: Variant in p["runes"]:
+		if ItemDB.is_old_rune(r0):
+			old_board = true
+	if old_board:
+		var keep: Array = []
+		for r0: Variant in p["runes"]:
+			keep.append(ItemDB.convert_old(r0))
+		p["runes"] = []
+		for r1: Dictionary in keep:
+			r1.erase("gx")
+			r1.erase("gy")
+			r1["rot"] = 0
+			if not _place("rune", r1) and not _place("bag", r1):
+				_place("stash", r1)
 	for rs: String in ItemDB.OLD_RUNE_SLOTS:
 		if eq0.has(rs):
 			var ro: Dictionary = ItemDB.convert_old(eq0[rs])
@@ -1596,7 +1622,7 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 	}
 	var eq: Dictionary = p["equip"]
 	eq["armor"] = ItemDB.make("armor_leather", 0, 1, next_uid())
-	_place("rune", ItemDB.make_rune("rune_destroy", 0, next_uid()))
+	_place("rune", ItemDB.make_rune("rune_myeol", 0, next_uid(), "atk"))
 	p["hp"] = max_hp()
 	has_character = true
 	save()
@@ -1643,8 +1669,9 @@ func _sum_items(all: Array, key: String) -> float:
 		var vs: Array = rune_vals[b]
 		vs.sort()
 		vs.reverse()
+		var no_half := String(b) in ItemDB.RUNE_NO_HALF   # 등은 여러 개 껴도 전부 온전히
 		for i in vs.size():
-			s += float(vs[i]) * (1.0 if i == 0 else 0.5)
+			s += float(vs[i]) * (1.0 if (i == 0 or no_half) else 0.5)
 	return s
 
 ## 지금 고른 레이더스의 고유 무기
@@ -1679,11 +1706,19 @@ func crit_chance() -> float:
 
 ## 치명타 피해 배율 (기본 1.6배, 치명 일격 %만큼 더)
 func crit_mult() -> float:
-	return 1.6 * (1.0 + 0.01 * perk_val("critdmg"))
+	return 1.6 * (1.0 + 0.01 * perk_val("critdmg") + 0.01 * _equip_sum("critdmg"))
+
+## 룬: 적 방어 무시 비율 (0~0.9)
+func pen_rate() -> float:
+	return clampf(0.01 * _equip_sum("pen"), 0.0, 0.9)
+
+## 룬: 정예·보스에게 주는 피해 %
+func elite_bonus() -> float:
+	return _equip_sum("elite")
 
 ## 받는 피해 배율 (강철 피부)
 func taken_mult() -> float:
-	return 1.0 - 0.01 * perk_val("skin")
+	return maxf(0.4, 1.0 - 0.01 * perk_val("skin") - 0.01 * _equip_sum("dr"))   # 강철 피부 + 등의 룬
 
 ## 몬스터 공격 배율 (탐욕)
 func mon_atk_mult() -> float:

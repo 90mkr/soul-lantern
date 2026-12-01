@@ -122,7 +122,23 @@ func _panel(it: Dictionary, on: bool, other: Dictionary) -> PanelContainer:
 	var st := _stats(it)
 	if ItemDB.is_loot_only(it):
 		_loot_lines(v, it)
-	elif st.is_empty() or ItemDB.is_rune(it):
+	elif ItemDB.is_rune(it):
+		# 룬: 능력마다 한 줄 + 범위. 고점(상위 20%)에 가까우면 밝은 금색
+		for rk: String in ItemDB.rune_opts(it):
+			var inf: Dictionary = ItemDB.RUNE_STAT_INFO[rk]
+			var rg: Array = ItemDB.RUNE_RANGES[rk][clampi(int(it.get("rarity", 0)), 0, 2)]
+			var fmt := String(inf["fmt"])
+			var val := (fmt % float(it.get(rk, 0.0))) + "  (" + (fmt % float(rg[0])).trim_prefix("+") + "~" + (fmt % float(rg[1])).trim_prefix("+") + ")"
+			var hi := ItemDB.rune_roll_pct(it, rk) >= 0.8
+			v.add_child(_row(String(inf["label"]), val, C_GOLD if hi else C_TEXT))
+		var rsz := ItemDB.size(it)
+		var rnote := "크기 %d×%d" % [rsz.x, rsz.y]
+		if not String(it.get("base", "")) in ItemDB.RUNE_NO_HALF:
+			rnote += " · 같은 룬 두 번째부터 절반"
+		else:
+			rnote += " · 여러 개 껴도 전부 적용"
+		v.add_child(_para(rnote, C_DIM))
+	elif st.is_empty():
 		v.add_child(_para(ItemDB.stat_text(it), C_TEXT))
 	else:
 		for s: Array in st:

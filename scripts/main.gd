@@ -972,12 +972,12 @@ func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) ->
 	# 사냥 본능(정예·보스) · 처형자(생명 30% 이하) · 위기의 힘(내 생명 40% 이하)
 	var pm := 1.0
 	if m.elite or m.is_boss:
-		pm += 0.01 * Game.perk_val("hunter")
+		pm += 0.01 * Game.perk_val("hunter") + 0.01 * Game.elite_bonus()   # 사냥 본능 + 멸의 룬
 	if m.hp <= m.max_hp * 0.3:
 		pm += 0.01 * Game.perk_val("execute")
 	if float(Game.p["hp"]) <= Game.max_hp() * 0.4:
 		pm += 0.01 * Game.perk_val("crisis")
-	var r := Game.roll(Game.atk() * player.atk_mult() * pm, mult, m.def, Game.crit_chance(), Game.crit_mult())
+	var r := Game.roll(Game.atk() * player.atk_mult() * pm, mult, m.def * (1.0 - Game.pen_rate()), Game.crit_chance(), Game.crit_mult())   # 멸의 룬: 방어 무시
 	var crit := bool(r["crit"])
 	var hit_pos := m.position + Vector3(0, 0.95 * m.vis.base_s, 0)
 	var boss := m.is_boss
@@ -2384,7 +2384,7 @@ func _autotest() -> void:
 	await _shot("03_shop")
 	hud.close_modal()
 	# 상인 일괄 판매 칸 점검
-	Game.add_item(ItemDB.make_rune("rune_guard", 0, Game.next_uid()))
+	Game.add_item(ItemDB.make_rune("rune_deung", 0, Game.next_uid()))
 	Game.add_item(ItemDB.make("helm_hood", 1, 1, Game.next_uid()))
 	hud._shop_sell_open()
 	var g0 := int(Game.p["gold"])
@@ -2523,7 +2523,7 @@ func _autotest() -> void:
 			break
 	for i in 4:
 		Game.add_item(ItemDB.random_drop(2, 0.3, Game.next_uid()))
-	Game.add_item(ItemDB.make_rune("rune_destroy", 1, Game.next_uid()))   # 1×2 룬: 돌리기 점검용
+	Game.add_item(ItemDB.make_rune("rune_myeol", 1, Game.next_uid()))   # 1×2 룬: 돌리기 점검용
 	hud.show_inventory()
 	await _wait(0.3)
 	await _shot("08_bag_grid")
@@ -3024,25 +3024,25 @@ func _lanterntest() -> void:
 	Game.p["runes"] = []
 	var n8 := 0
 	for i in 9:
-		var r1 := ItemDB.make_rune("rune_life", 0, Game.next_uid())
+		var r1 := ItemDB.make_rune("rune_deung", 0, Game.next_uid())
 		if Game._place("rune", r1):
 			n8 += 1
 	print("T rune-board 1x1 fits=", n8, " (8)")
 	# 꽉 찬 판에 2×2 룬 끼기 → 실패, 1×1 룬 끼기 → 가장 약한 것과 맞바꿈
 	Game.p["bag"] = []
-	var big := ItemDB.make_rune("rune_guard", 2, Game.next_uid())
+	var big := ItemDB.make_rune("rune_deung", 2, Game.next_uid())
 	Game._place("bag", big)
 	var okb := Game.equip(int(big["uid"]))
 	print("T full-board big2x2=", okb, " runes=", Game._list("rune").size(), " bag=", (Game.p["bag"] as Array).map(func(b): return b["name"]))
 	# 상자에서 바로 끼기: 가방이 꽉 차도 밀려난 룬은 상자 쪽으로
 	Game.p["runes"] = []
 	for i in 8:
-		Game._place("rune", ItemDB.make_rune("rune_life", 0, Game.next_uid()))
+		Game._place("rune", ItemDB.make_rune("rune_deung", 0, Game.next_uid()))
 	Game.p["bag"] = []
 	while Game._place("bag", ItemDB.random_valuable(Game.next_uid())):
 		pass
 	Game.loot = []
-	var lr := ItemDB.make_rune("rune_destroy", 2, Game.next_uid())
+	var lr := ItemDB.make_rune("rune_myeol", 2, Game.next_uid())
 	Game.fill_loot(Game.loot, lr)
 	var okl := Game.equip(int(lr["uid"]), "loot")
 	print("T loot-rune bagfull equip=", okl, " on_board=", Game._list("rune").has(lr), " loot=", Game.loot.map(func(b): return b["name"]))
@@ -3061,8 +3061,8 @@ func _lanterntest() -> void:
 	Game.p["stash"] = []
 	Game.loot = []
 	Game.p["runes"] = []
-	Game._place("rune", ItemDB.make_rune("rune_destroy", 0, Game.next_uid()))
-	Game._place("rune", ItemDB.make_rune("rune_destroy", 2, Game.next_uid()))
+	Game._place("rune", ItemDB.make_rune("rune_myeol", 0, Game.next_uid()))
+	Game._place("rune", ItemDB.make_rune("rune_myeol", 2, Game.next_uid()))
 	Game.p["bag"] = []
 	print("T stack2 atk_sum=", Game._equip_sum("atk"), " (6)")
 	print("T migrate lantern=", Game.p["lantern"], " skills=", Game.p["skills"], " points=", Game.skill_points(), " (12-02 개편: 옛 능력은 전부 돌려받음, 옮긴 6은 빼고 → 2)")
@@ -3304,7 +3304,7 @@ func _timetest() -> void:
 	await _shot("t3_hunters")
 	# 포기하고 탈출
 	player.invuln = 99.0
-	Game.add_item(ItemDB.make_rune("rune_life", 1, Game.next_uid()))
+	Game.add_item(ItemDB.make_rune("rune_deung", 1, Game.next_uid()))
 	var lvl_exp := float(Game.p["exp"])
 	hud.show_menu()
 	await _wait(0.3)
