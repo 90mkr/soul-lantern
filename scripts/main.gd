@@ -569,7 +569,11 @@ func extract() -> void:
 		txt += "\n가져온 귀중품  %d개 (상인에게 팔면 %d 골드)" % [vals, vgold]
 	var orb_n := (Game.p["bag"] as Array).filter(func(o: Dictionary) -> bool: return ItemDB.is_orb(o)).size()
 	if orb_n > 0:
-		txt += "\n가져온 영혼 구슬  %d개 (가진 구슬 %d · 랜턴 4단계부터 재료)" % [orb_n, Game.orbs()]
+		txt += "\n가져온 영혼 구슬  %d개 (가진 구슬 %d · 랜턴 7단계부터 재료)" % [orb_n, Game.orbs()]
+	var ash_n := Game.count_base("spirit_ash")
+	var core_n := Game.count_base("elite_core")
+	if ash_n + core_n > 0:
+		txt += "\n제련 재료  혼령의 재 %d · 정예의 핵 %d (모르칸에게 가져가 중형·대형 영혼으로)" % [ash_n, core_n]
 	if lvs > 0:
 		txt += "\n\n메인 레벨이 %d 올랐습니다! 능력 포인트 %d개를 쓸 수 있습니다." % [lvs, Game.skill_points()]
 	var opts: Array = [["확인", Callable()]]
@@ -601,8 +605,12 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	# 귀중품: 상자 등급이 좋을수록 잘 들어 있다
 	if randf() < minf(0.9, [0.1, 0.2, 0.4][tier] * sqrt(dm)):
 		Game.fill_loot(items, ItemDB.random_valuable(Game.next_uid(), dm * (1.0 + float(tier))))
-	# 영혼 구슬 (소울 랜턴 4단계부터 재료): 나무 4% · 고급 12% · 희귀 35%, 깊을수록 조금 더
-	if randf() < minf(0.8, [0.04, 0.12, 0.35][tier] * sqrt(dm)):
+	# 제련 재료: 혼령의 재 25/35/45% · 정예의 핵 3/12/30% · 영혼 구슬(희귀 상자만) 25%, 깊을수록 조금 더
+	if randf() < minf(0.8, [0.25, 0.35, 0.45][tier] * sqrt(dm)):
+		Game.fill_loot(items, ItemDB.make_mat("spirit_ash", Game.next_uid()))
+	if randf() < minf(0.7, [0.03, 0.12, 0.3][tier] * sqrt(dm)):
+		Game.fill_loot(items, ItemDB.make_mat("elite_core", Game.next_uid()))
+	if tier == 2 and randf() < minf(0.6, 0.25 * sqrt(dm)):
 		Game.fill_loot(items, ItemDB.make_orb(Game.next_uid()))
 	for i in cnt:
 		Game.fill_loot(items, ItemDB.random_drop(lv, clampf([0.12, 0.5, 0.6][tier] * dm, 0.0, 0.95), Game.next_uid(), clampf([0.0, 0.04, 0.35][tier] * dm, 0.0, 0.8)))
@@ -883,8 +891,8 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("potion", m.position, 1)
 		if randf() < minf(0.45, 0.12 * sqrt(Game.depth_mult())):
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
-		if not m.no_soul and not m.respawn and randf() < minf(0.35, 0.1 * sqrt(Game.depth_mult())):
-			spawn_drop("item", m.position, 0, ItemDB.make_orb(Game.next_uid()))   # 정예: 영혼 구슬 10%
+		if not m.no_soul and not m.respawn and randf() < minf(0.7, 0.4 * sqrt(Game.depth_mult())):
+			spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))   # 정예: 정예의 핵 40%
 		add_shake(0.2)
 		return
 	var g: Array = tt["gold"]
@@ -898,6 +906,8 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("potion", m.position, 1)
 		for i in (2 if m.mega else 1):
 			spawn_drop("item", m.position, 0, ItemDB.make_orb(Game.next_uid()))   # 무덤지기: 영혼 구슬 1개 (성난 무덤지기 2개)
+		for i in (3 if m.mega else 2):
+			spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))
 		for i in (2 if m.mega else 1):
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 2.0))
 		add_shake(0.5)
@@ -911,6 +921,9 @@ func on_monster_dead(m: Monster) -> void:
 	# 귀중품: 드물게 (좋은 물건 배율만큼 조금씩 더)
 	if randf() < minf(0.1, 0.015 * sqrt(Game.depth_mult())):
 		spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
+	# 혼령의 재: 일반 몬스터 7% (불려 나온 것·되살아난 것 제외)
+	if not m.no_soul and not m.respawn and randf() < 0.07:
+		spawn_drop("item", m.position, 0, ItemDB.make_mat("spirit_ash", Game.next_uid()))
 	var item_chance := 0.012 * Game.depth_mult()   # 장비는 주로 상자·정예·보스에서 (깊은 층일수록 조금 더)
 	if randf() < item_chance:
 		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, clampf((0.22 if zone.is_dark else 0.12) * Game.depth_mult(), 0.0, 0.9), Game.next_uid()))
@@ -1261,7 +1274,7 @@ func _pickup(d: Drop) -> void:
 				return
 			elif Game.add_item(it):
 				if ItemDB.is_orb(it):
-					Game.message.emit("영혼 구슬 획득! 가지고 탈출하면 모르칸이 랜턴 각인에 씁니다.", ItemDB.ORB_COLOR)
+					Game.message.emit("영혼 구슬 획득! 가지고 탈출하면 모르칸이 랜턴 7단계부터 씁니다.", ItemDB.ORB_COLOR)
 				else:
 					Game.message.emit("%s 획득" % ItemDB.title(it), ItemDB.color(it))
 			else:
@@ -1475,6 +1488,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_B, KEY_I, KEY_TAB: hud.show_inventory()
 		KEY_F1: hud.show_guide = not hud.show_guide
 		KEY_K: hud.show_job_skills()
+		KEY_L: hud.show_lantern("", true)   # 소울 랜턴 보기 (강화는 모르칸에게서만)
 		KEY_M: hud.toggle_map()
 		KEY_C: hud.open_perk_choice()
 		KEY_ESCAPE:
@@ -2630,9 +2644,6 @@ func _lanterntest() -> void:
 	await _wait(0.4)
 	await _shot("k1_morkan")
 	Game.p["souls"] = 500
-	Game.p["gold"] = 30
-	var nogold := Game.lantern_up("weapon")
-	print("T no-gold up=", nogold, " gold_cost lv1=", Game.lantern_gold_for(1), " lv5=", Game.lantern_gold_for(5), " lv10=", Game.lantern_gold_for(10))
 	Game.p["gold"] = 20000
 	hud.show_lantern()
 	await _wait(0.5)
@@ -2646,12 +2657,27 @@ func _lanterntest() -> void:
 	# 4단계부터 영혼 구슬
 	Game.p["souls"] = 5000
 	Game.p["lantern"]["weapon"] = 3
+	Game.p["souls"] = 250
+	Game.p["stash"] = []
+	var no_mid := Game.lantern_up("weapon")
+	var c_fail := Game.craft("mid")
+	for k in 3:
+		Game._place("stash", ItemDB.make_mat("spirit_ash", Game.next_uid()))
+	var g0 := int(Game.p["gold"])
+	var c_ok := Game.craft("mid")
+	print("T craft mid no-ash=", c_fail, " ok=", c_ok, " mid=", Game.soul_mid(), " souls=", Game.souls(), " gold-", g0 - int(Game.p["gold"]), " ash_left=", Game.count_base("spirit_ash"))
+	var up4 := Game.lantern_up("weapon")
+	print("T lv4 without mid=", no_mid, " with mid=", up4, " lv=", Game.lantern("weapon"), " mid=", Game.soul_mid())
+	Game.p["lantern"]["weapon"] = 6
+	Game.p["soul_mid"] = 3
+	for k in 2:
+		Game._place("stash", ItemDB.make_mat("elite_core", Game.next_uid()))
+	var cb := Game.craft("big")
 	var no_orb := Game.lantern_up("weapon")
-	Game._place("stash", ItemDB.make_orb(Game.next_uid()))
 	Game._place("bag", ItemDB.make_orb(Game.next_uid()))
-	print("T orb need lv4=", Game.orbs_for(4), " lv6=", Game.orbs_for(6), " lv10=", Game.orbs_for(10), " sum4-10=", range(4, 11).reduce(func(a, n): return a + Game.orbs_for(n), 0), " have=", Game.orbs())
 	var with_orb := Game.lantern_up("weapon")
-	print("T lv4 without orb=", no_orb, " with orb=", with_orb, " atk_lv=", Game.lantern("weapon"), " orbs left=", Game.orbs())
+	print("T craft big=", cb, " big_left=", Game.soul_big(), " lv7 without orb=", no_orb, " with orb=", with_orb, " lv=", Game.lantern("weapon"), " orbs=", Game.orbs())
+	Game.p["lantern"]["weapon"] = 4
 	# 부위 영혼: 낀 장비에 % · 반지
 	Game.p["lantern"]["armor"] = 5
 	Game.p["lantern"]["ring"] = 10
@@ -2674,6 +2700,11 @@ func _lanterntest() -> void:
 	hud.show_lantern()
 	await _wait(0.3)
 	await _shot("k4_hp")
+	hud.close_modal()
+	hud.show_lantern("", true)
+	await _wait(0.3)
+	await _shot("k4b_view")
+	print("T view-only modal=", hud.modal_kind)
 	hud.close_modal()
 	# 미궁: 영혼 모으기 → 탈출하면 확정
 	start_raid("dungeon")

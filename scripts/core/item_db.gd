@@ -9,7 +9,7 @@ const SLOTS := ["rune", "armor", "helm", "ring", "bag"]
 const RUNE_DIMS := Vector2i(4, 2)
 const OLD_RUNE_SLOTS := ["rune0", "rune1", "rune2", "rune3"]   # 예전 네 칸 (저장 파일 옮기기용)
 ## 물건이 가방에서 차지하는 칸 (가로, 세로). 저장 파일에 넣지 않고 그때그때 계산한다.
-const SLOT_SIZE := {"ring": Vector2i(1, 1), "rune": Vector2i(1, 1), "armor": Vector2i(2, 2), "helm": Vector2i(1, 1), "bag": Vector2i(1, 1)}
+const SLOT_SIZE := {"ring": Vector2i(1, 1), "rune": Vector2i(1, 1), "armor": Vector2i(2, 2), "helm": Vector2i(2, 1), "bag": Vector2i(1, 1)}
 const BASE_SIZE := {"bag_satchel": Vector2i(2, 1), "bag_raider": Vector2i(2, 2), "gold_cup": Vector2i(1, 2), "gold_bar": Vector2i(2, 1), "gold_crown": Vector2i(2, 2)}
 
 ## 귀중품: 낄 수 없고, 상인에게 팔아 골드를 버는 물건. 가방 칸을 차지하니 무엇을 들고 나올지 고르는 재미
@@ -134,6 +134,15 @@ static func is_loot_only(it: Dictionary) -> bool:
 static func make_orb(uid: int) -> Dictionary:
 	return {"uid": uid, "base": "soul_orb", "name": "영혼 구슬", "slot": "material", "rarity": 2, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0}
 
+## 미궁 파밍 재료 (모르칸 제련용, 1칸): 혼령의 재(일반 몬스터) · 정예의 핵(정예·무덤지기)
+const MATERIALS := {
+	"spirit_ash": {"name": "혼령의 재", "rarity": 0, "price": 4, "desc": "중형 영혼 제련 재료 (영혼 100 + 재 3)"},
+	"elite_core": {"name": "정예의 핵", "rarity": 1, "price": 12, "desc": "대형 영혼 제련 재료 (중형 영혼 3 + 핵 2)"},
+}
+static func make_mat(base_id: String, uid: int) -> Dictionary:
+	var m: Dictionary = MATERIALS[base_id]
+	return {"uid": uid, "base": base_id, "name": m["name"], "slot": "material", "rarity": int(m["rarity"]), "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0}
+
 static func is_orb(it: Dictionary) -> bool:
 	return String(it.get("base", "")) == "soul_orb"
 
@@ -190,7 +199,7 @@ const BASES := {
 const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
 const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag", "bag_satchel": "bag", "bag_raider": "bag",
-	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown"}
+	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown"}
 
 static func icon(it: Dictionary) -> String:
 	return String(ICONS.get(String(it.get("base", "")), "book"))
@@ -233,7 +242,9 @@ static func random_drop(ilvl: int, uncommon_chance: float, uid: int, rare_chance
 static func stat_text(it: Dictionary) -> String:
 	var parts: Array[String] = []
 	if is_orb(it):
-		return "재료 · 소울 랜턴 4단계부터 각인에 필요  (가방·창고·안전 주머니에 있으면 모르칸이 씀)"
+		return "희귀 재료 · 소울 랜턴 7단계부터 필요  (가방·창고·안전 주머니에 있으면 모르칸이 씀)"
+	if MATERIALS.has(String(it.get("base", ""))):
+		return "재료 · " + String(MATERIALS[String(it["base"])]["desc"])
 	if is_valuable(it):
 		var vs := size(it)
 		return "귀중품 · 상인에게 팔면 %d 골드  크기 %d×%d" % [sell_price(it), vs.x, vs.y]
@@ -269,7 +280,7 @@ static func title(it: Dictionary) -> String:
 	return "[%s] %s" % [RARITY_NAMES[clampi(int(it["rarity"]), 0, 2)], it["name"]]
 
 static func color(it: Dictionary) -> Color:
-	if is_material(it):
+	if is_orb(it):
 		return ORB_COLOR
 	return RARITY_COLORS[clampi(int(it["rarity"]), 0, 2)]
 
@@ -281,8 +292,10 @@ static func power(it: Dictionary) -> float:
 	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(bag_rows(it)) * 14.0
 
 static func sell_price(it: Dictionary) -> int:
+	if MATERIALS.has(String(it.get("base", ""))):
+		return int(MATERIALS[String(it["base"])]["price"])
 	if is_material(it):
-		return 15
+		return 30
 	if is_valuable(it):
 		return int(it.get("value", 50))
 	return int(4 + power(it) * ([1.0, 1.5, 2.5][clampi(int(it["rarity"]), 0, 2)] as float))

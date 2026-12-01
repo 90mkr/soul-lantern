@@ -541,6 +541,10 @@ func _input(event: InputEvent) -> void:
 				_reroll_perk()
 			get_viewport().set_input_as_handled()
 			return
+		if modal != null and modal_kind == "lantern_view" and kc == KEY_L:
+			close_modal()
+			get_viewport().set_input_as_handled()
+			return
 		if modal != null and modal_kind == "jobskills" and kc == KEY_K:
 			close_modal()
 			get_viewport().set_input_as_handled()
@@ -950,7 +954,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["기술 설명", "K"], ["능력 고르기", "C"], ["지도", "M"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
 	if not show_guide:
@@ -2150,7 +2154,7 @@ func _show_inv() -> void:
 	else:
 		var line2 := "빈 칸을 누르면 그 자리로 옮깁니다."
 		if ItemDB.is_material(sel):
-			line2 = "모르칸이 소울 랜턴 4단계부터 각인 재료로 씁니다. (가진 영혼 구슬 %d개)" % Game.orbs()
+			line2 = "모르칸에게 가져가는 재료입니다. 창고·가방·안전 주머니에 있으면 바로 씁니다."
 		elif ItemDB.is_valuable(sel):
 			line2 = "상인에게 팔아 골드로 바꾸는 물건입니다."
 		elif ItemDB.is_rune(sel) and sel_src == "rune":
@@ -2813,19 +2817,22 @@ var _lv_sel := "weapon"
 var _lv_view: LanternView
 const MORKAN_LINES := ["또 왔군. 영혼은 가져왔나? …골드는?", "랜턴은 거짓말을 하지 않지. 내 저울도 마찬가지고.", "깊이 내려갈수록 영혼은 짙어지고, 내 보수도 짙어지지.", "값을 깎을 생각은 마라. 영혼을 다루는 손은 귀하다.", "귀중품은 상인에게 팔아 오게. 그 돈이 결국 내 주머니로 오니까."]
 
-func show_lantern(flash_id := "") -> void:
-	var pv := _panel("영혼 제련소  ·  소울 랜턴 강화", 1000)
+var _lv_only := false
+## view_only: L 키로 어디서나 보기만 (영혼 넣기·제련은 은신처 모르칸에게서만)
+func show_lantern(flash_id := "", view_only := false) -> void:
+	_lv_only = view_only
+	var pv := _panel("소울 랜턴  ·  지금 상태" if view_only else "영혼 제련소  ·  소울 랜턴 강화", 1000)
 	var vb: VBoxContainer = pv[1]
 	var top := HBoxContainer.new()
 	vb.add_child(top)
 	var sub := Label.new()
-	sub.text = "영혼은 장비가 아니라 부위에 깃듭니다. 그 부위에 낀 장비 능력이 % 오르고, 죽어도 사라지지 않습니다.\n좋은 장비를 낄수록 더 강해집니다.  4단계부터는 미궁의 영혼 구슬도 필요합니다."
+	sub.text = "영혼은 장비가 아니라 부위에 깃듭니다. 그 부위에 낀 장비 능력이 % 오르고, 죽어도 사라지지 않습니다.\n좋은 장비를 낄수록 더 강해집니다.  단계가 오를수록 중형·대형 영혼, 7단계부터는 영혼 구슬도 필요합니다."
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.add_theme_color_override("font_color", C_DIM)
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sub)
 	var pill := Label.new()
-	pill.text = "  영혼  %s     영혼 구슬  %d     골드  %s  " % [_comma(Game.souls()), Game.orbs(), _comma(int(Game.p["gold"]))]
+	pill.text = "  영혼 %s   중형 %d   대형 %d   구슬 %d  " % [_comma(Game.souls()), Game.soul_mid(), Game.soul_big(), Game.orbs()]
 	pill.add_theme_font_override("font", font_b)
 	pill.add_theme_font_size_override("font_size", 18)
 	pill.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0))
@@ -2843,7 +2850,7 @@ func show_lantern(flash_id := "") -> void:
 	view.picked.connect(func(id: String) -> void:
 		_lv_sel = id
 		main.sfx.play("item", -8.0, 1.1)
-		show_lantern())
+		show_lantern("", _lv_only))
 	hb.add_child(view)
 	_lv_view = view
 	if flash_id != "":
@@ -2931,39 +2938,78 @@ func show_lantern(flash_id := "") -> void:
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sv.add_child(sp)
 	var cost := Label.new()
-	var need_orb := Game.lantern_orbs(id)
-	var need_gold := Game.lantern_gold(id)
-	var enough := Game.souls() >= Game.lantern_cost(id) and Game.orbs() >= need_orb and int(Game.p["gold"]) >= need_gold
+	var nd := Game.lantern_need(id)
+	var enough := Game.has_need(nd)
 	if lv >= mx:
 		cost.text = "더 넣을 수 없습니다."
 		cost.add_theme_color_override("font_color", C_DIM)
 	else:
-		cost.text = "필요한 영혼  %s   (가진 영혼 %s)" % [_comma(Game.lantern_cost(id)), _comma(Game.souls())]
-		cost.text += "\n모르칸의 보수  %s 골드   (가진 골드 %s)" % [_comma(need_gold), _comma(int(Game.p["gold"]))]
-		if need_orb > 0:
-			cost.text += "\n필요한 영혼 구슬  %d   (가진 구슬 %d)" % [need_orb, Game.orbs()]
-		elif lv + 1 < Game.ORB_FROM:
-			cost.text += "\n%d단계부터는 영혼 구슬도 필요합니다." % Game.ORB_FROM
+		var lines: Array[String] = []
+		for nk: Array in [["souls", "영혼", Game.souls()], ["mid", "중형 영혼", Game.soul_mid()], ["big", "대형 영혼", Game.soul_big()], ["orb", "영혼 구슬", Game.orbs()]]:
+			var need_n := int(nd.get(String(nk[0]), 0))
+			if need_n > 0:
+				lines.append("필요한 %s  %s   (가진 것 %s)%s" % [String(nk[1]), _comma(need_n), _comma(int(nk[2])), "" if int(nk[2]) >= need_n else "  ✕"])
+		cost.text = "\n".join(lines)
 		cost.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0) if enough else Color(1.0, 0.5, 0.45))
 	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cost.add_theme_font_size_override("font_size", 14)
 	sv.add_child(cost)
-	var go := _btn("영혼 넣기", _lantern_up.bind(id), 0)
-	go.add_theme_font_override("font", font_b)
-	go.add_theme_font_size_override("font_size", 20)
-	go.disabled = lv >= mx or not enough or Game.in_raid()
-	sv.add_child(go)
-	# 아래: 모르칸 한마디 + 총 각인 효과 + 닫기
+	if _lv_only:
+		var vn := Label.new()
+		vn.text = "영혼 넣기와 제련은 은신처의 영혼 제련사 모르칸에게서만 할 수 있습니다."
+		vn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vn.add_theme_font_size_override("font_size", 13)
+		vn.add_theme_color_override("font_color", C_DIM)
+		sv.add_child(vn)
+	else:
+		var go := _btn("영혼 넣기", _lantern_up.bind(id), 0)
+		go.add_theme_font_override("font", font_b)
+		go.add_theme_font_size_override("font_size", 20)
+		go.disabled = lv >= mx or not enough or Game.in_raid()
+		sv.add_child(go)
+	# 아래: 모르칸 제련 (중형·대형 영혼 만들기) + 한마디 + 닫기
+	if not _lv_only:
+		var cr := HBoxContainer.new()
+		cr.add_theme_constant_override("separation", 10)
+		vb.add_child(cr)
+		var cl0 := Label.new()
+		cl0.text = "모르칸의 제련"
+		cl0.add_theme_font_override("font", font_b)
+		cl0.add_theme_font_size_override("font_size", 15)
+		cl0.add_theme_color_override("font_color", Color(0.86, 0.72, 0.4))
+		cr.add_child(cl0)
+		for kind: String in ["mid", "big"]:
+			var c: Dictionary = Game.CRAFT[kind]
+			var parts2: Array[String] = []
+			if int(c.get("souls", 0)) > 0:
+				parts2.append("영혼 %d" % int(c["souls"]))
+			if int(c.get("mid", 0)) > 0:
+				parts2.append("중형 %d" % int(c["mid"]))
+			parts2.append("%s %d/%d" % [String(ItemDB.MATERIALS[String(c["mat"])]["name"]), Game.count_base(String(c["mat"])), int(c["mat_n"])])
+			parts2.append("%d골드" % int(c["gold"]))
+			var cb := _btn("%s 만들기  (%s)" % [String(c["name"]), " · ".join(parts2)], _craft.bind(kind), 0)
+			cb.add_theme_font_size_override("font_size", 13)
+			cb.custom_minimum_size = Vector2(0, 38)
+			cb.disabled = not Game.can_craft(kind)
+			cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cr.add_child(cb)
+		var gl2 := Label.new()
+		gl2.text = "골드 %s" % _comma(int(Game.p["gold"]))
+		gl2.add_theme_font_size_override("font_size", 14)
+		gl2.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+		cr.add_child(gl2)
 	var bot := HBoxContainer.new()
 	bot.add_theme_constant_override("separation", 14)
 	vb.add_child(bot)
 	var mk := Label.new()
-	if Game.souls() < 30:
+	if _lv_only:
+		mk.text = "L: 닫기"
+	elif Game.souls() < 30 and lv < 3:
 		mk.text = "모르칸: 영혼이 모자라군. 더 깊이 다녀오게."
-	elif lv < mx and int(Game.p["gold"]) < need_gold:
-		mk.text = "모르칸: 보수가 모자라군. 빈손으로는 랜턴에 손도 안 댄다네. 귀중품이라도 팔아 오게."
-	elif need_orb > Game.orbs() and lv < mx:
-		mk.text = "모르칸: 여기서부턴 영혼만으론 안 돼. 미궁에서 영혼 구슬을 가져오게. 정예나 무덤지기, 좋은 상자에 잠들어 있지."
+	elif lv < mx and not enough and (int(nd.get("mid", 0)) > 0 or int(nd.get("big", 0)) > 0):
+		mk.text = "모르칸: 여기서부턴 생영혼으론 안 돼. 재료를 가져오면 내가 제련해 주지. …물론 수수료는 받는다."
+	elif lv < mx and Game.orbs() < int(nd.get("orb", 0)):
+		mk.text = "모르칸: 영혼 구슬이 있어야 해. 무덤지기나 희귀 상자에나 잠들어 있는 귀한 것이지."
 	else:
 		mk.text = "모르칸: " + String(MORKAN_LINES[randi() % MORKAN_LINES.size()])
 	mk.add_theme_font_size_override("font_size", 14)
@@ -2981,7 +3027,7 @@ func show_lantern(flash_id := "") -> void:
 	bot.add_child(tot)
 	var cl := _btn("닫기", close_modal, 120)
 	bot.add_child(cl)
-	_open_modal(pv[0], "lantern")
+	_open_modal(pv[0], "lantern_view" if _lv_only else "lantern")
 
 ## 부위 영혼 n단계일 때 지금 낀 장비로 얻는 능력 (글)
 func _soul_effect_text(id: String, n: int) -> String:
@@ -2999,6 +3045,12 @@ func _soul_effect_text(id: String, n: int) -> String:
 			return "-"
 		return "%s %s" % [String(gd["label"]), String(gd["fmt"]) % (float(d.get(String(gd["stat"]), 0.0)) * k)]
 	return "방어 %.1f · 생명 %d" % [float(d.get("def", 0.0)) * k, int(roundf(float(d.get("hp", 0.0)) * k))]
+
+func _craft(kind: String) -> void:
+	if Game.craft(kind):
+		main.sfx.play("levelup", -6.0, 1.4)
+		Game.message.emit("모르칸이 %s을(를) 제련했습니다. (수수료 %d골드)" % [String(Game.CRAFT[kind]["name"]), int(Game.CRAFT[kind]["gold"])], Color(0.86, 0.72, 0.4))
+	show_lantern()
 
 func _lantern_up(id: String) -> void:
 	if Game.lantern_up(id):

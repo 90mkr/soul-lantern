@@ -97,7 +97,7 @@ const LANTERN := {
 const LANTERN_OLD := {"atk": "weapon", "def": "armor", "hp": "helm"}
 const LANTERN_MAX := 10
 const LANTERN_COST := 30        # n단계로 올리는 값 = 30 × n 영혼
-const ORB_FROM := 4             # 이 단계부터는 영혼 구슬도 넣어야 새겨진다 (1~3단계는 영혼만)
+const ORB_FROM := 7             # 이 단계부터는 영혼 구슬도 넣어야 새겨진다
 # 영혼 얻기 (탈출해야 확정, 죽으면 이번 판 영혼 0)
 const SOUL_NORMAL := 1
 const SOUL_ELITE := 5
@@ -118,46 +118,92 @@ func lantern_val(id: String) -> float:
 func soul_mult(id: String) -> float:
 	return 1.0 + 0.01 * lantern_val(id) if LANTERN.has(id) else 1.0
 
+# ───────── 강화 재료: 단계가 오를수록 영혼 → 중형 영혼 → 대형 영혼 (+ 7단계부터 영혼 구슬) ─────────
+## n단계로 올릴 때 드는 것 {souls, mid, big, orb}
+const LANTERN_NEED := {
+	1: {"souls": 30}, 2: {"souls": 60}, 3: {"souls": 90},
+	4: {"mid": 1}, 5: {"mid": 1}, 6: {"mid": 2},
+	7: {"big": 1, "orb": 1}, 8: {"big": 1, "orb": 1}, 9: {"big": 2, "orb": 2},
+	10: {"big": 2, "orb": 3},
+}
+## 모르칸의 제련 (돈 밝히는 제련사: 수수료는 여기서 받는다)
+## 중형 영혼 = 영혼 100 + 혼령의 재 3 + 50골드 / 대형 영혼 = 중형 영혼 3 + 정예의 핵 2 + 200골드
+const CRAFT := {
+	"mid": {"name": "중형 영혼", "souls": 100, "mat": "spirit_ash", "mat_n": 3, "gold": 50},
+	"big": {"name": "대형 영혼", "mid": 3, "mat": "elite_core", "mat_n": 2, "gold": 200},
+}
+
+func need_for(n: int) -> Dictionary:
+	return LANTERN_NEED.get(n, {})
+
+func lantern_need(id: String) -> Dictionary:
+	return need_for(lantern(id) + 1)
+
+## (옛 이름 호환) 다음 단계 영혼 / 영혼 구슬
 func lantern_cost(id: String) -> int:
-	return LANTERN_COST * (lantern(id) + 1)
-
-## 모르칸의 보수 (골드): n단계 = 40×n + 15×n² → 1단계 55 · 5단계 575 · 10단계 1,900 (한 부위 다 새기면 7,975)
-func lantern_gold_for(n: int) -> int:
-	return 40 * n + 15 * n * n
-
-func lantern_gold(id: String) -> int:
-	return lantern_gold_for(lantern(id) + 1)
-
-## n단계로 올릴 때 드는 영혼 구슬: 4·5단계 1개, 6·7단계 2개, 8·9단계 3개, 10단계 4개 (한 각인 다 새기면 16개)
-func orbs_for(n: int) -> int:
-	return 0 if n < ORB_FROM else ceili(float(n - ORB_FROM + 1) / 2.0)
+	return int(lantern_need(id).get("souls", 0))
 
 func lantern_orbs(id: String) -> int:
-	return orbs_for(lantern(id) + 1)
+	return int(lantern_need(id).get("orb", 0))
 
-## 가진 영혼 구슬: 창고·가방·안전 주머니에 있는 것 전부 (출격 중 가방 속 것은 아직 내 것이 아니므로 은신처에서만 셈)
-func orbs() -> int:
+func orbs_for(n: int) -> int:
+	return int(need_for(n).get("orb", 0))
+
+func soul_mid() -> int:
+	return int(p.get("soul_mid", 0))
+
+func soul_big() -> int:
+	return int(p.get("soul_big", 0))
+
+## 가진 재료 수: 창고·가방·안전 주머니 (은신처에서 셈)
+func count_base(base: String) -> int:
 	var n := 0
 	for src: String in ["stash", "bag"]:
 		for it: Dictionary in _list(src):
-			if ItemDB.is_orb(it):
+			if String(it.get("base", "")) == base:
 				n += 1
-	if ItemDB.is_orb(p.get("safe", {})):
+	if String((p.get("safe", {}) as Dictionary).get("base", "")) == base:
 		n += 1
 	return n
 
-## 영혼 구슬 쓰기: 창고 → 가방 → 안전 주머니 순서
-func _use_orbs(n: int) -> void:
+## 재료 쓰기: 창고 → 가방 → 안전 주머니 순서
+func use_base(base: String, n: int) -> void:
 	for src: String in ["stash", "bag"]:
 		var lst := _list(src)
 		for it: Dictionary in lst.duplicate():
 			if n <= 0:
 				return
-			if ItemDB.is_orb(it):
+			if String(it.get("base", "")) == base:
 				lst.erase(it)
 				n -= 1
-	if n > 0 and ItemDB.is_orb(p.get("safe", {})):
+	if n > 0 and String((p.get("safe", {}) as Dictionary).get("base", "")) == base:
 		p["safe"] = {}
+
+func orbs() -> int:
+	return count_base("soul_orb")
+
+## 이 재료가 충분한가
+func has_need(nd: Dictionary) -> bool:
+	return souls() >= int(nd.get("souls", 0)) and soul_mid() >= int(nd.get("mid", 0)) and soul_big() >= int(nd.get("big", 0)) and orbs() >= int(nd.get("orb", 0))
+
+func can_craft(kind: String) -> bool:
+	var c: Dictionary = CRAFT[kind]
+	return not in_raid() and souls() >= int(c.get("souls", 0)) and soul_mid() >= int(c.get("mid", 0)) and count_base(String(c["mat"])) >= int(c["mat_n"]) and int(p["gold"]) >= int(c["gold"])
+
+## 제련: 중형·대형 영혼 만들기 (만든 것은 숫자로 보관 → 잃지 않음)
+func craft(kind: String) -> bool:
+	if not can_craft(kind):
+		return false
+	var c: Dictionary = CRAFT[kind]
+	p["souls"] = souls() - int(c.get("souls", 0))
+	p["soul_mid"] = soul_mid() - int(c.get("mid", 0))
+	use_base(String(c["mat"]), int(c["mat_n"]))
+	p["gold"] = int(p["gold"]) - int(c["gold"])
+	var key := "soul_mid" if kind == "mid" else "soul_big"
+	p[key] = int(p.get(key, 0)) + 1
+	save()
+	changed.emit()
+	return true
 
 ## (예전 마력 각인 자리) 잠긴 각인 없음
 func lantern_locked(_id: String) -> bool:
@@ -177,18 +223,20 @@ func add_raid_souls(n: int) -> void:
 ## 지금 새길 수 있는 각인이 하나라도 있나
 func can_any_lantern() -> bool:
 	for id: String in LANTERN_ORDER:
-		if lantern(id) < LANTERN_MAX and souls() >= lantern_cost(id) and orbs() >= lantern_orbs(id) and int(p["gold"]) >= lantern_gold(id):
+		if lantern(id) < LANTERN_MAX and has_need(lantern_need(id)):
 			return true
 	return false
 
 ## 각인 새기기: 성공하면 true
 func lantern_up(id: String) -> bool:
-	if in_raid() or lantern(id) >= LANTERN_MAX or souls() < lantern_cost(id) or orbs() < lantern_orbs(id) or int(p["gold"]) < lantern_gold(id):
+	if in_raid() or lantern(id) >= LANTERN_MAX or not has_need(lantern_need(id)):
 		return false
 	var hp_before := max_hp()
-	p["gold"] = int(p["gold"]) - lantern_gold(id)
-	_use_orbs(lantern_orbs(id))
-	p["souls"] = souls() - lantern_cost(id)
+	var nd := lantern_need(id)
+	p["souls"] = souls() - int(nd.get("souls", 0))
+	p["soul_mid"] = soul_mid() - int(nd.get("mid", 0))
+	p["soul_big"] = soul_big() - int(nd.get("big", 0))
+	use_base("soul_orb", int(nd.get("orb", 0)))
 	if not p.has("lantern"):
 		p["lantern"] = {}
 	p["lantern"][id] = lantern(id) + 1
@@ -736,6 +784,19 @@ func sort_grid(src: String) -> void:
 		_list(src).append(it)
 	changed.emit()
 
+## 칸판이 멀쩡한가: 모두 안에 있고 서로 겹치지 않음 (물건 크기가 바뀐 옛 저장 점검용)
+func _grid_ok(src: String) -> bool:
+	if not _all_inside(src):
+		return false
+	var lst := _list(src)
+	for i in lst.size():
+		var a: Dictionary = lst[i]
+		if not a.has("gx"):
+			return false
+		if not fits(lst, a, int(a["gx"]), int(a["gy"]), _dims(src), int(a["uid"])):
+			return false
+	return true
+
 func _all_inside(src: String) -> bool:
 	var d := _dims(src)
 	for it: Dictionary in _list(src):
@@ -890,7 +951,7 @@ func _migrate() -> void:
 		for it: Dictionary in _list(src):
 			if not it.has("gx"):
 				need = true
-		if not _all_inside(src):
+		if not _grid_ok(src):
 			need = true
 	if need:
 		var over := _repack("bag")

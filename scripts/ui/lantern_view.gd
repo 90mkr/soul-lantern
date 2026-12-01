@@ -18,7 +18,7 @@ const BIG_R := 112.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(560, 470)
+	custom_minimum_size = Vector2(560, 420)
 
 func _process(delta: float) -> void:
 	_t += delta
