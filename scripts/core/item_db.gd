@@ -24,15 +24,41 @@ const VALUABLES := {
 }
 const VALUABLE_ORDER := ["gold_ring", "gem_ruby", "gold_cup", "gem_sapphire", "gold_bar", "gold_crown"]
 
+## 잡동사니: 자주 나오는 쓰레기 물건. 상인에게 푼돈에 판다 (귀중품과 같은 칸 규칙, 1×1)
+const JUNK := {
+	"junk_nail": {"name": "녹슨 못", "value": 2, "w": 30},
+	"junk_bone": {"name": "뼛조각", "value": 3, "w": 28},
+	"junk_cloth": {"name": "낡은 천 조각", "value": 4, "w": 24},
+	"junk_shard": {"name": "깨진 도자기", "value": 6, "w": 18},
+}
+
+static func random_junk(uid: int) -> Dictionary:
+	var tot := 0.0
+	for k: String in JUNK:
+		tot += float(JUNK[k]["w"])
+	var x := randf() * tot
+	var pick := "junk_nail"
+	for k: String in JUNK:
+		x -= float(JUNK[k]["w"])
+		if x <= 0.0:
+			pick = k
+			break
+	return {"uid": uid, "base": pick, "name": JUNK[pick]["name"], "slot": "valuable", "junk": true, "rarity": 0, "ilvl": 1,
+		"atk": 0.0, "def": 0.0, "hp": 0.0, "value": int(JUNK[pick]["value"])}
+
+static func is_junk(it: Dictionary) -> bool:
+	return JUNK.has(String(it.get("base", "")))
+
 
 # ───────── 황혼의 룬: 무기·방패 대신 모든 레이더스가 함께 쓰는 파밍 물건 (룬 판 8칸) ─────────
 ## vals: 등급별(일반·고급·희귀) 효과 / shapes: 등급별 가방 칸 모양 (가로, 세로)
+## (12-01) 효과 = 한 칸 값 × 칸 수 × 등급 덤(1.0 / 1.1 / 1.2) — 큰 룬이 칸당 손해 보지 않게
 ## 같은 종류를 여러 개 끼면 두 번째부터는 효과가 절반
 const RUNES := {
-	"rune_destroy": {"name": "파괴의 룬", "stat": "atk", "label": "공격", "fmt": "+%.1f", "vals": [2.0, 3.5, 5.0], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(1, 3)], "w": 40},
-	"rune_guard": {"name": "수호의 룬", "stat": "def", "label": "방어", "fmt": "+%.1f", "vals": [1.5, 2.5, 3.5], "shapes": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2)], "w": 24},
-	"rune_life": {"name": "생명의 룬", "stat": "hp", "label": "생명", "fmt": "+%.0f", "vals": [12.0, 20.0, 30.0], "shapes": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2)], "w": 22},
-	"rune_fortune": {"name": "행운의 룬", "stat": "gold", "label": "줍는 골드", "fmt": "+%.0f%%", "vals": [5.0, 8.0, 12.0], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(3, 1)], "w": 10},
+	"rune_destroy": {"name": "파괴의 룬", "stat": "atk", "label": "공격", "fmt": "+%.1f", "vals": [2.0, 4.4, 7.2], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(1, 3)], "w": 40},
+	"rune_guard": {"name": "수호의 룬", "stat": "def", "label": "방어", "fmt": "+%.1f", "vals": [1.5, 3.3, 7.2], "shapes": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2)], "w": 24},
+	"rune_life": {"name": "생명의 룬", "stat": "hp", "label": "생명", "fmt": "+%.0f", "vals": [12.0, 26.0, 58.0], "shapes": [Vector2i(1, 1), Vector2i(2, 1), Vector2i(2, 2)], "w": 22},
+	"rune_fortune": {"name": "행운의 룬", "stat": "gold", "label": "줍는 골드", "fmt": "+%.0f%%", "vals": [5.0, 11.0, 18.0], "shapes": [Vector2i(1, 1), Vector2i(1, 2), Vector2i(3, 1)], "w": 10},
 }
 const RUNE_ORDER := ["rune_destroy", "rune_guard", "rune_life", "rune_fortune"]
 ## 마력은 없앴다 (2026-12-01): 모든 레이더스가 공격력 하나로 강해진다. 옛 비전의 룬 → 파괴의 룬
@@ -75,6 +101,10 @@ static func convert_old(it: Dictionary) -> Dictionary:
 		return make_rune("rune_destroy", int(it.get("rarity", 0)), int(it["uid"]))
 	if sl == "shield":
 		return make_rune("rune_guard", int(it.get("rarity", 0)), int(it["uid"]))
+	# (12-01) 룬 수치를 바꿨으니 예전에 주운 룬도 지금 표에 맞춘다
+	if sl == "rune" and RUNES.has(String(it.get("base", ""))):
+		var rd: Dictionary = RUNES[String(it["base"])]
+		it[String(rd["stat"])] = float(rd["vals"][clampi(int(it.get("rarity", 0)), 0, 2)])
 	return it
 
 static func is_valuable(it: Dictionary) -> bool:
@@ -208,7 +238,7 @@ const BASES := {
 const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
 const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag", "bag_satchel": "bag", "bag_raider": "bag",
-	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown"}
+	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
 
 static func icon(it: Dictionary) -> String:
 	return String(ICONS.get(String(it.get("base", "")), "book"))
@@ -228,8 +258,8 @@ static func make(base_id: String, rarity: int, ilvl: int, uid: int) -> Dictionar
 	return it
 
 static func random_drop(ilvl: int, uncommon_chance: float, uid: int, rare_chance := 0.0) -> Dictionary:
-	# 가방은 드물게 (8%), 좋은 상자·정예일수록 큰 가방
-	if randf() < 0.08:
+	# 가방은 드물게 (5%), 좋은 상자·정예일수록 큰 가방
+	if randf() < 0.05:
 		var bx := randf() + uncommon_chance * 0.5
 		return make("bag_raider" if bx > 1.05 else ("bag_satchel" if bx > 0.6 else "bag_pouch"), 0, 1, uid)
 	var rarity := 1 if randf() < uncommon_chance else 0
@@ -254,6 +284,8 @@ static func stat_text(it: Dictionary) -> String:
 		return "희귀 재료 · 소울 랜턴 7단계부터 필요  (가방·창고·안전 주머니에 있으면 모르칸이 씀)"
 	if MATERIALS.has(String(it.get("base", ""))):
 		return "재료 %d개 (한 칸에 %d개까지) · %s" % [count(it), stack_max(it), String(MATERIALS[String(it["base"])]["desc"])]
+	if is_junk(it):
+		return "잡동사니 · 상인에게 팔면 %d 골드" % sell_price(it)
 	if is_valuable(it):
 		var vs := size(it)
 		return "귀중품 · 상인에게 팔면 %d 골드  크기 %d×%d" % [sell_price(it), vs.x, vs.y]
@@ -284,6 +316,8 @@ static func stat_text(it: Dictionary) -> String:
 static func title(it: Dictionary) -> String:
 	if is_material(it):
 		return "[재료] %s" % it["name"]
+	if is_junk(it):
+		return "[잡동사니] %s" % it["name"]
 	if is_valuable(it):
 		return "[귀중품] %s" % it["name"]
 	return "[%s] %s" % [RARITY_NAMES[clampi(int(it["rarity"]), 0, 2)], it["name"]]

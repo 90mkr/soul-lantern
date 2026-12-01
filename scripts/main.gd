@@ -75,6 +75,8 @@ func _ready() -> void:
 		_timetest()
 	elif OS.get_cmdline_user_args().has("--perktest"):
 		_perktest()
+	elif OS.get_cmdline_user_args().has("--droptest"):
+		_droptest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -572,7 +574,7 @@ func extract() -> void:
 	var vals := 0
 	var vgold := 0
 	for vb: Dictionary in Game.p["bag"]:
-		if ItemDB.is_valuable(vb):
+		if ItemDB.is_valuable(vb) and not ItemDB.is_junk(vb):
 			vals += 1
 			vgold += ItemDB.sell_price(vb)
 	if vals > 0:
@@ -608,28 +610,45 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	if Game.ring_special() == "treasure":
 		Game.heal(Game.max_hp() * 0.07)   # 보물 사냥 반지
 		add_floater(pos + Vector3(0, 1.6, 0), "보물 사냥 +생명", Color(0.5, 1.0, 0.6), false)
-	var gd: int = randi_range(10, 25) * [1, 2, 4][tier]
+	# (12-01 팀장님 「템이 너무 잘 나온다」 → 대폭 하향. 일반·고급 상자는 꽝도 있다. 잡동사니는 조금 잘 나와도 되고, 중요한 건 귀하게)
+	var dm: float = Game.depth_mult()
+	var sd := sqrt(dm)
+	# 꽝: 일반 35% · 고급 15% (희귀 상자는 꽝 없음). 꽝이면 잡동사니나 푼돈만
+	if randf() < [0.35, 0.15, 0.0][tier]:
+		var items0: Array = []
+		if randf() < 0.5:
+			Game.fill_loot(items0, ItemDB.random_junk(Game.next_uid()))
+		else:
+			var g0 := randi_range(2, 6)
+			Game.raid_gold(g0)
+			add_floater(pos + Vector3(0, 1.0, 0), "+%d 골드" % g0, Color(1.0, 0.85, 0.35), false)
+		Game.message.emit("텅 빈 상자… 쓸 만한 건 없었습니다.", Color(0.75, 0.72, 0.68))
+		return items0
+	var gd: int = randi_range(5, 12) * [1, 2, 4][tier]
 	Game.raid_gold(gd)
 	add_floater(pos + Vector3(0, 1.0, 0), "+%d 골드" % gd, Color(1.0, 0.85, 0.35), false)
-	if randf() < [0.3, 0.5, 0.8][tier]:
+	if randf() < [0.08, 0.15, 0.35][tier]:
 		Game.p["potions"] = int(Game.p["potions"]) + 1
 		Game.message.emit("상자에서 생명 물약을 챙겼습니다.", Color(1.0, 0.6, 0.6))
 	var items: Array = []
-	var cnt: int = [randi_range(1, 2), randi_range(2, 3), randi_range(3, 4)][tier]
-	# 좋은 물건이 나올 확률은 층수만큼 곱한다 (2층 2배, 3층 3배…)
-	var dm: float = Game.depth_mult()
-	# 귀중품: 상자 등급이 좋을수록 잘 들어 있다
-	if randf() < minf(0.9, [0.1, 0.2, 0.4][tier] * sqrt(dm) * (1.0 + 0.01 * Game.perk_val("gold"))):
+	# 장비: 일반 상자 1개 · 고급 1~2개 · 희귀 2~3개
+	var cnt: int = [1, randi_range(1, 2), randi_range(2, 3)][tier]
+	# 잡동사니: 일반 55% · 고급 40% · 희귀 25%
+	if randf() < [0.55, 0.4, 0.25][tier]:
+		Game.fill_loot(items, ItemDB.random_junk(Game.next_uid()))
+	# 귀중품: 3 / 6 / 15% (깊을수록 √배, 황금 손 능력만큼 더, 상한 30%)
+	if randf() < minf(0.3, [0.03, 0.06, 0.15][tier] * sd * (1.0 + 0.01 * Game.perk_val("gold"))):
 		Game.fill_loot(items, ItemDB.random_valuable(Game.next_uid(), dm * (1.0 + float(tier))))
-	# 제련 재료: 혼령의 재 25/35/45% · 정예의 핵 3/12/30% · 영혼 구슬(희귀 상자만) 25%, 깊을수록 조금 더
-	if randf() < minf(0.8, [0.25, 0.35, 0.45][tier] * sqrt(dm)):
+	# 강화 핵심 재료는 정말 귀하게: 혼령의 재 4/7/12% · 정예의 핵 0/2/6% · 영혼 구슬(희귀 상자만) 4%
+	if randf() < minf(0.3, [0.04, 0.07, 0.12][tier] * sd):
 		Game.fill_loot(items, ItemDB.make_mat("spirit_ash", Game.next_uid()))
-	if randf() < minf(0.7, [0.03, 0.12, 0.3][tier] * sqrt(dm)):
+	if randf() < minf(0.15, [0.0, 0.02, 0.06][tier] * sd):
 		Game.fill_loot(items, ItemDB.make_mat("elite_core", Game.next_uid()))
-	if tier == 2 and randf() < minf(0.6, 0.25 * sqrt(dm)):
+	if tier == 2 and randf() < minf(0.12, 0.04 * sd):
 		Game.fill_loot(items, ItemDB.make_orb(Game.next_uid()))
+	# 장비 등급: 고급 4 / 15 / 35% · 희귀 0 / 1 / 8% (×층수·출격 배율, 상한 고급 60% · 희귀 30%)
 	for i in cnt:
-		Game.fill_loot(items, ItemDB.random_drop(lv, clampf([0.12, 0.5, 0.6][tier] * dm, 0.0, 0.95), Game.next_uid(), clampf([0.0, 0.04, 0.35][tier] * dm, 0.0, 0.8)))
+		Game.fill_loot(items, ItemDB.random_drop(lv, clampf([0.04, 0.15, 0.35][tier] * dm, 0.0, 0.6), Game.next_uid(), clampf([0.0, 0.01, 0.08][tier] * dm, 0.0, 0.3)))
 	return items
 
 # ───────── 몰려오는 독안개: 1분 뒤부터 입구 쪽에서 원이 점점 커진다. 안에 있으면 계속 다친다 ─────────
@@ -956,15 +975,18 @@ func on_monster_dead(m: Monster) -> void:
 			Game.raid["elites"] = int(Game.raid.get("elites", 0)) + 1
 	if m.elite:
 		var g2: Array = tt["gold"]
-		spawn_drop("gold", m.position, randi_range(int(g2[0]), int(g2[1])) * 4)
-		for i in (1 if randf() < minf(0.8, 0.2 * Game.depth_mult()) else 0):
-			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.5, Game.next_uid()))
-		if randf() < 0.4:
+		spawn_drop("gold", m.position, randi_range(int(g2[0]), int(g2[1])) * 3)
+		# (12-01 대폭 하향) 장비 6% ×배율(상한 30%, 고급 30% · 희귀 1%) · 물약 15% · 귀중품 4% · 정예의 핵 8% · 잡동사니 30%
+		if randf() < minf(0.3, 0.06 * Game.depth_mult()):
+			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.3, Game.next_uid(), clampf(0.01 * Game.depth_mult(), 0.0, 0.05)))
+		if randf() < 0.3:
+			spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
+		if randf() < 0.15:
 			spawn_drop("potion", m.position, 1)
-		if randf() < minf(0.45, 0.12 * sqrt(Game.depth_mult())):
+		if randf() < minf(0.15, 0.04 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))):
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
-		if not m.no_soul and not m.respawn and randf() < minf(0.7, 0.4 * sqrt(Game.depth_mult())):
-			spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))   # 정예: 정예의 핵 40%
+		if not m.no_soul and not m.respawn and randf() < minf(0.2, 0.08 * sqrt(Game.depth_mult())):
+			spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))
 		add_shake(0.2)
 		return
 	var g: Array = tt["gold"]
@@ -972,15 +994,15 @@ func on_monster_dead(m: Monster) -> void:
 	if m.is_boss:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])))
 		spawn_drop("item", m.position, 0, ItemDB.random_rune(2 if m.mega else 1, Game.next_uid()))
+		# (12-01 하향) 장비 1/2개(고급 40%, 희귀 5/15% ×배율) · 물약 1 · 영혼 구슬 25% / 1개 · 정예의 핵 1/2 · 귀중품 50% / 1개
 		for i in (2 if m.mega else 1):
-			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.6, Game.next_uid(), clampf((0.3 if m.mega else 0.1) * Game.depth_mult(), 0.0, 0.8)))
-		for i in 2:
-			spawn_drop("potion", m.position, 1)
+			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.4, Game.next_uid(), clampf((0.15 if m.mega else 0.05) * Game.depth_mult(), 0.0, 0.5)))
+		spawn_drop("potion", m.position, 1)
+		if m.mega or randf() < minf(0.5, 0.25 * sqrt(Game.depth_mult())):
+			spawn_drop("item", m.position, 0, ItemDB.make_orb(Game.next_uid()))
 		for i in (2 if m.mega else 1):
-			spawn_drop("item", m.position, 0, ItemDB.make_orb(Game.next_uid()))   # 무덤지기: 영혼 구슬 1개 (성난 무덤지기 2개)
-		for i in (3 if m.mega else 2):
 			spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))
-		for i in (2 if m.mega else 1):
+		if m.mega or randf() < 0.5:
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 2.0))
 		add_shake(0.5)
 		Game.message.emit("%s를 쓰러뜨렸습니다!" % m.display_name(), Color(1.0, 0.85, 0.4))
@@ -988,18 +1010,19 @@ func on_monster_dead(m: Monster) -> void:
 			(zone as DungeonZone).on_boss_dead()
 		Game.save()
 		return
-	if randf() < 0.75:
+	# (12-01 대폭 하향) 일반 몬스터: 골드 50% · 잡동사니 6% · 귀중품 0.3% · 혼령의 재 1.5% · 장비 0.4% ×배율 · 물약 1.5%
+	if randf() < 0.5:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])) + zone.floor_no)
-	# 귀중품: 드물게 (좋은 물건 배율만큼 조금씩 더)
-	if randf() < minf(0.1, 0.015 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))):
+	if randf() < 0.06:
+		spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
+	if randf() < minf(0.02, 0.003 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))):
 		spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
-	# 혼령의 재: 일반 몬스터 7% (불려 나온 것·되살아난 것 제외)
-	if not m.no_soul and not m.respawn and randf() < 0.07:
+	if not m.no_soul and not m.respawn and randf() < 0.015:
 		spawn_drop("item", m.position, 0, ItemDB.make_mat("spirit_ash", Game.next_uid()))
-	var item_chance := 0.012 * Game.depth_mult()   # 장비는 주로 상자·정예·보스에서 (깊은 층일수록 조금 더)
+	var item_chance := minf(0.03, 0.004 * Game.depth_mult())   # 장비는 주로 상자에서
 	if randf() < item_chance:
-		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, clampf((0.22 if zone.is_dark else 0.12) * Game.depth_mult(), 0.0, 0.9), Game.next_uid()))
-	if randf() < 0.025:
+		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, clampf((0.1 if zone.is_dark else 0.05) * Game.depth_mult(), 0.0, 0.4), Game.next_uid()))
+	if randf() < 0.015:
 		spawn_drop("potion", m.position, 1)
 	if m.respawn:
 		respawns.append({"t": 40.0, "type": m.type_id, "level": m.level, "pos": m.home})
@@ -1009,10 +1032,13 @@ func open_rift(pos: Vector3) -> void:
 	add_shake(0.3)
 	Game.message.emit("균열에서 보물이 쏟아집니다!", Color(0.82, 0.62, 1.0))
 	spawn_drop("gold", pos, randi_range(30, 60) + zone.floor_no * 10)
-	for i in randi_range(2, 3):
-		spawn_drop("item", pos, 0, ItemDB.random_drop(zone.floor_no + 1, 0.5, Game.next_uid()))
-	spawn_drop("potion", pos, 1)
-	spawn_drop("item", pos, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 1.5))
+	for i in randi_range(1, 2):
+		spawn_drop("item", pos, 0, ItemDB.random_drop(zone.floor_no + 1, 0.3, Game.next_uid()))
+	spawn_drop("item", pos, 0, ItemDB.random_junk(Game.next_uid()))
+	if randf() < 0.5:
+		spawn_drop("potion", pos, 1)
+	if randf() < 0.3:
+		spawn_drop("item", pos, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 1.5))
 
 func on_player_dead() -> void:
 	if hud.modal_kind == "inventory":
@@ -1366,7 +1392,7 @@ func _pickup(d: Drop) -> void:
 			sfx.play("item", -3.0)
 			if Game.in_raid():
 				Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
-				if ItemDB.is_valuable(it):
+				if ItemDB.is_valuable(it) and not ItemDB.is_junk(it):
 					Game.raid["valuables"] = int(Game.raid.get("valuables", 0)) + 1
 	drops.erase(d)
 	d.queue_free()
@@ -3043,4 +3069,45 @@ func _perktest() -> void:
 	player.take_damage(99999.0, null, false)
 	print("T no-breath dead=", player.dead)
 	print("T DONE")
+	get_tree().quit()
+
+## 드롭 시험: 상자 등급별로 많이 열어 보고 나온 것을 센다 (1층·보통 기준)
+func _droptest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.5)
+	start_raid("dungeon")
+	hud.close_modal()
+	Game.raid["mods"] = []
+	await _wait(0.3)
+	var dz := zone as DungeonZone
+	var tc := [0, 0, 0]
+	for i in 4000:
+		tc[dz.roll_chest_tier()] += 1
+	print("T 상자 등급 (1층·보통): 일반 %.1f%% 고급 %.1f%% 희귀 %.1f%%" % [tc[0] / 40.0, tc[1] / 40.0, tc[2] / 40.0])
+	for tier in 3:
+		var n := 2000
+		var c := {"empty": 0, "equip": 0, "uncommon": 0, "rare": 0, "junk": 0, "valuable": 0, "ash": 0, "core": 0, "orb": 0, "bag": 0}
+		for i in n:
+			var items: Array = roll_chest(Vector3.ZERO, tier)
+			if items.is_empty():
+				c["empty"] += 1
+			for it: Dictionary in items:
+				var b := String(it.get("base", ""))
+				if ItemDB.is_junk(it): c["junk"] += 1
+				elif ItemDB.is_valuable(it): c["valuable"] += 1
+				elif b == "spirit_ash": c["ash"] += 1
+				elif b == "elite_core": c["core"] += 1
+				elif b == "soul_orb": c["orb"] += 1
+				elif String(it.get("slot", "")) == "bag": c["bag"] += 1
+				else:
+					c["equip"] += 1
+					if int(it["rarity"]) == 1: c["uncommon"] += 1
+					if int(it["rarity"]) == 2: c["rare"] += 1
+		var out := []
+		for k: String in c:
+			out.append("%s %.1f%%" % [k, 100.0 * float(c[k]) / float(n)])
+		print("T chest", tier, " (상자 100개당) ", ", ".join(out))
 	get_tree().quit()

@@ -473,8 +473,10 @@ func _corridor(a: Vector3, b: Vector3) -> void:
 func roll_chest_tier(bonus := 0.0) -> int:
 	var shift := (Game.reward_mult() - 1.0) * 0.45 + (0.3 if Game.has_mod("bounty") else 0.0) + bonus
 	var d: float = Game.depth_mult()
-	var p_rare := clampf((0.1 + shift) * d, 0.0, 0.7)
-	var p_good := clampf((0.4 + shift) * d, p_rare, 0.97)
+	# (12-01 하향) 희귀 3% · 고급 이상 22% → ×층수·출격 배율, 상한 희귀 30% · 고급 이상 65%
+	shift *= 0.4
+	var p_rare := clampf((0.03 + shift * 0.3) * d, 0.0, 0.3)
+	var p_good := clampf((0.22 + shift) * d, p_rare, 0.65)
 	var x := randf()
 	return 2 if x < p_rare else (1 if x < p_good else 0)
 
