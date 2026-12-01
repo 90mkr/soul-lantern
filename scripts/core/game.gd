@@ -1708,6 +1708,15 @@ func crit_chance() -> float:
 func crit_mult() -> float:
 	return 1.6 * (1.0 + 0.01 * perk_val("critdmg") + 0.01 * _equip_sum("critdmg"))
 
+## 공격 속도 보너스 % (영의 룬 등 모두 합쳐 최대 +50%) — 평타 간격·멈춤·휘두르는 동작이 함께 빨라진다
+const ASPD_CAP := 50.0
+func aspd_bonus() -> float:
+	return clampf(_equip_sum("aspd"), 0.0, ASPD_CAP)
+
+## 평타 시간에 곱하는 값 (+20%면 1/1.2)
+func aspd_time_mult() -> float:
+	return 1.0 / (1.0 + 0.01 * aspd_bonus())
+
 ## 룬: 적 방어 무시 비율 (0~0.9)
 func pen_rate() -> float:
 	return clampf(0.01 * _equip_sum("pen"), 0.0, 0.9)

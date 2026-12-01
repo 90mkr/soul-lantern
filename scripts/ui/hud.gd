@@ -2449,7 +2449,7 @@ func _show_inv() -> void:
 		var stats := HBoxContainer.new()
 		stats.add_theme_constant_override("separation", 8)
 		lv.add_child(stats)
-		var stat_list: Array = [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())]]
+		var stat_list: Array = [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())], ["공격 속도", "+%d%%" % int(Game.aspd_bonus())]]
 		for sv2: Array in stat_list:
 			var sp := PanelContainer.new()
 			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL

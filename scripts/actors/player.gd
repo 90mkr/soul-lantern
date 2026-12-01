@@ -231,7 +231,7 @@ func _basic_attack() -> void:
 		combo_i = 0
 	var step := combo_i
 	combo_i = (combo_i + 1) % 3
-	var fast := 0.75 if awaken_t > 0.0 else 1.0
+	var fast := (0.75 if awaken_t > 0.0 else 1.0) * Game.aspd_time_mult()   # 검신 각성 × 공격 속도
 	atk_cd = float(COMBO_CD[step]) * fast
 	lock_t = float(COMBO_LOCK[step]) * fast
 	combo_t = atk_cd + 0.45   # 이 안에 다시 치면 다음 타로 이어진다
