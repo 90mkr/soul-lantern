@@ -292,6 +292,14 @@ func set_tint(c: Color) -> void:
 		qmat.set_shader_parameter("tint", c)
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("model", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	if vp == null or not active:
 		return
 	# 작은 화면 카메라를 큰 화면 카메라와 같은 각도로

@@ -104,6 +104,14 @@ func _after(delay: float, fn: Callable) -> void:
 	pending.append({"t": delay, "fn": fn})
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("player", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	light.global_position = global_position + Vector3(0, 2.4, 1.6)
 	if dead or zone == null:
 		return

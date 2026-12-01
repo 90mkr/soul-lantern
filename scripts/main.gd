@@ -61,6 +61,8 @@ func _ready() -> void:
 		_fogtest()
 	elif OS.get_cmdline_user_args().has("--updtest"):
 		_updtest()
+	elif OS.get_cmdline_user_args().has("--perftest"):
+		_perftest()
 	elif OS.get_cmdline_user_args().has("--depthtest"):
 		_depthtest_alone()
 
@@ -75,7 +77,7 @@ func _build_view() -> void:
 	sv = SubViewport.new()
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	sv.handle_input_locally = false
-	sv.msaa_3d = Viewport.MSAA_4X
+	apply_quality()
 	svc.add_child(sv)
 	cam = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -94,6 +96,11 @@ func _build_view() -> void:
 	sun.rotation_degrees = Vector3(-55, -35, 0)
 	sun.shadow_enabled = false
 	sv.add_child(sun)
+
+## 그래픽 품질: 보통(가장자리 2배 다듬기) / 높음(4배). 4배는 컴퓨터·폰이 약하면 렉의 원인이 된다.
+func apply_quality() -> void:
+	if sv:
+		sv.msaa_3d = Viewport.MSAA_4X if bool(Game.settings.get("hq", false)) else Viewport.MSAA_2X
 
 func start_game() -> void:
 	if player == null:
@@ -181,6 +188,9 @@ var view_ang := 0.0
 var view_d := PackedFloat32Array()
 var seen_t := 0.0
 
+var _view_key := Vector4.INF
+var _view_zone: Zone = null
+
 func _vision_tick(delta: float) -> void:
 	view_on = Game.in_raid() and zone.zone_id != "village"
 	if not view_on:
@@ -204,14 +214,25 @@ func _vision_tick(delta: float) -> void:
 	var px := player.position.x
 	var pz := player.position.z
 	var half := deg_to_rad(VIEW_HALF)
-	for i in VIEW_RAYS:
+	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
+	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + (100.0 if Game.has_mod("fog") else 0.0))
+	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
+	_view_key = vkey
+	_view_zone = zone
+	var blk: PackedByteArray = zone.blocked
+	var gw: int = zone.gw
+	var gh: int = zone.gh
+	var lim_far := (VIEW_RANGE * (0.55 if Game.has_mod("fog") else 1.0)) + 3.0 * float(Game.perk("eye"))
+	for i in (VIEW_RAYS if recompute else 0):
 		var a := TAU * float(i) / float(VIEW_RAYS)
-		var lim := ((VIEW_RANGE * (0.55 if Game.has_mod("fog") else 1.0)) + 3.0 * float(Game.perk("eye"))) if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
+		var lim := lim_far if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
 		var sx := sin(a)
 		var sz := cos(a)
 		var d := 0.3
 		while d < lim:
-			if zone.is_blocked(int(px + sx * d), int(pz + sz * d)):
+			var bx := int(px + sx * d)
+			var bz := int(pz + sz * d)
+			if bx < 0 or bz < 0 or bx >= gw or bz >= gh or blk[bz * gw + bx] != 0:
 				break
 			d += 0.3
 		view_d[i] = minf(lim, d + 0.45)   # 벽 면까지는 보이게 조금 더
@@ -912,10 +933,14 @@ func _process(delta: float) -> void:
 	else:
 		Engine.time_scale = 1.0
 	hurt_flash = maxf(0.0, hurt_flash - delta * 2.6)
+	var _t := Time.get_ticks_usec()
 	_raid_tick(delta)
+	if Perf.on: Perf.add("m_raid", Time.get_ticks_usec() - _t); _t = Time.get_ticks_usec()
 	_vision_tick(delta)
+	if Perf.on: Perf.add("m_vision", Time.get_ticks_usec() - _t); _t = Time.get_ticks_usec()
 	_chan_tick(delta)
 	_ambush_tick(delta)
+	if Perf.on: Perf.add("m_ambush", Time.get_ticks_usec() - _t); _t = Time.get_ticks_usec()
 	marker_t += delta
 	_update_intent()
 	# 카메라
@@ -1501,7 +1526,7 @@ func _fogtest() -> void:
 	var hidden := 0
 	for c in zone.fog_decor:
 		hidden += (zone.fog_decor[c] as Array).size()
-	print("T fog on=", zone.fog_on, " cells=", zone.fog_mm.instance_count, " seen=", seen_n, " hidden_decor=", hidden)
+	print("T fog on=", zone.fog_on, " cells=", zone.fog_total, " seen=", seen_n, " hidden_decor=", hidden)
 	await _shot("f1_fog_start")
 	# 미궁을 좀 걸어 본다: 가까운 방 몇 곳을 차례로
 	var dz := zone as DungeonZone
@@ -2068,3 +2093,90 @@ func _autotest() -> void:
 	await _shot("12_dead")
 	print("AUTOTEST DONE lv=", Game.level(), " gold=", Game.p["gold"], " bag=", (Game.p["bag"] as Array).size())
 	get_tree().quit()
+
+
+# ───────── 렉 측정: 미궁에서 자동으로 돌아다니며 구간별 시간을 잰다 ─────────
+func _perftest() -> void:
+	await _wait(0.5)
+	if not Game.has_character:
+		hud.close_modal()
+		Game.new_character("모험가", "knight", 0)
+		start_game()
+	hud.close_modal()
+	await _wait(0.5)
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(1.0)
+	print("P grid=", zone.gw, "x", zone.gh, " monsters=", zone.monsters.size(), " traps=", zone.traps.size(), " interact=", zone.interactables.size(), " nodes=", get_tree().get_node_count())
+	_scene_census()
+	Perf.reset()
+	Perf.on = true
+	test_auto = true
+	var frames := 0
+	var worst := 0.0
+	var spikes := 0
+	var t_end := Time.get_ticks_msec() + int(float(OS.get_environment("PERF_SEC") if OS.get_environment("PERF_SEC") != "" else "40") * 1000.0)
+	var last := Time.get_ticks_usec()
+	var next_move := 0
+	var hist: Array = []
+	while Time.get_ticks_msec() < t_end:
+		await get_tree().process_frame
+		var nowu := Time.get_ticks_usec()
+		var ft := (nowu - last) / 1000.0
+		last = nowu
+		frames += 1
+		hist.append(ft)
+		worst = maxf(worst, ft)
+		if ft > 33.0:
+			spikes += 1
+		Game.p["hp"] = Game.max_hp()
+		Game.raid["oil"] = 999.0
+		if hud.modal != null:
+			hud.close_modal()
+		if Time.get_ticks_msec() > next_move and attack_target == null:
+			next_move = Time.get_ticks_msec() + 6000
+			move_path = zone.find_path(player.position, zone.random_open(0.0), Player.RADIUS)
+	Perf.on = false
+	hist.sort()
+	print("P frames=", frames, " avg_ms=%.2f" % (hist.reduce(func(a, b): return a + b, 0.0) / frames), " p95=%.2f" % hist[int(frames * 0.95)], " p99=%.2f" % hist[int(frames * 0.99)], " worst=%.2f" % worst, " >33ms=", spikes)
+	var keys: Array = Perf.acc.keys()
+	keys.sort_custom(func(a, b): return int(Perf.acc[a]) > int(Perf.acc[b]))
+	for k in keys:
+		print("P %-12s per_frame=%.3fms calls/frame=%.1f" % [k, float(Perf.acc[k]) / frames / 1000.0, float(Perf.cnt[k]) / frames])
+	print("P draw_calls=", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " objects=", Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), " prims=", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), " nodes=", get_tree().get_node_count(), " monsters=", zone.monsters.size(), " explored=", zone.seen.count(1))
+	print("PERFTEST DONE")
+	get_tree().quit()
+
+
+func _scene_census() -> void:
+	var lights := 0
+	var lights_vis := 0
+	var shadow_lights := 0
+	var mm_info: Array = []
+	var meshes := 0
+	var stack: Array = [zone]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is OmniLight3D:
+			lights += 1
+			if (n as OmniLight3D).is_visible_in_tree():
+				lights_vis += 1
+			if (n as OmniLight3D).shadow_enabled:
+				shadow_lights += 1
+		elif n is MultiMeshInstance3D:
+			var mm: MultiMesh = (n as MultiMeshInstance3D).multimesh
+			var tri := 0
+			if mm and mm.mesh:
+				for si in mm.mesh.get_surface_count():
+					var arr := mm.mesh.surface_get_arrays(si)
+					var idx = arr[Mesh.ARRAY_INDEX]
+					tri += (idx.size() if idx != null else (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+			mm_info.append("%s inst=%d tri/inst=%d total=%d" % [n.name, mm.instance_count if mm else 0, tri, tri * (mm.instance_count if mm else 0)])
+		elif n is MeshInstance3D:
+			meshes += 1
+	print("P lights=", lights, " visible=", lights_vis, " shadow=", shadow_lights, " meshinstances=", meshes)
+	for l in mm_info:
+		print("P mm ", l)
+	print("P player_light shadow=", player.light.shadow_enabled if player.light else null, " msaa=", sv.msaa_3d)

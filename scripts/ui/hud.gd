@@ -264,6 +264,8 @@ var _bm_tex: ImageTexture
 var _bm_ver := -1
 var _bm_zone: Zone
 var _bm_box := Rect2i()
+var _bm_lo := Vector2i.ZERO
+var _bm_hi := Vector2i(-1, -1)
 
 func toggle_map() -> void:
 	if not map_open and (main.player == null or not main.view_on or modal != null):
@@ -282,34 +284,33 @@ func _draw_big_map() -> void:
 	var h := size.y
 	map_view.draw_rect(Rect2(0, 0, w, h), Color(0.01, 0.015, 0.03, 0.74))
 	# 지나온 곳이 바뀌었을 때만 그림을 새로 만든다
-	if _bm_zone != z or _bm_ver != z.seen_ver or _bm_img == null:
+	if _bm_zone != z or _bm_img == null or _bm_img.get_width() != z.gw or _bm_ver > z.seen_log.size():
+		_bm_img = Image.create(z.gw, z.gh, false, Image.FORMAT_RGBA8)
 		_bm_zone = z
-		_bm_ver = z.seen_ver
-		if _bm_img == null or _bm_img.get_width() != z.gw or _bm_img.get_height() != z.gh:
-			_bm_img = Image.create(z.gw, z.gh, false, Image.FORMAT_RGBA8)
-		var x0 := z.gw
-		var y0 := z.gh
-		var x1 := -1
-		var y1 := -1
-		for cz in z.gh:
-			for cx in z.gw:
-				var c := Color(0, 0, 0, 0)
-				if z.seen[cz * z.gw + cx] != 0:
-					c = Color(0.27, 0.3, 0.37, 1.0) if z.is_blocked(cx, cz) else Color(0.66, 0.71, 0.82, 1.0)
-					x0 = mini(x0, cx)
-					y0 = mini(y0, cz)
-					x1 = maxi(x1, cx)
-					y1 = maxi(y1, cz)
-				_bm_img.set_pixel(cx, cz, c)
-		if x1 < 0:
+		_bm_ver = 0
+		_bm_tex = null
+		_bm_lo = Vector2i(z.gw, z.gh)
+		_bm_hi = Vector2i(-1, -1)
+	if _bm_ver < z.seen_log.size() or _bm_tex == null:
+		# 새로 본 칸만 칠한다
+		var log := z.seen_log
+		for i in range(_bm_ver, log.size()):
+			var ci := log[i]
+			var cx := ci % z.gw
+			var cz := ci / z.gw
+			_bm_img.set_pixel(cx, cz, Color(0.27, 0.3, 0.37, 1.0) if z.is_blocked(cx, cz) else Color(0.66, 0.71, 0.82, 1.0))
+			_bm_lo = Vector2i(mini(_bm_lo.x, cx), mini(_bm_lo.y, cz))
+			_bm_hi = Vector2i(maxi(_bm_hi.x, cx), maxi(_bm_hi.y, cz))
+		_bm_ver = log.size()
+		if _bm_hi.x < 0:
 			_bm_box = Rect2i(0, 0, z.gw, z.gh)
 		else:
 			# 지나온 곳만 크게: 둘레에 여유를 둔다 (너무 작게 확대되지 않게 최소 40칸)
-			var cxm := (x0 + x1) / 2
-			var czm := (y0 + y1) / 2
-			var side := maxi(40, maxi(x1 - x0, y1 - y0) + 12)
+			var cxm := (_bm_lo.x + _bm_hi.x) / 2
+			var czm := (_bm_lo.y + _bm_hi.y) / 2
+			var side := maxi(40, maxi(_bm_hi.x - _bm_lo.x, _bm_hi.y - _bm_lo.y) + 12)
 			_bm_box = Rect2i(clampi(cxm - side / 2, 0, maxi(0, z.gw - side)), clampi(czm - side / 2, 0, maxi(0, z.gh - side)), mini(side, z.gw), mini(side, z.gh))
-		if _bm_tex == null or _bm_tex.get_width() != z.gw or _bm_tex.get_height() != z.gh:
+		if _bm_tex == null:
 			_bm_tex = ImageTexture.create_from_image(_bm_img)
 		else:
 			_bm_tex.update(_bm_img)
@@ -379,18 +380,22 @@ func _draw_minimap(p: Player, z: Zone) -> void:
 		return
 	var sz := 176.0
 	var org := Vector2(size.x - sz - 20.0, 66.0)
-	if _mm_zone != z or _mm_ver != z.seen_ver:
-		if _mm_zone != z or _mm_img == null or _mm_img.get_width() != z.gw:
-			_mm_img = Image.create(z.gw, z.gh, false, Image.FORMAT_RGBA8)
+	if _mm_zone != z or _mm_img == null or _mm_img.get_width() != z.gw or _mm_ver > z.seen_log.size():
+		# 지역이 바뀌면 처음부터 새로 만든다
+		_mm_img = Image.create(z.gw, z.gh, false, Image.FORMAT_RGBA8)
 		_mm_zone = z
-		_mm_ver = z.seen_ver
-		for cz in z.gh:
-			for cx in z.gw:
-				var c := Color(0, 0, 0, 0)
-				if z.seen[cz * z.gw + cx] != 0:
-					c = Color(0.3, 0.33, 0.42, 0.55) if z.is_blocked(cx, cz) else Color(0.8, 0.86, 1.0, 0.5)
-				_mm_img.set_pixel(cx, cz, c)
-		if _mm_tex == null or _mm_tex.get_width() != z.gw:
+		_mm_ver = 0
+		_mm_tex = null
+	if _mm_ver < z.seen_log.size() or _mm_tex == null:
+		# 새로 본 칸만 칠한다 (전체를 다시 칠하면 순간 렉이 생긴다)
+		var log := z.seen_log
+		for i in range(_mm_ver, log.size()):
+			var ci := log[i]
+			var cx := ci % z.gw
+			var cz := ci / z.gw
+			_mm_img.set_pixel(cx, cz, Color(0.3, 0.33, 0.42, 0.55) if z.is_blocked(cx, cz) else Color(0.8, 0.86, 1.0, 0.5))
+		_mm_ver = log.size()
+		if _mm_tex == null:
 			_mm_tex = ImageTexture.create_from_image(_mm_img)
 		else:
 			_mm_tex.update(_mm_img)
@@ -591,6 +596,14 @@ func _ask_return() -> void:
 	])
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("hud_proc", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	title_t += delta
 	for l: Dictionary in logs.duplicate():
 		l["t"] = float(l["t"]) + delta
@@ -700,6 +713,14 @@ func _round_btn(center: Vector2, radius: float, label: String, held: bool, ring:
 		_txt(center + Vector2(0, fsize + 0.0), parts[1], fsize, C_TEXT, 1, true)
 
 func _draw() -> void:
+	if not Perf.on:
+		_draw_body()
+		return
+	var _t0 := Time.get_ticks_usec()
+	_draw_body()
+	Perf.add("hud_draw", Time.get_ticks_usec() - _t0)
+
+func _draw_body() -> void:
 	if main == null or main.player == null or main.zone == null:
 		return
 	var p: Player = main.player
@@ -719,7 +740,9 @@ func _draw() -> void:
 	if main.hurt_flash > 0.0:
 		for i in 5:
 			draw_rect(Rect2(i * 7, i * 7, w - i * 14, h - i * 14), Color(1.0, 0.1, 0.08, (0.3 - i * 0.055) * main.hurt_flash), false, 7.0)
+	var _tv := Time.get_ticks_usec()
 	_draw_vision(p)
+	if Perf.on: Perf.add("hud_vision", Time.get_ticks_usec() - _tv)
 	if pc_mode and not p.dead:
 		_draw_mouse_marks()
 	# 이름표(대화 상대·출입구)
@@ -841,7 +864,13 @@ func _draw() -> void:
 		return
 
 	if not map_open:
+		var _tm := Time.get_ticks_usec()
 		_draw_minimap(p, z)
+		if Perf.on: Perf.add("hud_minimap", Time.get_ticks_usec() - _tm)
+	if bool(Game.settings.get("fps", false)):
+		var fps := Engine.get_frames_per_second()
+		var fc := Color(0.6, 1.0, 0.6) if fps >= 50 else (Color(1.0, 0.85, 0.4) if fps >= 30 else Color(1.0, 0.45, 0.4))
+		_txt(Vector2(w - 20, h - 14), "초당 %d장" % fps, 14, fc, 2, true, 4)
 	if pc_mode:
 		_draw_guide(h)
 	else:
@@ -946,9 +975,11 @@ func _open_modal(panel: Control, kind := "") -> void:
 	get_tree().paused = kind != "inventory"
 	_center.call_deferred(panel)
 
-func _center(panel: Control) -> void:
-	if not is_instance_valid(panel):
+func _center(p0) -> void:
+	# 창이 곧바로 닫혀 사라졌으면 아무것도 안 한다
+	if not is_instance_valid(p0):
 		return
+	var panel: Control = p0
 	if modal_kind == "create" or modal_kind == "title":
 		return
 	panel.reset_size()
@@ -2206,6 +2237,8 @@ func _toggle_setting(key: String) -> void:
 	Game.save_settings()
 	if key == "guide":
 		show_guide = bool(Game.settings["guide"])
+	if key == "hq":
+		main.apply_quality()
 	show_settings(_settings_back)
 
 func show_settings(back := Callable()) -> void:
@@ -2236,6 +2269,8 @@ func show_settings(back := Callable()) -> void:
 	hb.add_child(pct)
 	vb.add_child(hb)
 	_toggle_row(vb, "화면 흔들림", "shake")
+	_toggle_row(vb, "고화질 (느리면 끄기)", "hq")
+	_toggle_row(vb, "초당 화면 수 표시", "fps")
 	if pc_mode:
 		_toggle_row(vb, "조작 안내 표시", "guide")
 	if not (OS.has_feature("web") or OS.has_feature("mobile")):

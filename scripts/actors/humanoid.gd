@@ -193,6 +193,14 @@ func set_flame_scale(s: float) -> void:
 		flame.scale = Vector3(s, s, s)
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("humanoid", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	if flash_t > 0.0:
 		flash_t -= delta
 		if flash_t <= 0.0:

@@ -32,6 +32,14 @@ func setup(m: Node, z: Zone, pos: Vector3, d: Vector3, damage: float, who: Monst
 	rotation.y = atan2(dir.x, dir.z)
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("arrow", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	life -= delta
 	position += dir * speed * delta
 	if life <= 0.0 or zone.is_blocked(int(floor(position.x)), int(floor(position.z))):

@@ -139,6 +139,14 @@ func _hurt_monsters(center: Vector3, r: float, dmg: float, push := 2.0) -> void:
 			m.take_damage(dmg, false, d.normalized() if d.length() > 0.01 else Vector3(0, 0, 1), 0.3, push)
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("trap", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	var pl: Player = main.player
 	if pl == null:
 		return

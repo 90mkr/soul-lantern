@@ -50,6 +50,14 @@ func setup(k: String, pos: Vector3, amt := 0, it := {}) -> void:
 	t = randf() * 3.0
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("drop", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	t += delta
 	core.position.y = 0.35 + sin(t * 3.0) * 0.08
 	core.rotation.y = t * 1.5

@@ -498,20 +498,28 @@ func _is_wall_cell(x: int, z: int) -> bool:
 func _multi(cells: Array[Vector2i], size: Vector3, y: float, base: Color, vary: float, tex_name := "") -> void:
 	if cells.is_empty():
 		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
 	var bm := BoxMesh.new()
 	bm.size = size
-	mm.mesh = bm
-	mm.instance_count = cells.size()
-	for i in cells.size():
-		var c := cells[i]
-		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(c.x + 0.5, y, c.y + 0.5)))
-		var h := float((c.x * 73 + c.y * 151) % 17) / 17.0
-		mm.set_instance_color(i, base.darkened(h * vary).lightened(float((c.x + c.y) % 2) * 0.02))
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
 	var m := Art.tex_mat(tex_name, Color(1, 1, 1), 4.0, true)
-	mi.material_override = m
-	add_child(mi)
+	# 화면에 보이는 덩어리만 그리도록 CHUNK 칸 단위로 나눈다
+	var groups := {}
+	for c in cells:
+		var key := Vector2i(c.x / CHUNK, c.y / CHUNK)
+		if not groups.has(key):
+			groups[key] = []
+		(groups[key] as Array).append(c)
+	for list: Array in groups.values():
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = bm
+		mm.instance_count = list.size()
+		for i in list.size():
+			var c: Vector2i = list[i]
+			mm.set_instance_transform(i, Transform3D(Basis(), Vector3(c.x + 0.5, y, c.y + 0.5)))
+			var h := float((c.x * 73 + c.y * 151) % 17) / 17.0
+			mm.set_instance_color(i, base.darkened(h * vary).lightened(float((c.x + c.y) % 2) * 0.02))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = m
+		add_child(mi)

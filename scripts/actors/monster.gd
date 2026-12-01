@@ -189,6 +189,14 @@ func _move(dir: Vector3, speed: float, delta: float) -> void:
 	position.y = 0.0
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("mon", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	if dead:
 		dead_t += delta
 		if knock.length() > 0.05:

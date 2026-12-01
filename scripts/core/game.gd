@@ -652,7 +652,7 @@ var has_character := false
 
 ## 기기별 설정(소리·화면). 캐릭터 저장과 따로 보관한다.
 const SETTINGS_PATH := "user://settings.json"
-var settings := {"sfx": 0.8, "shake": true, "guide": true, "fullscreen": false}
+var settings := {"sfx": 0.8, "shake": true, "guide": true, "fullscreen": false, "hq": false, "fps": false}
 
 func load_settings() -> void:
 	if FileAccess.file_exists(SETTINGS_PATH):

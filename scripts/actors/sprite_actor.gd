@@ -101,6 +101,14 @@ func set_flame_scale(_s: float) -> void:
 	pass
 
 func _process(delta: float) -> void:
+	if not Perf.on:
+		_proc_body(delta)
+		return
+	var _t0 := Time.get_ticks_usec()
+	_proc_body(delta)
+	Perf.add("sprite", Time.get_ticks_usec() - _t0)
+
+func _proc_body(delta: float) -> void:
 	if spr == null:
 		return
 	# 좌우 방향

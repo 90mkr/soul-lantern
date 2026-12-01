@@ -23,6 +23,7 @@ var calm := false               # 쉬어 가는 곳(갈림길·상인 방 등): 
 var env_cfg := {}
 var seen := PackedByteArray()   # 미니맵: 한 번이라도 본 칸
 var seen_ver := 0
+var seen_log := PackedInt32Array()  # 새로 본 칸 순서대로 (미니맵이 바뀐 칸만 고쳐 그리게)
 
 ## 지금 시야(각도별 거리)에 들어온 칸을 「본 칸」으로 표시
 func reveal(dists: PackedFloat32Array, from: Vector3) -> void:
@@ -58,11 +59,19 @@ func reveal(dists: PackedFloat32Array, from: Vector3) -> void:
 func _see(x: int, z: int) -> void:
 	var c := z * gw + x
 	seen[c] = 1
+	seen_log.append(c)
 	if not fog_on:
 		return
 	var fi := fog_idx[c]
 	if fi >= 0:
-		fog_mm.set_instance_transform(fi, Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), Vector3(x + 0.5, -5.0, z + 0.5)))
+		var ch := fog_cell_chunk[c]
+		var cmm: MultiMesh = fog_chunks[ch]
+		cmm.set_instance_transform(fi, Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), Vector3(x + 0.5, -5.0, z + 0.5)))
+		fog_idx[c] = -1
+		fog_left[ch] -= 1
+		# 덩어리 하나를 다 봤으면 그 덩어리는 아예 그리지 않는다 (렉 줄이기)
+		if fog_left[ch] <= 0:
+			(fog_nodes[ch] as Node3D).visible = false
 	if fog_decor.has(c):
 		for nd in fog_decor[c]:
 			if is_instance_valid(nd):
@@ -72,8 +81,13 @@ func _see(x: int, z: int) -> void:
 # ───────── 안 가 본 곳 가리기 (덕코프식): 직접 보거나 그 자리에 가 본 곳만 지형이 드러난다 ─────────
 ## 안 본 바닥은 얇은 어둠 판으로, 안 본 벽·기둥은 벽 높이의 어둠 기둥으로 덮는다. 장식·횃불·불빛도 그 칸을 볼 때까지 숨긴다.
 var fog_on := false
-var fog_mm: MultiMesh
-var fog_idx := PackedInt32Array()
+var fog_mm: MultiMesh            # (옛 이름 호환용: 첫 덩어리)
+var fog_idx := PackedInt32Array()      # 칸 → 덩어리 안 번호
+var fog_cell_chunk := PackedInt32Array()
+var fog_chunks: Array = []             # 덩어리별 MultiMesh
+var fog_nodes: Array = []              # 덩어리별 MultiMeshInstance3D
+var fog_left := PackedInt32Array()     # 덩어리별 아직 안 본 칸 수
+var fog_total := 0
 var fog_decor: Dictionary = {}
 var fog_tall := false
 
@@ -95,25 +109,53 @@ func build_fog(wall_h: float, skip: Array = []) -> void:
 							draw = true
 			if draw:
 				cells.append(Vector2i(x, z))
-	fog_mm = MultiMesh.new()
-	fog_mm.transform_format = MultiMesh.TRANSFORM_3D
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.0, 1.0, 1.0)
-	fog_mm.mesh = bm
-	fog_mm.instance_count = cells.size()
-	for i in cells.size():
-		var c := cells[i]
-		var h := wall_h + 0.06 if (is_blocked(c.x, c.y) or fog_tall) else 0.16
-		fog_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(1.02, h, 1.02)), Vector3(c.x + 0.5, h * 0.5 - 0.03, c.y + 0.5)))
-		fog_idx[c.y * gw + c.x] = i
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = fog_mm
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fog_cell_chunk.resize(gw * gh)
+	fog_cell_chunk.fill(-1)
+	fog_total = cells.size()
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_color = Color(env_cfg.get("bg", Color(0.05, 0.06, 0.08)))   # 맵 바깥 허공과 같은 빛깔
-	mi.material_override = m
-	add_child(mi)
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.0, 1.0, 1.0)
+	# 화면에 보이는 덩어리만 그리도록 맵을 CHUNK 칸 단위로 나눈다
+	var groups := {}
+	for c in cells:
+		var key := Vector2i(c.x / CHUNK, c.y / CHUNK)
+		if not groups.has(key):
+			groups[key] = []
+		(groups[key] as Array).append(c)
+	var mi: MultiMeshInstance3D = null
+	for key in groups:
+		var list: Array = groups[key]
+		var cmm := MultiMesh.new()
+		cmm.transform_format = MultiMesh.TRANSFORM_3D
+		cmm.mesh = bm
+		cmm.instance_count = list.size()
+		var ch := fog_chunks.size()
+		var left := 0
+		for i in list.size():
+			var c: Vector2i = list[i]
+			var h := wall_h + 0.06 if (is_blocked(c.x, c.y) or fog_tall) else 0.16
+			var ci := c.y * gw + c.x
+			if seen[ci] != 0:
+				cmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), Vector3(c.x + 0.5, -5.0, c.y + 0.5)))
+				continue
+			cmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(1.02, h, 1.02)), Vector3(c.x + 0.5, h * 0.5 - 0.03, c.y + 0.5)))
+			fog_idx[ci] = i
+			fog_cell_chunk[ci] = ch
+			left += 1
+		mi = MultiMeshInstance3D.new()
+		mi.multimesh = cmm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.material_override = m
+		mi.visible = left > 0
+		add_child(mi)
+		fog_chunks.append(cmm)
+		fog_nodes.append(mi)
+		fog_left.append(left)
+	if not fog_chunks.is_empty():
+		fog_mm = fog_chunks[0]
+	_fade_far_lights(self)
 	# 장식·횃불·불빛: 그 칸을 볼 때까지 숨긴다 (탈출구·상자·함정 같은 것은 원래대로 시야에 들어올 때만 보인다)
 	for ch in get_children():
 		if not (ch is Node3D) or ch == mi or ch is MultiMeshInstance3D or ch is Monster or ch is Trap or skip.has(ch):
@@ -313,16 +355,30 @@ func multi_model(path: String, xforms: Array) -> void:
 	var mm_data := model_mesh(path)
 	if mm_data.is_empty() or xforms.is_empty():
 		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mm_data[0]
-	mm.instance_count = xforms.size()
 	var base: Transform3D = mm_data[1]
-	for i in xforms.size():
-		mm.set_instance_transform(i, (xforms[i] as Transform3D) * base)
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	add_child(mi)
+	# 화면에 보이는 덩어리만 그리도록 CHUNK 칸 단위로 나눠 깐다 (한 덩어리로 깔면 맵 전체를 매번 그려 렉이 생긴다)
+	for list: Array in chunk_xforms(xforms):
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mm_data[0]
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, (list[i] as Transform3D) * base)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		add_child(mi)
+
+const CHUNK := 12
+
+## 위치(칸)를 CHUNK 칸 덩어리별로 묶는다
+func chunk_xforms(xforms: Array) -> Array:
+	var groups := {}
+	for t: Transform3D in xforms:
+		var key := Vector2i(int(floor(t.origin.x)) / CHUNK, int(floor(t.origin.z)) / CHUNK)
+		if not groups.has(key):
+			groups[key] = []
+		(groups[key] as Array).append(t)
+	return groups.values()
 
 func _hash(pos: Vector3) -> int:
 	return absi(int(pos.x * 7.3) * 31 + int(pos.z * 5.1) * 17)
@@ -767,3 +823,14 @@ func find_path(from: Vector3, to: Vector3, r: float) -> Array:
 		cur = path[j]
 		i = j + 1
 	return out
+
+
+## 화면 밖 멀리 있는 불빛은 그리지 않는다 (불빛 하나마다 주변을 한 번 더 그리므로 많이 켜지면 렉이 생긴다)
+func _fade_far_lights(n: Node) -> void:
+	for c in n.get_children():
+		if c is Light3D:
+			var l := c as Light3D
+			l.distance_fade_enabled = true
+			l.distance_fade_begin = 40.0
+			l.distance_fade_length = 6.0
+		_fade_far_lights(c)
