@@ -92,19 +92,26 @@ func _panel(it: Dictionary, on: bool, other: Dictionary) -> PanelContainer:
 	v.add_theme_constant_override("separation", 3)
 	pc.add_child(v)
 
-	# 머리: 이름(등급 색) + 꼬리표
+	# 머리: 그림 + 이름(등급 색)·종류 + 꼬리표
 	var hd := HBoxContainer.new()
-	var nm := _lab(String(it.get("name", "")), 17, ItemDB.color(it))
-	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hd.add_child(nm)
-	if not other.is_empty() or not on or tip_src == "equip":
-		hd.add_child(_lab("보는 중" if (on and tip_src != "equip") else "착용 중", 12, C_DIM))
-	v.add_child(hd)
+	hd.add_theme_constant_override("separation", 10)
+	hd.add_child(_icon_box(it))
+	var nv := VBoxContainer.new()
+	nv.add_theme_constant_override("separation", 0)
+	nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nv.add_child(_lab(String(it.get("name", "")), 17, ItemDB.color(it)))
 	var kind := ItemDB.title(it).get_slice("]", 0).trim_prefix("[")
 	var sub := kind
 	if ItemDB.SLOT_NAMES.has(String(it.get("slot", ""))) and not ItemDB.is_loot_only(it):
 		sub += " · " + String(ItemDB.SLOT_NAMES[String(it["slot"])])
-	v.add_child(_lab(sub, 12, C_DIM))
+	nv.add_child(_lab(sub, 12, C_DIM))
+	hd.add_child(nv)
+	if not other.is_empty() or not on or tip_src == "equip":
+		var tg := _lab("보는 중" if (on and tip_src != "equip") else "착용 중", 12, C_DIM)
+		tg.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		hd.add_child(tg)
+	v.add_child(hd)
 
 	# 전투력 변화 (보는 창에서 비교할 때만)
 	if on and not other.is_empty():
@@ -113,19 +120,15 @@ func _panel(it: Dictionary, on: bool, other: Dictionary) -> PanelContainer:
 
 	v.add_child(_gap(4))
 	var st := _stats(it)
-	if st.is_empty() or ItemDB.is_loot_only(it) or ItemDB.is_rune(it):
-		var t := _lab(ItemDB.stat_text(it), 14, C_TEXT)
-		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		t.custom_minimum_size = Vector2(226, 0)
-		v.add_child(t)
+	if ItemDB.is_loot_only(it):
+		_loot_lines(v, it)
+	elif st.is_empty() or ItemDB.is_rune(it):
+		v.add_child(_para(ItemDB.stat_text(it), C_TEXT))
 	else:
 		for s: Array in st:
 			v.add_child(_row(String(s[0]), _num(float(s[1]), String(s[2])), C_TEXT))
 		if it.has("sp"):
-			var sp := _lab(String(ItemDB.RING_SPECIALS.get(String(it["sp"]), "")), 13, C_GOLD)
-			sp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			sp.custom_minimum_size = Vector2(226, 0)
-			v.add_child(sp)
+			v.add_child(_para(String(ItemDB.RING_SPECIALS.get(String(it["sp"]), "")), C_GOLD))
 
 	# 바꿔 끼면
 	if on and not other.is_empty():
@@ -137,7 +140,8 @@ func _panel(it: Dictionary, on: bool, other: Dictionary) -> PanelContainer:
 
 	v.add_child(_gap(4))
 	var ft := HBoxContainer.new()
-	var pr := _lab("판매가 %d 골드" % ItemDB.sell_price(it), 12, C_DIM)
+	var n := ItemDB.count(it)
+	var pr := _lab(("판매가 %d 골드 (개당 %d)" % [ItemDB.sell_price(it), int(roundf(float(ItemDB.sell_price(it)) / n))]) if n > 1 else ("판매가 %d 골드" % ItemDB.sell_price(it)), 12, C_DIM)
 	pr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ft.add_child(pr)
 	if on and tip_src != "equip":
@@ -218,7 +222,72 @@ func _diff(it: Dictionary, other: Dictionary) -> Array:
 			out.append([String(ItemDB.RING_SPECIALS.get(sbb, "")).get_slice(":", 0), "▼ 사라짐", C_DN])
 	return out
 
+## 재료·잡동사니·영혼 구슬·귀중품: 줄을 나눠 보여 준다 (판매가는 맨 아래 한 번만)
+func _loot_lines(v: VBoxContainer, it: Dictionary) -> void:
+	var base := String(it.get("base", ""))
+	if ItemDB.is_orb(it):
+		v.add_child(_row("쓰임", "소울 랜턴 7단계부터", C_TEXT))
+		v.add_child(_para("가방·창고·안전 주머니에 있으면 모르칸이 강화 때 씁니다.", C_DIM))
+		return
+	if ItemDB.MATERIALS.has(base) or ItemDB.is_junk(it):
+		v.add_child(_row("가진 개수", "%d / %d" % [ItemDB.count(it), ItemDB.stack_max(it)], C_TEXT))
+	if ItemDB.MATERIALS.has(base):
+		var d := String(ItemDB.MATERIALS[base]["desc"])
+		v.add_child(_row("쓰임", d.get_slice(" (", 0), C_TEXT))
+		if d.contains(" ("):
+			v.add_child(_para("필요: " + d.get_slice(" (", 1).trim_suffix(")"), C_DIM))
+		return
+	if ItemDB.is_junk(it):
+		v.add_child(_para("상인에게 팔아 골드로 바꿉니다.", C_DIM))
+		return
+	if ItemDB.is_valuable(it):
+		var vs := ItemDB.size(it)
+		v.add_child(_row("크기", "%d×%d" % [vs.x, vs.y], C_TEXT))
+		v.add_child(_para("상인에게 팔아 골드로 바꿉니다.", C_DIM))
+
+## 물건 그림 (등급 색 테두리)
+func _icon_box(it: Dictionary) -> PanelContainer:
+	var pc := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.135, 0.12)
+	sb.border_color = ItemDB.color(it)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(4)
+	pc.add_theme_stylebox_override("panel", sb)
+	pc.custom_minimum_size = Vector2(52, 52)
+	pc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var tex := Art.tex("icons/" + ItemDB.icon(it))
+	if tex:
+		var ic := TextureRect.new()
+		ic.texture = tex
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.custom_minimum_size = Vector2(44, 44)
+		pc.add_child(ic)
+	return pc
+
 # ───────── 작은 부품 ─────────
+const PARA_W := 226.0
+static var _pfont: Font
+
+## 긴 글: 띄어쓰기 단위로 직접 줄을 나눈다 (고도는 한글을 글자마다 끊어서 「강 / 화」처럼 잘림)
+func _para(t: String, c: Color) -> Label:
+	if _pfont == null:
+		_pfont = load("res://fonts/Pretendard-Regular.otf")
+	var lines: Array[String] = []
+	var cur := ""
+	for w: String in t.split(" ", false):
+		var tryl := w if cur == "" else cur + " " + w
+		if cur != "" and _pfont.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > PARA_W:
+			lines.append(cur)
+			cur = w
+		else:
+			cur = tryl
+	if cur != "":
+		lines.append(cur)
+	return _lab("\n".join(lines), 13, c)
+
 func _lab(t: String, fs: int, c: Color) -> Label:
 	var l := Label.new()
 	l.text = t
