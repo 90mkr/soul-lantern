@@ -377,19 +377,20 @@ func perk_line(id: String, lv: int) -> String:
 	var t := str(int(x)) if is_equal_approx(x, roundf(x)) else str(snappedf(x, 0.1))
 	return String(pk["fmt"]) % t
 
-# ───────── 미궁 특성: 들어갈 때마다 무작위로 0~2개. 나쁜 특성일수록 보상이 커진다 ─────────
+# ───────── 미궁 특성: 들어갈 때마다 무작위로 0~2개 ─────────
+## (12-01 팀장님 B안: 보상 보정은 정말 험한 안개 두 개(황혼의 안개·몰려오는 독안개)만 +5%, 나머지는 0)
 const MOD_ORDER := ["fog", "gas", "creep", "dusk", "blackout", "traps", "elites", "boss", "bounty", "quiet"]
 const MODS := {
-	"fog": {"name": "짙은 안개", "desc": "몬스터가 보이는 거리가 짧아집니다", "bad": true, "reward": 0.1},
-	"gas": {"name": "독가스", "desc": "곳곳에서 독가스가 주기적으로 뿜어져 나옵니다", "bad": true, "reward": 0.1},
-	"creep": {"name": "몰려오는 독안개", "desc": "1분 뒤부터 입구 쪽에서 독안개가 점점 퍼집니다", "bad": true, "reward": 0.15},
-	"dusk": {"name": "황혼의 안개", "desc": "곳곳의 방이 보랏빛 안개에 잠겨 있습니다. 안에서는 바로 앞만 보이고, 들어서면 황혼의 혼령이 떼로 나타납니다", "bad": true, "reward": 0.18},
-	"blackout": {"name": "정전", "desc": "횃불이 모두 꺼져 있고 랜턴 기름이 빨리 닳습니다", "bad": true, "reward": 0.1},
-	"traps": {"name": "함정 지대", "desc": "함정과 매복이 훨씬 많습니다", "bad": true, "reward": 0.08},
-	"elites": {"name": "정예 소굴", "desc": "정예 몬스터가 아주 많습니다", "bad": true, "reward": 0.15},
-	"boss": {"name": "무덤지기의 기척", "desc": "무덤지기가 반드시 나옵니다", "bad": true, "reward": 0.08},
+	"fog": {"name": "짙은 안개", "desc": "몬스터가 보이는 거리가 짧아집니다", "bad": true, "reward": 0.0},
+	"gas": {"name": "독가스", "desc": "곳곳에서 독가스가 주기적으로 뿜어져 나옵니다", "bad": true, "reward": 0.0},
+	"creep": {"name": "몰려오는 독안개", "desc": "1분 뒤부터 입구 쪽에서 독안개가 점점 퍼집니다", "bad": true, "reward": 0.05},
+	"dusk": {"name": "황혼의 안개", "desc": "곳곳의 방이 보랏빛 안개에 잠겨 있습니다. 안에서는 바로 앞만 보이고, 들어서면 황혼의 혼령이 떼로 나타납니다", "bad": true, "reward": 0.05},
+	"blackout": {"name": "정전", "desc": "횃불이 모두 꺼져 있고 랜턴 기름이 빨리 닳습니다", "bad": true, "reward": 0.0},
+	"traps": {"name": "함정 지대", "desc": "함정과 매복이 훨씬 많습니다", "bad": true, "reward": 0.0},
+	"elites": {"name": "정예 소굴", "desc": "정예 몬스터가 아주 많습니다", "bad": true, "reward": 0.0},
+	"boss": {"name": "무덤지기의 기척", "desc": "무덤지기가 반드시 나옵니다", "bad": true, "reward": 0.0},
 	"bounty": {"name": "보물 풍년", "desc": "보물 방이 많고 상자 등급이 높습니다", "bad": false, "reward": 0.0},
-	"quiet": {"name": "고요한 미궁", "desc": "몬스터가 적습니다", "bad": false, "reward": -0.1},
+	"quiet": {"name": "고요한 미궁", "desc": "몬스터가 적습니다", "bad": false, "reward": 0.0},
 }
 
 # ───────── 랜턴 시간 기믹: 기름이 줄수록 미궁이 사나워진다 (8분·4분·1분 30초 남았을 때) ─────────
@@ -421,12 +422,12 @@ func give_up_raid() -> Dictionary:
 func has_mod(id: String) -> bool:
 	return in_raid() and (raid.get("mods", []) as Array).has(id)
 
-## 보상 배율: 나쁜 특성의 보상을 더한다 (골드·미궁 경험치·탈출 경험치·상자 등급)
+## 보상 배율: 험한 안개 특성의 작은 보상을 더한다 (골드·미궁 경험치·탈출 경험치·상자 등급)
 func reward_mult() -> float:
 	var k := 1.0
 	for id: String in raid.get("mods", []):
 		k += float(MODS[id]["reward"])
-	return clampf(k, 0.8, 1.35)   # 나쁜 특성 보상은 작게, 두 개가 겹쳐도 +35%까지 (12-01 하향: 로우리스크 하이리턴 방지)
+	return clampf(k, 1.0, 1.1)   # 안개 두 개가 겹쳐도 +10%까지 (12-01 B안)
 
 func _roll_mods() -> Array:
 	var x := randf()

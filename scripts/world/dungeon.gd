@@ -468,7 +468,7 @@ func _corridor(a: Vector3, b: Vector3) -> void:
 		set_block(bx, z, false)
 		set_block(bx + 1, z, false)
 
-## 상자 등급 굴리기. 나쁜 특성이 붙은 판·보물 풍년일수록, 그리고 깊은 층일수록 좋은 상자가 잘 나온다.
+## 상자 등급 굴리기. 보물 풍년(험한 안개 특성은 아주 조금)일수록, 그리고 깊은 층일수록 좋은 상자가 잘 나온다.
 ## 기본은 고급 이상 40% · 희귀 10% → 층수만큼 곱한다 (2층 2배, 3층 3배…). bonus: 방 자체의 덤(보물 창고 등)
 func roll_chest_tier(bonus := 0.0) -> int:
 	var shift := (Game.reward_mult() - 1.0) * 0.45 + (0.3 if Game.has_mod("bounty") else 0.0) + bonus

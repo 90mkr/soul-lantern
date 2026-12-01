@@ -499,7 +499,7 @@ func _announce_mods() -> void:
 	var rk: float = Game.reward_mult()
 	var tail := ""
 	if rk > 1.001:
-		tail = "\n\n험한 미궁인 만큼 보상이 큽니다.\n골드 · 경험치 +%d%%, 좋은 상자가 더 잘 나옵니다." % int(roundf((rk - 1.0) * 100.0))
+		tail = "\n\n험한 안개 속인 만큼 보상이 조금 붙습니다.\n골드 · 경험치 +%d%%" % int(roundf((rk - 1.0) * 100.0))
 	elif rk < 0.999:
 		tail = "\n\n편한 미궁이라 보상이 조금 줄어듭니다 (%d%%)." % int(roundf((rk - 1.0) * 100.0))
 	sfx.play("wave")
