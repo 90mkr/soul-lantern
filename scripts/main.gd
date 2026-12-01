@@ -67,6 +67,8 @@ func _ready() -> void:
 		_lighttest()
 	elif OS.get_cmdline_user_args().has("--dusktest"):
 		_dusktest()
+	elif OS.get_cmdline_user_args().has("--discardtest"):
+		_discardtest()
 	elif OS.get_cmdline_user_args().has("--perftest"):
 		_perftest()
 	elif OS.get_cmdline_user_args().has("--depthtest"):
@@ -159,6 +161,7 @@ func goto_zone(id: String, fl := 0) -> void:
 	lit_torches.clear()
 	in_dusk = false
 	dusk_k = 0.0
+	_dusk_reset()
 	if zone:
 		zone.queue_free()
 	drops.clear()
@@ -253,38 +256,185 @@ func _dark_tick(delta: float) -> void:
 	if arr.size() > 0:
 		arr.resize(24)
 		dark_mat.set_shader_parameter("torches", arr)
-# ───────── 황혼의 안개: 들어서면 시야가 확 줄고, 처음 들어선 방에서는 혼령이 떼로 나타난다 ─────────
+# ───────── 황혼의 안개 (12-02 팀장님): 아무 데서나 갑자기 10초 동안 피어오르고, 안에 들어온 플레이어에게 센 혼령이 계속 나타난다 ─────────
 const DUSK_VIEW := 3.6
+const DUSK_R := 6.0             # 안개 반지름
+const DUSK_LIFE := 10.0         # 안개가 피어 있는 시간
+const DUSK_WARN := 1.5          # 피어오르기 전 바닥 징조
+const DUSK_EVERY := Vector2(45.0, 75.0)   # 다음 안개까지
+const DUSK_SPAWN := 0.7         # 안에 있는 동안 혼령이 나오는 간격 (팀장님 0.7초)
+const DUSK_MAX := 6             # 한 번에 안개 혼령 최대 수
+const DUSK_HP := 1.8            # 센 혼령: 생명 ×1.8
+const DUSK_ATK := 1.3           #          공격 ×1.3
 var in_dusk := false
 var dusk_k := 0.0   # 화면 보랏빛 어둠 정도 (부드럽게 바뀐다)
+var dusk_phase := ""            # "" 기다림 · "warn" 징조 · "on" 피어 있음
+var dusk_t := 0.0
+var dusk_next := 30.0
+var dusk_spawn_t := 0.0
+var dusk_at_pos := Vector3.ZERO
+var dusk_node: Node3D = null
+var dusk_mats: Array = []       # [재질, 처음 진하기]
+
+func _dusk_reset() -> void:
+	dusk_phase = ""
+	dusk_t = 0.0
+	dusk_next = randf_range(25.0, 45.0)
+	if zone:
+		zone.dusk_r = 0.0
+	if is_instance_valid(dusk_node):
+		dusk_node.queue_free()
+	dusk_node = null
+	dusk_mats.clear()
 
 func _dusk_tick(delta: float) -> void:
-	var di := zone.dusk_at(player.position) if not zone.dusk_rooms.is_empty() and not player.dead else -1
+	var on := Game.in_raid() and Game.has_mod("dusk") and zone.zone_id == "dungeon" and not zone.calm and not player.dead
+	if not on:
+		if dusk_phase != "" or zone.dusk_r > 0.0:
+			_dusk_reset()
+	else:
+		match dusk_phase:
+			"":
+				dusk_next -= delta
+				if dusk_next <= 0.0:
+					_dusk_begin()
+			"warn":
+				dusk_t -= delta
+				_dusk_fade(0.7 * (1.0 - dusk_t / DUSK_WARN) * (0.7 + 0.3 * sin(dusk_t * 14.0)))
+				if dusk_t <= 0.0:
+					dusk_phase = "on"
+					dusk_t = DUSK_LIFE
+					dusk_spawn_t = 0.2
+					zone.dusk_c = dusk_at_pos
+					zone.dusk_r = DUSK_R
+					add_shake(0.2)
+					sfx.play("shout", -8.0, 0.6)
+					Game.message.emit("황혼의 안개가 피어오릅니다! 안에 있으면 혼령이 끝없이 나타납니다.", Color(0.8, 0.65, 1.0))
+			"on":
+				dusk_t -= delta
+				_dusk_fade(clampf((DUSK_LIFE - dusk_t) / 0.4, 0.35, 1.0) * clampf(dusk_t / 0.6, 0.0, 1.0))
+				if zone.dusk_at(player.position) >= 0:
+					dusk_spawn_t -= delta
+					if dusk_spawn_t <= 0.0:
+						dusk_spawn_t = DUSK_SPAWN
+						_dusk_spawn()
+				if dusk_t <= 0.0:
+					zone.dusk_r = 0.0
+					if is_instance_valid(dusk_node):
+						dusk_node.queue_free()
+					dusk_node = null
+					dusk_mats.clear()
+					dusk_phase = ""
+					dusk_next = randf_range(DUSK_EVERY.x, DUSK_EVERY.y)
+	var di := zone.dusk_at(player.position) if not player.dead else -1
 	in_dusk = di >= 0
 	dusk_k = move_toward(dusk_k, 1.0 if in_dusk else 0.0, delta * 2.5)
-	if in_dusk and not bool(zone.dusk_woke[di]):
-		zone.dusk_woke[di] = true
-		_wake_wraiths(zone.dusk_rooms[di])
 
-func _wake_wraiths(r: Rect2i) -> void:
-	var n := mini(12, 6 + Game.depth() + randi_range(0, 2))
-	var made := 0
-	for tries in 80:
-		if made >= n:
-			break
+## 다음 안개 자리: 절반은 내 근처(내가 안에 들게), 절반은 미궁 아무 데나. 랜턴 2분 남은 뒤엔 내 근처에 안 생긴다.
+func _dusk_begin() -> void:
+	var pos := Vector3.INF
+	if randf() < 0.5 and Game.time_stage() < 3:
+		for tries in 30:
+			var a := randf() * TAU
+			var d := randf_range(0.0, 3.5)
+			var sp := player.position + Vector3(sin(a) * d, 0, cos(a) * d)
+			sp = Vector3(floorf(sp.x) + 0.5, 0, floorf(sp.z) + 0.5)
+			if zone.can_stand(sp, 0.35):
+				pos = sp
+				break
+	if pos == Vector3.INF:
+		var avoid := Game.time_stage() >= 3
+		for tries in 40:
+			var sp := zone.random_open(0.0)
+			if not avoid or sp.distance_to(player.position) > DUSK_R + 8.0:
+				pos = sp
+				break
+	if pos == Vector3.INF:
+		dusk_next = 10.0
+		return
+	dusk_at_pos = pos
+	dusk_phase = "warn"
+	dusk_t = DUSK_WARN
+	_dusk_make_mist(pos)
+
+## 둥근 보랏빛 안개 여러 겹 (가장자리가 흐려지는 동그라미)
+func _dusk_make_mist(pos: Vector3) -> void:
+	if is_instance_valid(dusk_node):
+		dusk_node.queue_free()
+	dusk_mats.clear()
+	var root := Node3D.new()
+	root.name = "DuskMist"
+	root.position = pos
+	zone.add_child(root)
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.7, Color(1, 1, 1, 0.85))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 128
+	tex.height = 128
+	var layers := [[0.12, 0.55], [0.55, 0.36], [1.1, 0.24], [1.8, 0.15]]
+	for L: Array in layers:
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(DUSK_R * 2.0 + 0.8, DUSK_R * 2.0 + 0.8)
+		mi.mesh = pm
+		mi.position = Vector3(0, float(L[0]), 0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_texture = tex
+		m.albedo_color = Color(0.46, 0.38, 0.66, 0.0)
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+		dusk_mats.append([m, float(L[1])])
+	var l := OmniLight3D.new()
+	l.name = "DuskLight"
+	l.light_color = Color(0.6, 0.45, 1.0)
+	l.light_energy = 0.0
+	l.omni_range = DUSK_R * 1.2
+	l.position = Vector3(0, 2.0, 0)
+	root.add_child(l)
+	dusk_node = root
+
+func _dusk_fade(f: float) -> void:
+	for e: Array in dusk_mats:
+		var m: StandardMaterial3D = e[0]
+		m.albedo_color.a = float(e[1]) * f
+	if is_instance_valid(dusk_node):
+		var l := dusk_node.get_node_or_null("DuskLight") as OmniLight3D
+		if l:
+			l.light_energy = 0.7 * f
+		dusk_node.rotation.y += 0.004
+
+## 안개 안 플레이어 둘레에 센 황혼의 혼령 하나 (생명 ×1.8 · 공격 ×1.3, 한 번에 최대 6마리)
+func _dusk_spawn() -> void:
+	var cnt := 0
+	for o: Monster in zone.monsters:
+		if not o.dead and o.type_id == "wraith" and not o.hunter:
+			cnt += 1
+	if cnt >= DUSK_MAX:
+		return
+	for tries in 30:
 		var a := randf() * TAU
-		var d := randf_range(3.2, 6.5)
+		var d := randf_range(2.5, 5.0)
 		var sp := player.position + Vector3(sin(a) * d, 0, cos(a) * d)
 		sp = Vector3(floorf(sp.x) + 0.5, 0, floorf(sp.z) + 0.5)
-		if not r.grow(1).has_point(Vector2i(int(floor(sp.x)), int(floor(sp.z)))) or not zone.can_stand(sp, 0.35):
+		if zone.dusk_at(sp) < 0 or not zone.can_stand(sp, 0.35):
 			continue
 		var m := spawn_monster("wraith", floor_level(), sp, false)
 		if m:
 			m.make_wraith()
-			made += 1
-	Game.message.emit("황혼의 혼령들이 안개 속에서 피어오릅니다!", Color(0.8, 0.65, 1.0))
-	add_shake(0.3)
-	sfx.play("shout", -6.0, 0.6)
+			m.max_hp = roundf(m.max_hp * DUSK_HP)
+			m.hp = m.max_hp
+			m.atk *= DUSK_ATK
+		return
 
 var _view_zone: Zone = null
 
@@ -704,17 +854,24 @@ func _time_stage_tick(oil: float, delta: float) -> void:
 			creep_warned = true
 			creep_span = maxf(60.0, oil) + Game.TIME_CREEP_SLACK
 		if st == 3:
-			hunter_t = 10.0
+			hunter_t = 5.0
 		Game.changed.emit()
 	if st >= 3 and zone.zone_id == "dungeon":
 		hunter_t -= delta
 		if hunter_t <= 0.0:
-			hunter_t = Game.HUNTER_EVERY
+			hunter_t = Game.hunter_every(oil)
 			_spawn_hunters()
 
-## 사냥하는 혼령: 내 빛 바로 바깥에서 2~3마리가 피어올라 쫓아온다
+## 달라붙는 혼령 (랜턴 2분 남음부터): 내 빛 바로 바깥에서 1마리씩(4층부터 가끔 2마리) 피어올라 쫓아온다.
+## 잡을 만하게 약하다 (공격 11·이동 3.8), 한 번에 최대 5마리, 영혼은 안 준다
+const HUNTER_ATK := 11.0
+const HUNTER_SPEED := 3.8
 func _spawn_hunters() -> void:
-	var n := randi_range(1, 2) + (1 if Game.depth() >= 4 else 0)
+	var alive := 0
+	for o: Monster in zone.monsters:
+		if not o.dead and o.hunter:
+			alive += 1
+	var n := mini(1 + (1 if Game.depth() >= 4 and randf() < 0.35 else 0), Game.HUNTER_MAX - alive)
 	var made := 0
 	for tries in 60:
 		if made >= n:
@@ -730,6 +887,8 @@ func _spawn_hunters() -> void:
 			m.make_wraith()
 			m.hunter = true
 			m.no_soul = true
+			m.atk *= HUNTER_ATK / float(Monster.TYPES["wraith"]["atk"])
+			m.spd_mul = HUNTER_SPEED / float(Monster.TYPES["wraith"]["speed"])
 			made += 1
 	if made > 0:
 		sfx.play("shout", -8.0, 0.5)
@@ -940,7 +1099,7 @@ func hit_circle(center: Vector3, radius: float, mult: float, stun_t: float, knoc
 			n += 1
 	return n
 
-func spawn_drop(kind: String, pos: Vector3, amount := 0, item := {}) -> void:
+func spawn_drop(kind: String, pos: Vector3, amount := 0, item := {}) -> Drop:
 	var p := pos + Vector3(randf_range(-0.9, 0.9), 0, randf_range(-0.9, 0.9))
 	if not zone.can_stand(p, 0.3):
 		p = pos
@@ -948,6 +1107,7 @@ func spawn_drop(kind: String, pos: Vector3, amount := 0, item := {}) -> void:
 	zone.add_child(d)
 	d.setup(kind, p, amount, item)
 	drops.append(d)
+	return d
 
 ## 영혼 빛 조각: 쓰러진 몬스터에서 피어올라 내게 빨려 들어온다
 func soul_wisp(from: Vector3, n: int) -> void:
@@ -2610,37 +2770,176 @@ func _dusktest() -> void:
 	print("T wall spot_dist=%.2f attacked_through=%s hp %d->%d mon_moved=%.2f" % [spot.distance_to(wall_side), attacked_through, int(hp_a), int(Game.p["hp"]), sk.position.distance_to(wall_side)])
 	sk.queue_free()
 	zone.monsters.erase(sk)
-	# ── 황혼의 안개
-	print("T dusk rooms=", zone.dusk_rooms.size())
-	var r: Rect2i = zone.dusk_rooms[0]
-	var cpos := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
-	cpos = zone.nearest_open(cpos, cpos)
-	var mons0 := zone.monsters.size()
-	player.position = cpos
+	# ── 황혼의 안개: 아무 데나 갑자기 10초 피었다 사라짐, 안에 있으면 0.7초마다 센 혼령
 	player.invuln = 99.0
-	await _wait(1.2)
+	player.position = zone.nearest_open(zone.spawn + Vector3(6, 0, 6), zone.spawn)
+	print("T dusk start phase='", dusk_phase, "' next=%.1f r=%.1f" % [dusk_next, zone.dusk_r])
+	dusk_next = 0.0
+	# 내 근처에 생기는 경우를 보려고 몇 번 다시 뽑는다
+	for k in 20:
+		await _wait(0.05)
+		if dusk_phase == "warn" and dusk_at_pos.distance_to(player.position) < 4.0:
+			break
+		_dusk_reset()
+		dusk_next = 0.0
+	print("T dusk warn phase=", dusk_phase, " near=%.1f" % dusk_at_pos.distance_to(player.position))
+	await _wait(0.8)
+	await _shot("x2_dusk_warn")
+	await _wait(1.0)
+	print("T dusk on phase=", dusk_phase, " r=", zone.dusk_r, " in=", in_dusk)
+	await _wait(3.0)
 	var wr := 0
+	var hp_s := ""
 	for m: Monster in zone.monsters:
-		if m.type_id == "wraith":
+		if m.type_id == "wraith" and not m.dead:
 			wr += 1
+			hp_s = "hp=%d atk=%.1f" % [int(m.max_hp), m.atk]
 	var vmax := 0.0
 	for d in view_d:
 		vmax = maxf(vmax, d)
-	print("T dusk in=", in_dusk, " k=%.2f" % dusk_k, " wraiths=", wr, " (before ", mons0, ") view_max=%.2f" % vmax, " woke=", zone.dusk_woke)
-	await _shot("x2_dusk_in")
-	await _wait(1.0)
+	print("T dusk 3s wraiths=", wr, " ", hp_s, " k=%.2f view_max=%.2f" % [dusk_k, vmax])
 	await _shot("x3_dusk_fight")
-	# 안개 밖으로 나가면 혼령이 흩어지는지
-	player.position = zone.spawn
-	await _wait(7.5)
+	await _wait(3.5)
+	var wr_max := 0
+	for m: Monster in zone.monsters:
+		if m.type_id == "wraith" and not m.dead:
+			wr_max += 1
+	print("T dusk 6.5s wraiths=", wr_max, " (max ", DUSK_MAX, ")")
+	await _wait(4.0)
+	print("T dusk after-life phase='", dusk_phase, "' r=", zone.dusk_r, " next=%.1f" % dusk_next)
+	await _wait(3.6)
 	var wr2 := 0
 	for m: Monster in zone.monsters:
-		if m.type_id == "wraith":
+		if m.type_id == "wraith" and not m.dead:
 			wr2 += 1
-	print("T dusk left wraiths=", wr2, " in=", in_dusk)
+	print("T dusk gone wraiths=", wr2, " in=", in_dusk)
+	# 랜턴 2분 남음: 달라붙는 혼령
+	for m: Monster in zone.monsters.duplicate():
+		m.queue_free()
+	zone.monsters.clear()
+	_dusk_reset()
+	dusk_next = 999.0
+	Game.raid["oil"] = 121.0
+	await _wait(2.0)
+	print("T hunt stage=", Game.time_stage(), " hunter_t=%.1f" % hunter_t)
+	await _wait(5.0)
+	var hn := 0
+	var hs := ""
+	for m: Monster in zone.monsters:
+		if m.hunter and not m.dead:
+			hn += 1
+			hs = "atk=%.1f spd=%.2f" % [m.atk, float(m.t["speed"]) * m.spd_mul]
+	print("T hunt after7s hunters=", hn, " ", hs, " every(100)=", Game.hunter_every(100.0), " every(50)=", Game.hunter_every(50.0), " every(20)=", Game.hunter_every(20.0))
 	print("DUSKTEST DONE")
 	get_tree().quit()
 
+
+# ───────── 점검: 끌어서 버리기 (12-02) ─────────
+func _find_slot_btn(n: Node, uid: int) -> Control:
+	for c in n.get_children():
+		if c is Button and "tip_it" in c and typeof(c.tip_it) == TYPE_DICTIONARY and not (c.tip_it as Dictionary).is_empty() and int(c.tip_it["uid"]) == uid:
+			return c
+		var r := _find_slot_btn(c, uid)
+		if r:
+			return r
+	return null
+
+func _mouse(ev: InputEvent) -> void:
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+
+## 진짜 마우스로 칸을 잡아 창 밖(또는 안)에 놓는다
+func _drag_to(uid: int, to: Vector2) -> bool:
+	var b := _find_slot_btn(hud.modal, uid)
+	if b == null:
+		return false
+	var from := b.get_global_rect().get_center()
+	var mm := InputEventMouseMotion.new()
+	mm.position = from
+	mm.global_position = from
+	await _mouse(mm)
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = from
+	down.global_position = from
+	await _mouse(down)
+	for i in 12:
+		var p := from.lerp(to, float(i + 1) / 12.0)
+		var m2 := InputEventMouseMotion.new()
+		m2.position = p
+		m2.global_position = p
+		m2.button_mask = MOUSE_BUTTON_MASK_LEFT
+		m2.relative = (to - from) / 12.0
+		await _mouse(m2)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = to
+	up.global_position = to
+	await _mouse(up)
+	await _wait(0.2)
+	return true
+
+func _discardtest() -> void:
+	await _wait(0.5)
+	if not Game.has_character:
+		hud.close_modal()
+		Game.new_character("모험가", "knight", 0)
+		start_game()
+	hud.close_modal()
+	await _wait(0.5)
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.5)
+	player.invuln = 999.0
+	for m: Monster in zone.monsters.duplicate():
+		m.queue_free()
+	zone.monsters.clear()
+	(Game.p["bag"] as Array).clear()
+	var junk := ItemDB.random_junk(Game.next_uid())
+	var rare := ItemDB.random_drop(5, 1.0, Game.next_uid(), 1.0)
+	rare["rarity"] = 2
+	Game.fill_loot(Game.p["bag"], junk)
+	Game.fill_loot(Game.p["bag"], rare)
+	Game.changed.emit()
+	hud.show_inventory()
+	await _wait(0.5)
+	var far := Vector2(hud.size.x - 30.0, hud.size.y * 0.5)
+	if hud.modal.get_global_rect().has_point(far):
+		far = Vector2(20, hud.size.y - 20)
+	print("T modal rect=", hud.modal.get_global_rect(), " far=", far)
+	# 창 안 빈 곳에 놓기 → 그대로
+	var inside := hud.modal.get_global_rect().position + Vector2(20, 20)
+	var ok0 := await _drag_to(int(junk["uid"]), inside)
+	print("T inside-drop dragged=", ok0, " bag=", (Game.p["bag"] as Array).size())
+	# 잡동사니 → 창 밖 → 바로 발밑에
+	var d0 := drops.size()
+	var ok1 := await _drag_to(int(junk["uid"]), far)
+	print("T junk out dragged=", ok1, " bag=", (Game.p["bag"] as Array).size(), " drops ", d0, "->", drops.size())
+	# 희귀 → 창 밖 → 묻는 창
+	var ok2 := await _drag_to(int(rare["uid"]), far)
+	await _wait(0.3)
+	print("T rare out dragged=", ok2, " ask_box=", is_instance_valid(hud._discard_box), " bag=", (Game.p["bag"] as Array).size())
+	await _shot("d1_ask")
+	hud._do_discard(int(rare["uid"]), "bag")
+	print("T rare confirmed bag=", (Game.p["bag"] as Array).size(), " drops=", drops.size())
+	# 착용 갑옷 버리기
+	var eq: Dictionary = Game.p["equip"]
+	var keys := []
+	for k in eq:
+		if typeof(eq[k]) == TYPE_DICTIONARY:
+			keys.append(k)
+	print("T equip slots=", keys)
+	if eq.has("armor") and typeof(eq["armor"]) == TYPE_DICTIONARY:
+		var au := int(eq["armor"]["uid"])
+		hud.sel_uid = au
+		hud.sel_src = "equip"
+		var r := Game.take_out(au, "equip")
+		print("T armor take_out=", not r.is_empty(), " still=", eq.has("armor"))
+	await _shot("d2_after")
+	print("DISCARDTEST DONE")
+	get_tree().quit()
 
 # ───────── 점검: 디아블로식 빛·횃불·사선 지도 ─────────
 func _lighttest() -> void:
@@ -2994,7 +3293,7 @@ func _timetest() -> void:
 	await _wait(3.0)
 	print("T stage after 300=", Game.time_stage(), " creep_on=", Game.creep_on(), " creep_r=", snappedf(creep_r, 0.1))
 	await _shot("t2_creep")
-	Game.raid["oil"] = 91.0
+	Game.raid["oil"] = 121.0
 	var m0 := zone.monsters.size()
 	await _wait(12.0)
 	var hunters := 0

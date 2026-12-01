@@ -449,7 +449,7 @@ const MODS := {
 	"fog": {"name": "짙은 안개", "desc": "몬스터가 보이는 거리가 짧아집니다", "bad": true, "reward": 0.0},
 	"gas": {"name": "독가스", "desc": "곳곳에서 독가스가 주기적으로 뿜어져 나옵니다", "bad": true, "reward": 0.0},
 	"creep": {"name": "몰려오는 독안개", "desc": "1분 뒤부터 입구 쪽에서 독안개가 점점 퍼집니다", "bad": true, "reward": 0.05},
-	"dusk": {"name": "황혼의 안개", "desc": "곳곳의 방이 보랏빛 안개에 잠겨 있습니다. 안에서는 바로 앞만 보이고, 들어서면 황혼의 혼령이 떼로 나타납니다", "bad": true, "reward": 0.05},
+	"dusk": {"name": "황혼의 안개", "desc": "아무 데서나 갑자기 보랏빛 안개가 10초 동안 피어오릅니다. 안에서는 바로 앞만 보이고, 센 황혼의 혼령이 끝없이 나타납니다", "bad": true, "reward": 0.05},
 	"blackout": {"name": "정전", "desc": "횃불이 모두 꺼져 있고 랜턴 기름이 빨리 닳습니다", "bad": true, "reward": 0.0},
 	"traps": {"name": "함정 지대", "desc": "함정과 매복이 훨씬 많습니다", "bad": true, "reward": 0.0},
 	"elites": {"name": "정예 소굴", "desc": "정예 몬스터가 아주 많습니다", "bad": true, "reward": 0.0},
@@ -463,12 +463,19 @@ const MODS := {
 const TIME_STAGES := [
 	{"at": 480.0, "name": "짙어지는 어둠", "desc": "랜턴 빛이 약해져 내 둘레 빛이 10% 줄어듭니다"},
 	{"at": 240.0, "name": "번지는 독안개", "desc": "들어온 곳에서부터 독안개가 천천히 퍼집니다"},
-	{"at": 90.0, "name": "사냥하는 혼령", "desc": "혼령들이 랜턴 냄새를 맡고 30초마다 몰려옵니다"},
+	{"at": 120.0, "name": "달라붙는 혼령", "desc": "혼령들이 랜턴 냄새를 맡고 하나둘 달라붙습니다"},
 ]
 const TIME_LIGHT := 0.9          # 짙어지는 어둠: 빛 배율
 const TIME_CREEP_SLACK := 180.0  # 번지는 독안개: 기름이 다 떨어지고도 이만큼 더 지나야 미궁을 다 덮는다
 const TIME_CREEP_DMG := 0.02     # 번지는 독안개 피해 (0.5초마다 최대 생명의 2%, 미궁 특성 독안개는 3.5%)
-const HUNTER_EVERY := 30.0
+const HUNTER_MAX := 5   # 달라붙는 혼령: 한 번에 살아 있는 최대 수 (잡으면 다시 나온다)
+## 달라붙는 혼령이 나오는 간격 (12-02 팀장님: 2분 남음 15초 → 1분 남음 10초 → 30초 남음 7초)
+func hunter_every(oil: float) -> float:
+	if oil > 60.0:
+		return 15.0
+	if oil > 30.0:
+		return 10.0
+	return 7.0
 
 ## 지금 단계 (0 = 아직 없음, 1~3)
 func time_stage() -> int:
@@ -1425,6 +1432,42 @@ func unequip_to(uid: int, dst: String, x: int, y: int) -> bool:
 	return false
 
 ## 가방에서 버리기 (출격 중 자리 비우기)
+## 끌어서 버리기 (12-02 팀장님): 가방·창고·룬 판·착용 칸·안전 주머니에서 물건을 꺼내 없앤다.
+## 꺼낸 물건을 돌려준다 (못 꺼내면 빈 것). 상자 속·팔 물건 칸은 버리지 않는다.
+func take_out(uid: int, src: String) -> Dictionary:
+	var it := {}
+	if src == "bag" or src == "stash" or src == "rune":
+		var lst := _list(src)
+		for i in lst.size():
+			if int(lst[i]["uid"]) == uid:
+				it = lst[i]
+				lst.remove_at(i)
+				break
+	elif src == "equip":
+		var eq: Dictionary = p["equip"]
+		for k in eq.keys():
+			if typeof(eq[k]) == TYPE_DICTIONARY and int(eq[k]["uid"]) == uid:
+				var e: Dictionary = eq[k]
+				eq.erase(k)
+				# 가방을 버리면 줄이 줄어든다: 남은 물건이 다 들어가야 버릴 수 있다
+				if not _all_inside("bag"):
+					eq[k] = e
+					message.emit("가방 안 물건이 넘칩니다. 먼저 가방을 비우세요.", Color(1, 0.6, 0.5))
+					return {}
+				it = e
+				break
+	elif src.begins_with("safe"):
+		it = p.get(src, {})
+		if not it.is_empty():
+			p[src] = {}
+	if it.is_empty():
+		return {}
+	it.erase("gx")
+	it.erase("gy")
+	save()
+	changed.emit()
+	return it
+
 func discard(uid: int) -> void:
 	var i := find_bag(uid)
 	if i >= 0:

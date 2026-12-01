@@ -81,8 +81,9 @@ func _see(x: int, z: int) -> void:
 # ───────── 안 가 본 곳 가리기 (덕코프식): 직접 보거나 그 자리에 가 본 곳만 지형이 드러난다 ─────────
 ## 안 본 바닥은 얇은 어둠 판으로, 안 본 벽·기둥은 벽 높이의 어둠 기둥으로 덮는다. 장식·횃불·불빛도 그 칸을 볼 때까지 숨긴다.
 var fog_on := false
-# 황혼의 안개 방 (미궁 특성 「황혼의 안개」)
-var dusk_rooms: Array = []     # Rect2i
+# 황혼의 안개 (미궁 특성 「황혼의 안개」): 아무 데나 갑자기 10초 동안 피어오르는 둥근 안개
+var dusk_c := Vector3.ZERO     # 지금 피어 있는 안개 가운데
+var dusk_r := 0.0              # 반지름 (0이면 지금 안개 없음)
 var torches: Array = []        # 켜진 횃불 위치 (빛이 닿는 곳은 멀리서도 살짝 보인다)
 
 ## 칸 여러 개를 본 것으로 (횃불 빛)
@@ -93,14 +94,11 @@ func see_cells(cells: PackedInt32Array) -> void:
 		if seen[c] == 0:
 			_see(c % gw, c / gw)
 			seen_ver += 1
-var dusk_woke: Array = []      # 방마다 혼령이 이미 깨어났는가
 
-## 이 위치가 황혼의 안개 방 안이면 그 방 번호, 아니면 -1
+## 이 위치가 지금 피어 있는 황혼의 안개 안이면 0, 아니면 -1
 func dusk_at(p: Vector3) -> int:
-	var c := Vector2i(int(floor(p.x)), int(floor(p.z)))
-	for i in dusk_rooms.size():
-		if (dusk_rooms[i] as Rect2i).has_point(c):
-			return i
+	if dusk_r > 0.0 and Vector2(p.x - dusk_c.x, p.z - dusk_c.z).length() <= dusk_r:
+		return 0
 	return -1
 var fog_mm: MultiMesh            # (옛 이름 호환용: 첫 덩어리)
 var fog_idx := PackedInt32Array()      # 칸 → 덩어리 안 번호

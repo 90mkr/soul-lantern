@@ -535,6 +535,9 @@ func _release_all() -> void:
 	btn_touch.clear()
 
 func _input(event: InputEvent) -> void:
+	# 끄는 중 손가락·마우스 자리 (창 밖에 놓았는지 볼 때 쓴다)
+	if not drag.is_empty() and (event is InputEventMouseMotion or event is InputEventMouseButton or event is InputEventScreenDrag or event is InputEventScreenTouch):
+		_drag_pos = event.position
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = (event as InputEventKey).physical_keycode
 		if modal != null and modal_kind == "debug_pw":
@@ -1065,6 +1068,8 @@ func _draw_buttons(p: Player) -> void:
 func _open_modal(panel: Control, kind := "") -> void:
 	if modal_kind == "inventory" and inv_mode == "sell" and kind != "inventory":
 		Game.return_sell()
+	if kind != "inventory":
+		_close_discard_box()
 	_drop_modal()
 	modal_kind = kind
 	_release_all()
@@ -1087,6 +1092,7 @@ func _center(p0) -> void:
 func close_modal() -> void:
 	if modal_kind == "inventory" and inv_mode == "sell":
 		Game.return_sell()   # 팔지 않은 것은 가방으로 돌려놓는다
+	_close_discard_box()
 	_drop_modal()
 
 func _drop_modal() -> void:
@@ -2064,6 +2070,7 @@ func _drag_get(at: Vector2, b: Button, it: Dictionary, src: String) -> Variant:
 	var in_grid := src in GRIDS
 	var off := at if in_grid else Vector2(CELL, CELL) * 0.5
 	drag = {"uid": sel_uid, "src": src, "rot0": int(it.get("rot", 0)), "grab": Vector2i(int(off.x / CELL), int(off.y / CELL))}
+	_drag_pos = b.get_global_rect().get_center()
 	_drag_root = Control.new()
 	_drag_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_drag_root.z_index = 50
@@ -2169,10 +2176,97 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_DRAG_END and not drag.is_empty():
-		# 놓을 곳이 아닌 데서 놓았다: 돌려 둔 것을 되돌린다
+		# 놓을 곳이 아닌 데서 놓았다: 창 바깥이면 버리고, 창 안이면 돌려 둔 것을 되돌린다
+		var d := drag.duplicate()
+		var outside := modal_kind == "inventory" and modal != null and not get_viewport().gui_is_drag_successful() \
+			and not modal.get_global_rect().grow(4.0).has_point(_drag_pos)
 		_drag_revert()
+		if outside:
+			_drop_out(int(d["uid"]), String(d["src"]))
 		if modal_kind == "inventory":
 			_show_inv.call_deferred()
+
+# ───────── 끌어서 버리기 (12-02 팀장님): 창 바깥에 놓으면 버린다 ─────────
+## 일반 물건·잡동사니는 바로, 고급·희귀·귀중품·재료는 한 번 묻는다. 미궁에서는 발밑에 떨어뜨려 다시 주울 수 있다.
+var _discard_box: Control = null
+var _drag_pos := Vector2.ZERO
+
+func _drop_out(uid: int, src: String) -> void:
+	if src == "loot" or src == "sell":
+		return   # 상자 속 물건은 상자에, 팔 물건은 판매 칸에 그대로 둔다
+	var it := _find_any(uid, src) if src in GRIDS else (_find_sel() if sel_uid == uid else {})
+	if it.is_empty():
+		return
+	var ask := not bool(it.get("junk", false)) and (int(it.get("rarity", 0)) >= 1 or ItemDB.is_valuable(it) or ItemDB.is_material(it))
+	if ask:
+		_ask_discard(uid, src, it)
+	else:
+		_do_discard(uid, src)
+
+## 이름 뒤 을/를 (받침 있으면 을)
+func _eul(n: String) -> String:
+	if n.is_empty():
+		return "물건을"
+	var c := n.unicode_at(n.length() - 1)
+	if c >= 0xAC00 and c <= 0xD7A3:
+		return n + ("을" if (c - 0xAC00) % 28 != 0 else "를")
+	return n + "을(를)"
+
+func _in_dungeon() -> bool:
+	return main.zone != null and main.zone.zone_id != "village" and Game.in_raid()
+
+func _do_discard(uid: int, src: String) -> void:
+	_close_discard_box()
+	var it := Game.take_out(uid, src)
+	if it.is_empty():
+		return
+	if sel_uid == uid:
+		sel_uid = -1
+	if _in_dungeon():
+		var dr: Drop = main.spawn_drop("item", main.player.position, 0, it)
+		dr.hold = true   # 버린 것을 바로 다시 줍지 않게: 한 번 멀어졌다 돌아와야 줍는다
+		add_log("%s 발밑에 버렸습니다. 다시 주울 수 있습니다." % _eul(String(it.get("name", ""))), Color(0.85, 0.85, 0.8))
+	else:
+		add_log("%s 버렸습니다." % _eul(String(it.get("name", ""))), Color(0.85, 0.85, 0.8))
+	main.sfx.play("item", -6.0, 0.8)
+	if modal_kind == "inventory":
+		_show_inv()
+
+func _close_discard_box() -> void:
+	if is_instance_valid(_discard_box):
+		_discard_box.queue_free()
+	_discard_box = null
+
+func _ask_discard(uid: int, src: String, it: Dictionary) -> void:
+	_close_discard_box()
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.08, 0.97), 10, Color(0.75, 0.62, 0.4), 18))
+	pc.z_index = 80
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	pc.add_child(vb)
+	var l := Label.new()
+	var rc: Color = ItemDB.RARITY_COLORS[clampi(int(it.get("rarity", 0)), 0, 2)]
+	l.text = "%s 버릴까요?" % _eul(String(it.get("name", "")))
+	l.add_theme_color_override("font_color", rc)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(l)
+	var sub := Label.new()
+	sub.text = "발밑에 떨어뜨립니다. 다시 주울 수 있습니다." if _in_dungeon() else "버리면 되돌릴 수 없습니다."
+	sub.add_theme_font_size_override("font_size", 14)
+	sub.add_theme_color_override("font_color", Color(0.75, 0.75, 0.72))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(sub)
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 10)
+	vb.add_child(hb)
+	hb.add_child(_btn("버린다", _do_discard.bind(uid, src), 120))
+	hb.add_child(_btn("그만둔다", _close_discard_box, 120))
+	add_child(pc)
+	_discard_box = pc
+	pc.reset_size()
+	pc.position = ((size - pc.size) * 0.5).round()
 
 func _find_sel() -> Dictionary:
 	var eq: Dictionary = Game.p["equip"]
