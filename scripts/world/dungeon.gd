@@ -140,6 +140,7 @@ func _build_rooms() -> void:
 			tl.light_energy = 1.1
 			tl.omni_range = 6.0
 			put(tl, Vector3(r3.position.x + r3.size.x * 0.5, 1.6, r3.position.y + 1.0))
+			torches.append(Vector3(r3.position.x + r3.size.x * 0.5, 0, r3.position.y + 1.0))
 	# 기둥·뼈 장식
 	for r in rooms:
 		if r.size.x >= 8 and r.size.y >= 7 and randf() < 0.7:
@@ -308,7 +309,11 @@ func _place_hazards(skip_rooms: Array) -> void:
 	if Game.has_mod("dusk"):
 		var cand: Array = range(1, rooms.size())
 		cand.shuffle()
-		cand.sort_custom(func(a, b): return (rooms[a] as Rect2i).get_area() > (rooms[b] as Rect2i).get_area() and randf() < 0.7)
+		# 넓은 방 위주 (넓이에 무작위 가중치를 곱해 순서를 정한다)
+		var wt := {}
+		for ri: int in cand:
+			wt[ri] = float((rooms[ri] as Rect2i).get_area()) * randf_range(0.6, 1.4)
+		cand.sort_custom(func(a, b): return float(wt[a]) > float(wt[b]))
 		var want := 4 if rooms.size() < 30 else 5
 		for ri: int in cand:
 			if dusk_rooms.size() >= want:

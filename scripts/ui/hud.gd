@@ -30,6 +30,7 @@ var btn_prompt: Button
 var btn_perk: Button
 var btn_map: Button
 var map_view: Control
+var mini_view: Control
 var map_open := false
 var calm_t := 0.0
 var perk_lock_ms := 0
@@ -67,6 +68,20 @@ func _ready() -> void:
 	map_view.visible = false
 	map_view.draw.connect(_draw_big_map)
 	add_child(map_view)
+	# 미니맵: 화면과 같은 사선(쿼터뷰) 방향으로 돌려 그리고, 칸 밖은 잘라 낸다
+	mini_view = Control.new()
+	mini_view.clip_contents = true
+	mini_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mini_view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	mini_view.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	mini_view.offset_left = -196.0
+	mini_view.offset_right = -20.0
+	mini_view.offset_top = 66.0
+	mini_view.offset_bottom = 66.0 + 176.0
+	mini_view.visible = false
+	mini_view.draw.connect(_draw_minimap_view)
+	add_child(mini_view)
+	move_child(mini_view, map_view.get_index())
 	if pc_mode:
 		btn_map.custom_minimum_size.x = 104
 		btn_bag.custom_minimum_size.x = 116
@@ -342,28 +357,38 @@ func _draw_big_map() -> void:
 		else:
 			_bm_tex.update(_bm_img)
 	var box := _bm_box
-	var avail := Vector2(w - 160.0, h - 170.0)
-	var k := minf(avail.x / float(box.size.x), avail.y / float(box.size.y))
-	var sz := Vector2(box.size) * k
-	var org := Vector2((w - sz.x) * 0.5, 92.0 + (avail.y - sz.y) * 0.5)
-	map_view.draw_rect(Rect2(org - Vector2(10, 10), sz + Vector2(20, 20)), Color(0.03, 0.04, 0.06, 0.92))
-	map_view.draw_rect(Rect2(org - Vector2(10, 10), sz + Vector2(20, 20)), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7), false, 1.0)
-	map_view.draw_texture_rect_region(_bm_tex, Rect2(org, sz), Rect2(box.position, box.size))
+	var avail := Vector2(w - 120.0, h - 170.0)
+	# 화면과 같은 방향(대각선 45도 + 기울기)으로 돌려 그린다 → 돌린 뒤 크기에 맞춰 배율을 정한다
+	var span := float(box.size.x + box.size.y) * 0.7072
+	var k := minf(avail.x / span, avail.y / (span * ISO_SQ))
+	var mid := Vector2(w * 0.5, 92.0 + avail.y * 0.5)
+	var xf := _iso_xf(Vector2(box.position) + Vector2(box.size) * 0.5, k, mid)
+	var corners := PackedVector2Array([xf * Vector2(box.position), xf * Vector2(box.end.x, box.position.y), xf * Vector2(box.end), xf * Vector2(box.position.x, box.end.y)])
+	map_view.draw_colored_polygon(corners, Color(0.03, 0.04, 0.06, 0.92))
+	map_view.draw_set_transform_matrix(xf)
+	map_view.draw_texture_rect_region(_bm_tex, Rect2(box.position, box.size), Rect2(box.position, box.size))
+	map_view.draw_set_transform_matrix(Transform2D.IDENTITY)
+	var cl := corners.duplicate()
+	cl.append(corners[0])
+	map_view.draw_polyline(cl, Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7), 1.0)
 	var to := func(wp: Vector3) -> Vector2:
-		return org + (Vector2(wp.x, wp.z) - Vector2(box.position)) * k
-	var inside := Rect2(org, sz)
+		return xf * Vector2(wp.x, wp.z)
+	var cellbox := Rect2(box.position, box.size)
 	# 몰려오는 독안개
 	if main.creep_r > 0.0 and Game.has_mod("creep") and z.zone_id == "dungeon":
-		var cc: Vector2 = to.call(z.spawn)
-		map_view.draw_arc(cc, main.creep_r * k, 0, TAU, 96, Color(0.5, 1.0, 0.3, 0.8), 2.0)
+		var pts := PackedVector2Array()
+		for ai in 97:
+			var a := TAU * ai / 96.0
+			pts.append(xf * (Vector2(z.spawn.x, z.spawn.z) + Vector2(cos(a), sin(a)) * main.creep_r))
+		map_view.draw_polyline(pts, Color(0.5, 1.0, 0.3, 0.8), 2.0)
 	# 탈출구·내려가는 길·상자: 지금 시야에 보일 때만 (미니맵과 같은 규칙)
 	for it: Dictionary in z.interactables:
 		var ip: Vector3 = it["pos"]
 		if not main.can_see(ip, 0.9):
 			continue
-		var mp: Vector2 = to.call(ip)
-		if not inside.has_point(mp):
+		if not cellbox.has_point(Vector2(ip.x, ip.z)):
 			continue
+		var mp: Vector2 = to.call(ip)
 		if String(it["label"]).begins_with("탈출"):
 			map_view.draw_circle(mp, 7.0, Color(1.0, 0.82, 0.35))
 			map_view.draw_arc(mp, 12.0, 0, TAU, 24, Color(1.0, 0.82, 0.35, 0.6), 1.5)
@@ -373,23 +398,17 @@ func _draw_big_map() -> void:
 			var chc: Color = Zone.CHEST_COLORS[int(it.get("tier", 0))]
 			map_view.draw_rect(Rect2(mp - Vector2(4, 4), Vector2(8, 8)), Color(chc.r, chc.g, chc.b, 1.0))
 	for m: Monster in z.monsters:
-		if m.visible and not m.dead:
+		if m.visible and not m.dead and cellbox.has_point(Vector2(m.position.x, m.position.z)):
 			var mm2: Vector2 = to.call(m.position)
-			if inside.has_point(mm2):
-				map_view.draw_circle(mm2, 5.0 if (m.is_boss or m.elite) else 3.5, Color(1.0, 0.5, 0.2) if (m.is_boss or m.elite) else Color(0.95, 0.3, 0.3))
+			map_view.draw_circle(mm2, 5.0 if (m.is_boss or m.elite) else 3.5, Color(1.0, 0.5, 0.2) if (m.is_boss or m.elite) else Color(0.95, 0.3, 0.3))
 	# 나 + 보는 방향
 	var me: Vector2 = to.call(p.position)
 	var va: float = main.view_ang
-	var hw := deg_to_rad(main.VIEW_HALF)
-	var rr := maxf(30.0, main.VIEW_RANGE * k)
-	var cone := PackedVector2Array([me])
-	for i in 13:
-		var aa := va - hw + hw * 2.0 * float(i) / 12.0
-		cone.append(me + Vector2(sin(aa), cos(aa)) * rr)
-	map_view.draw_colored_polygon(cone, Color(0.6, 0.85, 1.0, 0.16))
-	map_view.draw_circle(me, 6.5, Color(0.6, 0.9, 1.0))
-	map_view.draw_arc(me, 6.5, 0, TAU, 16, Color(0, 0, 0, 0.8), 1.5)
-	map_view.draw_line(me, me + Vector2(sin(va), cos(va)) * 14.0, Color(0.6, 0.9, 1.0), 2.5)
+	var fd := xf.basis_xform(Vector2(sin(va), cos(va))).normalized()
+	var sd := Vector2(-fd.y, fd.x)
+	map_view.draw_colored_polygon(PackedVector2Array([me + fd * 15.0, me + sd * 6.5 - fd * 3.0, me - sd * 6.5 - fd * 3.0]), Color(0.6, 0.9, 1.0))
+	map_view.draw_circle(me, 6.0, Color(0.6, 0.9, 1.0))
+	map_view.draw_arc(me, 6.0, 0, TAU, 16, Color(0, 0, 0, 0.8), 1.5)
 	# 글
 	var ttl := "%s  ·  지도" % z.title
 	map_view.draw_string(font_b, Vector2(w * 0.5 - font_b.get_string_size(ttl, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x * 0.5, 58), ttl, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, C_TEXT)
@@ -402,11 +421,22 @@ var _mm_tex: ImageTexture
 var _mm_ver := -1
 var _mm_zone: Zone
 
-func _draw_minimap(p: Player, z: Zone) -> void:
-	if not main.view_on or z.seen.size() != z.gw * z.gh:
+## 지도를 화면 시점(대각선 45도 + 기울기)과 같은 방향으로 놓는 변환: 칸 좌표 → 화면 좌표
+const ISO_SQ := 0.67   # 위아래 눌림 (카메라가 42도로 내려다봄)
+func _iso_xf(center_cell: Vector2, k: float, scr: Vector2) -> Transform2D:
+	var xf := Transform2D.IDENTITY.translated(-center_cell)
+	xf = xf.scaled(Vector2(k, k))
+	xf = xf.rotated(deg_to_rad(main.CAM_YAW))
+	xf = xf.scaled(Vector2(1.0, ISO_SQ))
+	return xf.translated(scr)
+
+func _draw_minimap_view() -> void:
+	var p: Player = main.player
+	var z: Zone = main.zone
+	if p == null or z == null or not main.view_on or z.seen.size() != z.gw * z.gh:
 		return
-	var sz := 176.0
-	var org := Vector2(size.x - sz - 20.0, 66.0)
+	var cv := mini_view
+	var sz := cv.size
 	if _mm_zone != z or _mm_img == null or _mm_img.get_width() != z.gw or _mm_ver > z.seen_log.size():
 		# 지역이 바뀌면 처음부터 새로 만든다
 		_mm_img = Image.create(z.gw, z.gh, false, Image.FORMAT_RGBA8)
@@ -420,64 +450,61 @@ func _draw_minimap(p: Player, z: Zone) -> void:
 			var ci := log[i]
 			var cx := ci % z.gw
 			var cz := ci / z.gw
-			_mm_img.set_pixel(cx, cz, Color(0.3, 0.33, 0.42, 0.55) if z.is_blocked(cx, cz) else Color(0.8, 0.86, 1.0, 0.5))
+			_mm_img.set_pixel(cx, cz, Color(0.3, 0.33, 0.42, 0.6) if z.is_blocked(cx, cz) else Color(0.8, 0.86, 1.0, 0.5))
 		_mm_ver = log.size()
 		if _mm_tex == null:
 			_mm_tex = ImageTexture.create_from_image(_mm_img)
 		else:
 			_mm_tex.update(_mm_img)
-	draw_rect(Rect2(org, Vector2(sz, sz)), Color(0.02, 0.03, 0.05, 0.38))
-	draw_rect(Rect2(org, Vector2(sz, sz)), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.45), false, 1.0)
-	draw_texture_rect(_mm_tex, Rect2(org, Vector2(sz, sz)), false)
-	var k := sz / float(maxi(z.gw, z.gh))
+	cv.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.03, 0.05, 0.38))
+	# 나를 가운데 두고 화면과 같은 방향으로 돌려 그린다
+	var k := 2.8
+	var xf := _iso_xf(Vector2(p.position.x, p.position.z), k, sz * 0.5)
+	cv.draw_set_transform_matrix(xf)
+	cv.draw_texture_rect(_mm_tex, Rect2(0, 0, z.gw, z.gh), false)
+	cv.draw_set_transform_matrix(Transform2D.IDENTITY)
+	var box := Rect2(Vector2(-6, -6), sz + Vector2(12, 12))
+	# 몰려오는 독안개 범위
+	if main.creep_r > 0.0 and Game.has_mod("creep"):
+		var pts := PackedVector2Array()
+		for ai in 49:
+			var a := TAU * ai / 48.0
+			pts.append(xf * (Vector2(z.spawn.x, z.spawn.z) + Vector2(cos(a), sin(a)) * main.creep_r))
+		cv.draw_colored_polygon(pts, Color(0.4, 0.9, 0.25, 0.16))
+		cv.draw_polyline(pts, Color(0.5, 1.0, 0.3, 0.75), 1.5)
 	# 탈출구·상자 (지금 시야에 보일 때만)
 	for it: Dictionary in z.interactables:
 		var ip: Vector3 = it["pos"]
 		if not main.can_see(ip, 0.9):
 			continue
+		var dp: Vector2 = xf * Vector2(ip.x, ip.z)
+		if not box.has_point(dp):
+			continue
 		var lab := String(it["label"])
 		if lab.begins_with("탈출"):
-			draw_circle(org + Vector2(ip.x, ip.z) * k, 4.5, Color(1.0, 0.82, 0.35, 0.95))
-			draw_arc(org + Vector2(ip.x, ip.z) * k, 7.0, 0, TAU, 16, Color(1.0, 0.82, 0.35, 0.6), 1.0)
+			cv.draw_circle(dp, 4.5, Color(1.0, 0.82, 0.35, 0.95))
+			cv.draw_arc(dp, 7.0, 0, TAU, 16, Color(1.0, 0.82, 0.35, 0.6), 1.0)
 		elif it.has("descent"):
-			# 내려가는 길: 푸른 마름모
-			var dp := org + Vector2(ip.x, ip.z) * k
-			draw_colored_polygon(PackedVector2Array([dp + Vector2(0, -6), dp + Vector2(5, 0), dp + Vector2(0, 6), dp + Vector2(-5, 0)]), Color(0.5, 0.75, 1.0, 0.95))
+			cv.draw_colored_polygon(PackedVector2Array([dp + Vector2(0, -6), dp + Vector2(5, 0), dp + Vector2(0, 6), dp + Vector2(-5, 0)]), Color(0.5, 0.75, 1.0, 0.95))
 		elif it.has("chest"):
 			var cc: Color = Zone.CHEST_COLORS[int(it.get("tier", 0))]
-			draw_rect(Rect2(org + Vector2(ip.x, ip.z) * k - Vector2(2.5, 2.5), Vector2(5, 5)), Color(cc.r, cc.g, cc.b, 0.95))
-	# 몰려오는 독안개 범위
-	if main.creep_r > 0.0 and Game.has_mod("creep"):
-		# 미니맵 칸 안쪽만: 독안개가 덮은 자리를 초록 점으로 칠한다
-		var box := Rect2(org, Vector2(sz, sz))
-		var cc2 := org + Vector2(z.spawn.x, z.spawn.z) * k
-		var rr2: float = main.creep_r * k
-		var step := 6.0
-		var yy := org.y
-		while yy < org.y + sz:
-			var xx := org.x
-			while xx < org.x + sz:
-				if Vector2(xx + step * 0.5, yy + step * 0.5).distance_to(cc2) < rr2:
-					draw_rect(Rect2(xx, yy, step, step), Color(0.4, 0.9, 0.25, 0.2))
-				xx += step
-			yy += step
-		var prev := Vector2.INF
-		for ai in 65:
-			var ap := cc2 + Vector2(cos(TAU * ai / 64.0), sin(TAU * ai / 64.0)) * rr2
-			if prev != Vector2.INF and box.has_point(ap) and box.has_point(prev):
-				draw_line(prev, ap, Color(0.5, 1.0, 0.3, 0.75), 1.5)
-			prev = ap
+			cv.draw_rect(Rect2(dp - Vector2(2.5, 2.5), Vector2(5, 5)), Color(cc.r, cc.g, cc.b, 0.95))
 	# 보이는 몬스터
 	for m: Monster in z.monsters:
 		if m.visible and not m.dead:
-			draw_circle(org + Vector2(m.position.x, m.position.z) * k, 4.0 if (m.is_boss or m.elite) else 2.6, Color(1.0, 0.5, 0.2, 0.95) if (m.is_boss or m.elite) else Color(0.95, 0.3, 0.3, 0.9))
-	# 나 + 보는 방향
-	var me := org + Vector2(p.position.x, p.position.z) * k
+			var mp: Vector2 = xf * Vector2(m.position.x, m.position.z)
+			if box.has_point(mp):
+				cv.draw_circle(mp, 4.0 if (m.is_boss or m.elite) else 2.6, Color(1.0, 0.5, 0.2, 0.95) if (m.is_boss or m.elite) else Color(0.95, 0.3, 0.3, 0.9))
+	# 나 + 보는 방향 (작은 화살표)
+	var me: Vector2 = sz * 0.5
 	var va: float = main.view_ang
-	var hw := deg_to_rad(main.VIEW_HALF)
-	draw_colored_polygon(PackedVector2Array([me, me + Vector2(sin(va - hw), cos(va - hw)) * 26.0, me + Vector2(sin(va + hw), cos(va + hw)) * 26.0]), Color(0.6, 0.85, 1.0, 0.22))
-	draw_circle(me, 3.6, Color(0.6, 0.9, 1.0))
-	draw_arc(me, 3.6, 0, TAU, 12, Color(0, 0, 0, 0.7), 1.0)
+	var fd := xf.basis_xform(Vector2(sin(va), cos(va)))
+	fd = fd.normalized() if fd.length() > 0.001 else Vector2(0, -1)
+	var sd := Vector2(-fd.y, fd.x)
+	cv.draw_colored_polygon(PackedVector2Array([me + fd * 9.0, me + sd * 4.0 - fd * 2.0, me - sd * 4.0 - fd * 2.0]), Color(0.6, 0.9, 1.0, 0.95))
+	cv.draw_circle(me, 3.2, Color(0.6, 0.9, 1.0))
+	cv.draw_arc(me, 3.2, 0, TAU, 12, Color(0, 0, 0, 0.7), 1.0)
+	cv.draw_rect(Rect2(Vector2.ZERO, sz), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.45), false, 1.0)
 
 # ───────── 전투 단추 배치 ─────────
 func _buttons() -> Dictionary:
@@ -489,9 +516,8 @@ func _buttons() -> Dictionary:
 	for i in 4:
 		var r := deg_to_rad(angs[i])
 		d["s%d" % i] = [a + Vector2(cos(r), sin(r)) * 152.0, 40.0]
-	d["block"] = [Vector2(w - 360, h - 78), 48.0]
 	d["awaken"] = [Vector2(w - 330, h - 206), 44.0]
-	d["potion"] = [Vector2(w - 476, h - 66), 38.0]
+	d["potion"] = [Vector2(w - 372, h - 74), 40.0]   # 방어 단추를 없앤 자리
 	return d
 
 func _release_all() -> void:
@@ -767,11 +793,7 @@ func _draw_body() -> void:
 	if main.hurt_flash > 0.0:
 		for i in 5:
 			draw_rect(Rect2(i * 7, i * 7, w - i * 14, h - i * 14), Color(1.0, 0.1, 0.08, (0.3 - i * 0.055) * main.hurt_flash), false, 7.0)
-	var _tv := Time.get_ticks_usec()
-	_draw_vision(p)
-	if main.dusk_k > 0.01:
-		_draw_dusk(p)
-	if Perf.on: Perf.add("hud_vision", Time.get_ticks_usec() - _tv)
+	# 시야 어둠은 이제 3D 화면의 어둠 판(디아블로식)이 그린다
 	if pc_mode and not p.dead:
 		_draw_mouse_marks()
 	# 이름표(대화 상대·출입구)
@@ -892,10 +914,9 @@ func _draw_body() -> void:
 	if modal != null:
 		return
 
-	if not map_open:
-		var _tm := Time.get_ticks_usec()
-		_draw_minimap(p, z)
-		if Perf.on: Perf.add("hud_minimap", Time.get_ticks_usec() - _tm)
+	mini_view.visible = not map_open and main.view_on
+	if mini_view.visible:
+		mini_view.queue_redraw()
 	if bool(Game.settings.get("fps", false)):
 		var fps := Engine.get_frames_per_second()
 		var fc := Color(0.6, 1.0, 0.6) if fps >= 50 else (Color(1.0, 0.85, 0.4) if fps >= 30 else Color(1.0, 0.45, 0.4))
@@ -930,7 +951,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["방어", "스페이스"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["기술 설명", "K"], ["능력 고르기", "C"], ["지도", "M"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["기술 설명", "K"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
 	if not show_guide:
@@ -965,8 +986,6 @@ func _draw_buttons(p: Player) -> void:
 		if cdk > 0.0:
 			_pie(sb[0], float(sb[1]) - 1.0, cdk, Color(0, 0, 0, 0.62))
 			_txt(Vector2(sb[0]) + Vector2(0, 9), "%.0f" % ceilf(p.skill_cd[i]), 24, Color(1, 1, 1), 1, true, 4)
-	var bb: Array = bs["block"]
-	_round_btn(bb[0], bb[1], "방어", block_held, Color(0.75, 0.8, 0.9, 0.9), 19, Art.tex("icons/shield_wood"))
 	var pb: Array = bs["potion"]
 	_round_btn(pb[0], pb[1], "물약", false, Color(0.9, 0.35, 0.35, 0.9), 15, Art.tex("icons/skill_potion"))
 	if p.potion_cd > 0.0:
@@ -995,7 +1014,7 @@ func _draw_buttons(p: Player) -> void:
 			draw_circle(oc, 9.0 * sqrt(fill), Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
 		draw_arc(oc, 10, 0, TAU, 20, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
 	if pc_mode:
-		var keys := {"attack": "A", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "block": "Space", "awaken": "D", "potion": "1"}
+		var keys := {"attack": "A", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "awaken": "D", "potion": "1"}
 		for bn: String in keys:
 			var bt: Array = bs[bn]
 			_key_badge(Vector2(bt[0]) + Vector2(float(bt[1]) * 0.72, float(bt[1]) * 0.72), keys[bn])
@@ -2199,7 +2218,7 @@ func show_job_skills() -> void:
 	]
 	for i in 4:
 		rows.append(["icons/skill_%d" % i, keys[i], String(Player.SKILLS[i]["name"]), "재사용 %.1f초" % (float(Player.SKILLS[i]["cd"]) * haste), long[i]])
-	rows.append(["", "스페이스", "방어", "", "누르고 있는 동안 앞에서 오는 공격의 피해를 70% 줄인다.\n맞기 직전에 막으면 「완벽한 방어」: 피해 없음, 상대 기절, 검기 구슬이 크게 찬다."])
+
 	rows.append(["icons/skill_awaken", "D", "검기 구슬 · 검신 각성", "구슬 %d / 3" % int(p.orbs), "구슬 1개: 다음 기술 하나가 1.5배로 강해진다.\n구슬 3개: 「검신 각성」 10초 — 공격력 +30%, 모든 공격이 검기를 날리고, 끝날 때 크게 폭발한다."])
 	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다. 대기 60초.\n한 층에서 2개째부터 물약 중독: 단계마다 최대 생명 -5%%, 받는 치유 -15%% (복리). 층을 내려가면 풀린다." % int(roundf(45.0 + Game.skill_val("herb")))])
 	var grid := GridContainer.new()   # 두 줄로 놓아 한 화면에 다 들어오게

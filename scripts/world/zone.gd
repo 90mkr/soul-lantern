@@ -83,6 +83,16 @@ func _see(x: int, z: int) -> void:
 var fog_on := false
 # 황혼의 안개 방 (미궁 특성 「황혼의 안개」)
 var dusk_rooms: Array = []     # Rect2i
+var torches: Array = []        # 켜진 횃불 위치 (빛이 닿는 곳은 멀리서도 살짝 보인다)
+
+## 칸 여러 개를 본 것으로 (횃불 빛)
+func see_cells(cells: PackedInt32Array) -> void:
+	if seen.size() != gw * gh:
+		return
+	for c in cells:
+		if seen[c] == 0:
+			_see(c % gw, c / gw)
+			seen_ver += 1
 var dusk_woke: Array = []      # 방마다 혼령이 이미 깨어났는가
 
 ## 이 위치가 황혼의 안개 방 안이면 그 방 번호, 아니면 -1

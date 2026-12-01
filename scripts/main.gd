@@ -61,6 +61,8 @@ func _ready() -> void:
 		_fogtest()
 	elif OS.get_cmdline_user_args().has("--updtest"):
 		_updtest()
+	elif OS.get_cmdline_user_args().has("--lighttest"):
+		_lighttest()
 	elif OS.get_cmdline_user_args().has("--dusktest"):
 		_dusktest()
 	elif OS.get_cmdline_user_args().has("--perftest"):
@@ -88,6 +90,20 @@ func _build_view() -> void:
 	cam.far = 90.0
 	cam.rotation_degrees = Vector3(-42, CAM_YAW, 0)
 	sv.add_child(cam)
+	# 디아블로식 어둠 판: 카메라 바로 앞에 화면을 덮는 판
+	dark_quad = MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(80, 80)
+	dark_quad.mesh = qm
+	dark_quad.position = Vector3(0, 0, -1.2)
+	dark_mat = ShaderMaterial.new()
+	dark_mat.shader = load("res://scripts/world/darkness.gdshader")
+	dark_mat.render_priority = 100
+	dark_quad.material_override = dark_mat
+	dark_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dark_quad.extra_cull_margin = 16384.0
+	dark_quad.visible = false
+	cam.add_child(dark_quad)
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -131,6 +147,8 @@ func _apply_env(c: Dictionary) -> void:
 		env.fog_density = float(c["fog_density"])
 
 func goto_zone(id: String, fl := 0) -> void:
+	lit_cells.clear()
+	lit_torches.clear()
 	in_dusk = false
 	dusk_k = 0.0
 	if zone:
@@ -183,9 +201,12 @@ var full_msg_ms := 0
 
 # ───────── 시야 (덕코프식): 바라보는 쪽 부채꼴 + 몸 둘레만 보인다. 벽 뒤는 안 보인다. ─────────
 const VIEW_RAYS := 120
-const VIEW_HALF := 60.0     # 부채꼴 반각(도) → 앞쪽 120도만 보인다
-const VIEW_RANGE := 15.0    # 부채꼴 거리(m)
-const VIEW_NEAR := 2.2      # 몸 둘레 원 시야 (덕코프처럼 내 주변은 둥글게 보인다)
+# 디아블로식 시야: 내 둘레 둥근 빛 안만 보인다 (벽에 가린 곳은 안 보임). 횃불이 화면에 들어오면 횃불 둘레도 살짝 보인다.
+const VIEW_HALF := 180.0    # (옛 부채꼴 반각) 이제 사방이 다 보인다
+const VIEW_RANGE := 7.0     # 둥근 빛 반지름(m)
+const VIEW_NEAR := 2.2      # 바로 옆은 벽과 상관없이 보인다
+const TORCH_R := 4.6        # 횃불 빛이 닿는 반지름(m)
+const EYE_PER := 1.2        # 「밝은 눈」 1단계마다 빛 반지름 +m
 var view_on := false
 var test_look := Vector3.ZERO   # 점검용: 바라보는 방향 고정
 var view_ang := 0.0
@@ -193,6 +214,32 @@ var view_d := PackedFloat32Array()
 var seen_t := 0.0
 
 var _view_key := Vector4.INF
+var dark_quad: MeshInstance3D
+var dark_mat: ShaderMaterial
+var _dark_r := 7.0
+
+## 어둠 판 갱신: 내 빛 반지름(부드럽게 바뀜)·황혼의 안개 보랏빛·화면 안 횃불
+func _dark_tick(delta: float) -> void:
+	if dark_quad == null:
+		return
+	dark_quad.visible = view_on and player != null
+	if not dark_quad.visible:
+		return
+	_dark_r = move_toward(_dark_r, light_radius(), delta * 10.0)
+	dark_mat.set_shader_parameter("player_pos", player.position)
+	dark_mat.set_shader_parameter("radius", _dark_r)
+	var base := Color(0.008, 0.01, 0.02, 0.86)
+	var dusk := Color(0.07, 0.03, 0.12, 0.93)
+	dark_mat.set_shader_parameter("dark_col", base.lerp(dusk, dusk_k))
+	var arr := PackedVector4Array()
+	for tp: Vector3 in lit_torches:
+		if arr.size() >= 24:
+			break
+		arr.append(Vector4(tp.x, tp.y, tp.z, TORCH_R))
+	dark_mat.set_shader_parameter("torch_n", arr.size())
+	if arr.size() > 0:
+		arr.resize(24)
+		dark_mat.set_shader_parameter("torches", arr)
 # ───────── 황혼의 안개: 들어서면 시야가 확 줄고, 처음 들어선 방에서는 혼령이 떼로 나타난다 ─────────
 const DUSK_VIEW := 3.6
 var in_dusk := false
@@ -228,6 +275,63 @@ func _wake_wraiths(r: Rect2i) -> void:
 
 var _view_zone: Zone = null
 
+## 지금 내 빛 반지름 (짙은 안개·밝은 눈·황혼의 안개 반영)
+func light_radius() -> float:
+	if in_dusk:
+		return DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
+	return VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + EYE_PER * float(Game.perk("eye"))
+
+# ───────── 횃불 빛: 화면에 들어온 횃불 둘레 칸은 살짝 보인다 (그 안의 몬스터·지형도) ─────────
+var lit_cells: Dictionary = {}       # 지금 횃불 빛이 닿아 보이는 칸
+var lit_torches: Array = []          # 지금 화면 안 횃불 위치 (어둠 그림용)
+var _torch_cells: Dictionary = {}    # 횃불 번호 → 빛 닿는 칸 (한 번만 계산)
+var _torch_zone: Zone = null
+var _torch_t := 0.0
+
+func _torch_tick(delta: float) -> void:
+	_torch_t -= delta
+	if _torch_t > 0.0 and _torch_zone == zone:
+		return
+	_torch_t = 0.2
+	if _torch_zone != zone:
+		_torch_zone = zone
+		_torch_cells.clear()
+	lit_cells.clear()
+	lit_torches.clear()
+	if in_dusk:
+		return
+	for ti in zone.torches.size():
+		var tp: Vector3 = zone.torches[ti]
+		if not cam.is_position_in_frustum(tp + Vector3(0, 0.5, 0)):
+			continue
+		lit_torches.append(tp)
+		if not _torch_cells.has(ti):
+			_torch_cells[ti] = _calc_torch_cells(tp)
+		var cells: PackedInt32Array = _torch_cells[ti]
+		for c in cells:
+			lit_cells[c] = true
+		zone.see_cells(cells)
+
+func _calc_torch_cells(tp: Vector3) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var r := int(ceil(TORCH_R))
+	var cx := int(floor(tp.x))
+	var cz := int(floor(tp.z))
+	for z in range(cz - r, cz + r + 1):
+		for x in range(cx - r, cx + r + 1):
+			if x < 0 or z < 0 or x >= zone.gw or z >= zone.gh:
+				continue
+			var c := Vector3(x + 0.5, 0, z + 0.5)
+			if Vector2(c.x - tp.x, c.z - tp.z).length() > TORCH_R:
+				continue
+			if zone.is_blocked(x, z):
+				# 벽은 빛 닿는 바닥 옆이면 함께 보인다
+				out.append(z * zone.gw + x)
+				continue
+			if zone.line_clear(Vector3(tp.x, 0, tp.z), c, 0.02):
+				out.append(z * zone.gw + x)
+	return out
+
 func _vision_tick(delta: float) -> void:
 	view_on = Game.in_raid() and zone.zone_id != "village"
 	if not view_on:
@@ -253,6 +357,7 @@ func _vision_tick(delta: float) -> void:
 	var half := deg_to_rad(VIEW_HALF)
 	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
 	_dusk_tick(delta)
+	_torch_tick(delta)
 	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + (100.0 if Game.has_mod("fog") else 0.0) + (1000.0 if in_dusk else 0.0))
 	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
 	_view_key = vkey
@@ -260,12 +365,10 @@ func _vision_tick(delta: float) -> void:
 	var blk: PackedByteArray = zone.blocked
 	var gw: int = zone.gw
 	var gh: int = zone.gh
-	var lim_far := (VIEW_RANGE * (0.55 if Game.has_mod("fog") else 1.0)) + 3.0 * float(Game.perk("eye"))
-	if in_dusk:
-		lim_far = DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
+	var lim_far := light_radius()
 	for i in (VIEW_RAYS if recompute else 0):
 		var a := TAU * float(i) / float(VIEW_RAYS)
-		var lim := lim_far if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
+		var lim := lim_far
 		var sx := sin(a)
 		var sz := cos(a)
 		var d := 0.3
@@ -349,6 +452,8 @@ func _chan_tick(delta: float) -> void:
 func can_see(pos: Vector3, pad := 0.5) -> bool:
 	if not view_on or view_d.size() != VIEW_RAYS:
 		return true
+	if not lit_cells.is_empty() and lit_cells.has(int(floor(pos.z)) * zone.gw + int(floor(pos.x))):
+		return true   # 횃불 빛이 닿는 곳
 	if Vector2(pos.x - player.position.x, pos.z - player.position.z).length() < VIEW_NEAR * 0.6:
 		return true
 	var dx := pos.x - player.position.x
@@ -980,6 +1085,7 @@ func _process(delta: float) -> void:
 	_raid_tick(delta)
 	if Perf.on: Perf.add("m_raid", Time.get_ticks_usec() - _t); _t = Time.get_ticks_usec()
 	_vision_tick(delta)
+	_dark_tick(delta)
 	if Perf.on: Perf.add("m_vision", Time.get_ticks_usec() - _t); _t = Time.get_ticks_usec()
 	_chan_tick(delta)
 	_ambush_tick(delta)
@@ -1196,7 +1302,7 @@ func _update_intent() -> void:
 	var pc: bool = hud.pc_mode
 	var mv: Vector2 = hud.touch_move
 	var attack: bool = hud.attack_held or Input.is_physical_key_pressed(KEY_J)
-	var block: bool = hud.block_held or Input.is_physical_key_pressed(KEY_SPACE)
+	var block := false   # 방어는 없앴다 (2026-12-01)
 	var manual := false
 	var now := Time.get_ticks_msec()
 	# 방향키 이동(찍어 둔 이동은 취소)
@@ -2322,4 +2428,60 @@ func _dusktest() -> void:
 			wr2 += 1
 	print("T dusk left wraiths=", wr2, " in=", in_dusk)
 	print("DUSKTEST DONE")
+	get_tree().quit()
+
+
+# ───────── 점검: 디아블로식 빛·횃불·사선 지도 ─────────
+func _lighttest() -> void:
+	await _wait(0.5)
+	if not Game.has_character:
+		hud.close_modal()
+		Game.new_character("모험가", "knight", 0)
+		start_game()
+	hud.close_modal()
+	await _wait(0.5)
+	start_raid("dungeon")
+	Game.raid["mods"] = []
+	goto_zone("dungeon", floor_level())
+	hud.close_modal()
+	player.invuln = 999.0
+	await _wait(1.0)
+	print("T light r=", light_radius(), " torches=", zone.torches.size())
+	# 지도 방향 확인: 세계의 +x, +z 방향이 화면과 지도에서 같은 쪽을 가리키는가
+	var p0 := cam.unproject_position(player.position)
+	var xf: Transform2D = hud._iso_xf(Vector2(player.position.x, player.position.z), 1.0, Vector2.ZERO)
+	for v: Vector3 in [Vector3(1, 0, 0), Vector3(0, 0, 1)]:
+		var sdir := (cam.unproject_position(player.position + v) - p0).normalized()
+		var mdir := xf.basis_xform(Vector2(v.x, v.z)).normalized()
+		print("T dir ", v, " screen=", sdir, " map=", mdir)
+	await _shot("l1_start")
+	# 횃불이 화면 안, 내 빛 밖에 들어오게: 횃불에서 9~12m 떨어진 빈 곳
+	var found := false
+	for tp: Vector3 in zone.torches:
+		for tries in 60:
+			var a := randf() * TAU
+			var d := randf_range(9.0, 11.5)
+			var sp := tp + Vector3(sin(a) * d, 0, cos(a) * d)
+			sp = Vector3(floorf(sp.x) + 0.5, 0, floorf(sp.z) + 0.5)
+			if zone.can_stand(sp, 0.4):
+				player.position = sp
+				await _wait(0.6)
+				if lit_torches.size() > 0 and sp.distance_to(tp) > light_radius() + 1.0:
+					found = true
+					break
+		if found:
+			break
+	print("T torch on-screen=", lit_torches.size(), " lit_cells=", lit_cells.size(), " found=", found)
+	await _wait(0.4)
+	await _shot("l2_torch")
+	# 돌아다니며 지도 채우기
+	for i in 6:
+		move_path = zone.find_path(player.position, zone.random_open(0.0), Player.RADIUS)
+		await _wait(2.5)
+	await _shot("l3_minimap")
+	hud.toggle_map()
+	await _wait(0.4)
+	await _shot("l4_bigmap")
+	hud.toggle_map()
+	print("LIGHTTEST DONE")
 	get_tree().quit()
