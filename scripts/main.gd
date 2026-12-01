@@ -3490,8 +3490,13 @@ func _dbgtest() -> void:
 	hud.show_debug_items()
 	await _wait(0.3)
 	await _shot("d2_items")
-	for rb: String in ItemDB.RUNE_ORDER:
-		Game.debug_give_item("rune", rb)
+	for rr in 3:
+		Game.debug_rarity = rr
+		for rb: String in ItemDB.RUNE_ORDER:
+			Game.debug_give_item("rune", rb)
+	hud.show_debug_items()
+	await _wait(0.3)
+	await _shot("d3_items_epic")
 	for b: String in ItemDB.VALUABLE_ORDER:
 		Game.debug_give_item("valuable", b)
 	Game.debug_give_item("junk", "junk_shard")
@@ -3499,7 +3504,8 @@ func _dbgtest() -> void:
 	Game.debug_give_item("gear", "armor_chain")
 	var names := []
 	for it: Dictionary in Game.p["bag"] + Game.p["stash"]:
-		names.append("%s(%d)" % [String(it["name"]), int(it.get("rarity", 0))])
+		if ItemDB.is_rune(it):
+			names.append("%s(%d %s 능력%d)" % [String(it["name"]), int(it.get("rarity", 0)), str(ItemDB.size(it)), ItemDB.rune_opts(it).size()])
 	print("T dbg got=", names)
 	get_tree().quit()
 

@@ -3639,8 +3639,11 @@ func show_debug() -> void:
 	grid.add_child(_dbg_section("물건 받기", "모든 장비·반지·룬·귀중품을 하나씩 고를 수 있습니다", [
 		["물건 받기 창 열기  ▶", show_debug_items],
 		["희귀 룬 3종 한 번에", D.call(func() -> void:
+			var keep := Game.debug_rarity
+			Game.debug_rarity = 2
 			for rb: String in ItemDB.RUNE_ORDER:
-				Game.debug_give_item("rune", rb))],
+				Game.debug_give_item("rune", rb)
+			Game.debug_rarity = keep)],
 		["희귀 장비 전부 한 번에", D.call(func() -> void:
 			var keep := Game.debug_rarity
 			Game.debug_rarity = 2
@@ -3701,7 +3704,7 @@ func show_debug_items() -> void:
 	var rr := []
 	for i in 3:
 		rr.append([rn[i], R.call(func() -> void: Game.debug_rarity = i), Game.debug_rarity == i])
-	vb.add_child(_dbg_section("장비·반지 등급", "아래 장비·반지가 이 등급으로 나옵니다 (룬은 언제나 희귀)", rr))
+	vb.add_child(_dbg_section("받을 등급", "아래 장비·반지·룬이 이 등급으로 나옵니다", rr))
 	var gear := []
 	for b: String in ItemDB.BASES:
 		if not b.begins_with("bag_"):
@@ -3713,8 +3716,8 @@ func show_debug_items() -> void:
 	vb.add_child(_dbg_section("반지  (%s)" % rn[Game.debug_rarity], "희귀면 특수 효과가 하나 붙습니다", rings))
 	var runes := []
 	for b: String in ItemDB.RUNE_ORDER:
-		runes.append([String(ItemDB.RUNES[b]["name"]) + " 희귀", R.call(Game.debug_give_item.bind("rune", b))])
-	vb.add_child(_dbg_section("룬  (희귀 2×2 · 능력 3개)", "", runes))
+		runes.append([String(ItemDB.RUNES[b]["name"]), R.call(Game.debug_give_item.bind("rune", b))])
+	vb.add_child(_dbg_section("룬  (%s · %s · 능력 %d개)" % [rn[Game.debug_rarity], ["1×1", "1×2", "2×2"][Game.debug_rarity], Game.debug_rarity + 1], "", runes))
 	var vals := []
 	for b: String in ItemDB.VALUABLE_ORDER:
 		vals.append([String(ItemDB.VALUABLES[b]["name"]), R.call(Game.debug_give_item.bind("valuable", b))])

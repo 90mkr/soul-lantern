@@ -1170,13 +1170,13 @@ func debug_give_kind(kind: String) -> void:
 		"bag_pouch", "bag_satchel", "bag_raider": debug_give(ItemDB.make(kind, 0, 1, u))
 
 ## 디버그: 정해진 물건 하나 받기 (kind: gear·ring·rune·valuable·junk·mat·orb·bag)
-var debug_rarity := 2   # 장비·반지 받을 등급 (0 일반 · 1 고급 · 2 희귀)
+var debug_rarity := 2   # 장비·반지·룬 받을 등급 (0 일반 · 1 고급 · 2 희귀)
 func debug_give_item(kind: String, base: String) -> void:
 	var u := next_uid()
 	match kind:
 		"gear": debug_give(ItemDB.make(base, debug_rarity, maxi(1, depth()), u))
 		"ring": debug_give(ItemDB.make_ring(base, debug_rarity, u))
-		"rune": debug_give(ItemDB.make_rune(base, 2, u))   # 룬은 희귀(2×2, 능력 3개)만
+		"rune": debug_give(ItemDB.make_rune(base, debug_rarity, u))   # 일반 1×1·능력 1 / 고급 1×2·2 / 희귀 2×2·3
 		"valuable":
 			var v := ItemDB.random_valuable(u, 1.0)
 			v["base"] = base
