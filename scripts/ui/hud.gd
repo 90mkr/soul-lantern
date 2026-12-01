@@ -47,7 +47,7 @@ var intro: Control
 var intro_img: TextureRect
 var intro_lbl: Label
 var intro_tw: Tween
-const PORTRAITS := {"사제": "npc_priest", "교관": "npc_instructor", "대장장이": "npc_smith", "학자": "npc_scholar", "창고지기": "npc_keeper", "문지기": "npc_gatekeeper", "잡화점": "npc_merchant", "상인": "npc_merchant"}
+const PORTRAITS := {"사제": "npc_priest", "교관": "npc_instructor", "대장장이": "npc_smith", "학자": "npc_scholar", "창고지기": "npc_keeper", "문지기": "npc_gatekeeper", "잡화점": "npc_merchant", "상인": "npc_merchant", "영혼 제련사 모르칸": "npc_morkan"}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1482,7 +1482,7 @@ func _item_list(parent: Control, items: Array, src: String, empty_text: String, 
 
 # ───────── 가방 · 캐릭터 정보 창 (칸 격자 + 장비 칸) ─────────
 const SLOT_PX := 62.0
-const CAT_NAMES := {"weapon": "무기", "shield": "방어구", "armor": "방어구", "helm": "방어구", "bag": "가방"}
+const CAT_NAMES := {"rune": "룬", "weapon": "룬", "shield": "룬", "armor": "방어구", "helm": "방어구", "bag": "가방"}
 const CAT_ORDER := ["무기", "방어구", "가방"]
 const C_WIN := Color(0.115, 0.11, 0.105, 0.97)
 const C_SLOT := Color(0.19, 0.18, 0.17)
@@ -1870,8 +1870,9 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 				add_log("그 자리에는 들어가지 않습니다.", Color(1, 0.6, 0.5))
 		"equip":
 			if src in GRIDS:
-				if String(it.get("slot", "")) == String(target["slot"]):
-					ok = Game.equip(uid, src)
+				var tslot := String(target["slot"])
+				if String(it.get("slot", "")) == tslot or (tslot.begins_with("rune") and ItemDB.is_rune(it)):
+					ok = Game.equip(uid, src, tslot if tslot.begins_with("rune") else "")
 					if ok:
 						sel_uid = -1
 				else:
@@ -1995,7 +1996,7 @@ func _show_inv() -> void:
 		var colL := VBoxContainer.new()
 		colL.add_theme_constant_override("separation", 8)
 		erow.add_child(colL)
-		for sl: String in ["helm", "armor", "weapon"]:
+		for sl: String in ["helm", "armor", "bag"]:
 			colL.add_child(_slot(eq.get(sl, {}), "equip", String(ItemDB.SLOT_NAMES[sl]), 70.0, Vector2.ZERO, {"kind": "equip", "slot": sl}))
 		var stage := Control.new()
 		stage.custom_minimum_size = Vector2(190, 226)
@@ -2026,13 +2027,36 @@ func _show_inv() -> void:
 		var colR := VBoxContainer.new()
 		colR.add_theme_constant_override("separation", 8)
 		erow.add_child(colR)
-		colR.add_child(_slot(eq.get("shield", {}), "equip", "방패", 70.0, Vector2.ZERO, {"kind": "equip", "slot": "shield"}))
-		colR.add_child(_slot(eq.get("bag", {}), "equip", "가방", 70.0, Vector2.ZERO, {"kind": "equip", "slot": "bag"}))
+		# 고유 무기: 바꾸거나 잃지 않는다
+		var hw: Dictionary = Game.hero_weapon()
+		var wp := PanelContainer.new()
+		wp.custom_minimum_size = Vector2(70, 148)
+		wp.add_theme_stylebox_override("panel", _box(Color(0.14, 0.12, 0.18), 8, Color(0.55, 0.45, 0.75), 6))
+		var wl := Label.new()
+		wl.text = "고유 무기\n\n%s\n\n공격 +%d%s" % [String(hw["name"]).replace("과 ", "과\n"), int(hw["atk"]), ("\n방어 +%d" % int(hw["def"])) if float(hw["def"]) >= 1.0 else ""]
+		wl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		wl.add_theme_font_size_override("font_size", 11)
+		wl.add_theme_color_override("font_color", Color(0.86, 0.8, 0.98))
+		wp.add_child(wl)
+		colR.add_child(wp)
 		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0, Vector2.ZERO, {"kind": "safe"}))
+		# 황혼의 룬 네 칸
+		_cat_header(lv, "황혼의 룬", "같은 룬은 두 번째부터 절반")
+		var rrow := HBoxContainer.new()
+		rrow.add_theme_constant_override("separation", 8)
+		rrow.alignment = BoxContainer.ALIGNMENT_CENTER
+		lv.add_child(rrow)
+		for rsl: String in ItemDB.RUNE_SLOTS:
+			rrow.add_child(_slot(eq.get(rsl, {}), "equip", "룬", 62.0, Vector2.ZERO, {"kind": "equip", "slot": rsl}))
 		var stats := HBoxContainer.new()
 		stats.add_theme_constant_override("separation", 8)
 		lv.add_child(stats)
-		for sv2: Array in [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())]]:
+		var stat_list: Array = [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())]]
+		if Game.uses_magic() or Game.magic() > 0.0:
+			stat_list.append(["마력", int(Game.magic())])
+		for sv2: Array in stat_list:
 			var sp := PanelContainer.new()
 			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			sp.add_theme_stylebox_override("panel", _box(Color(0.2, 0.19, 0.18), 8, Color(0, 0, 0, 0), 7))
@@ -2809,6 +2833,31 @@ func show_lantern(flash_id := "") -> void:
 	gl.add_theme_font_size_override("font_size", 12)
 	gl.add_theme_color_override("font_color", C_DIM)
 	sv.add_child(gl)
+	# 지금 새긴 각인 한눈에
+	var ln2 := ColorRect.new()
+	ln2.color = Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.35)
+	ln2.custom_minimum_size = Vector2(0, 1)
+	sv.add_child(ln2)
+	var gh := Label.new()
+	gh.text = "지금 새긴 각인"
+	gh.add_theme_font_size_override("font_size", 12)
+	gh.add_theme_color_override("font_color", C_DIM)
+	sv.add_child(gh)
+	for k: String in Game.LANTERN_ORDER:
+		var row := HBoxContainer.new()
+		sv.add_child(row)
+		var kc: Color = Game.LANTERN[k]["color"]
+		var nl := Label.new()
+		nl.text = "%s  %d단계" % [String(Game.LANTERN[k]["stat"]), Game.lantern(k)]
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nl.add_theme_font_size_override("font_size", 14)
+		nl.add_theme_color_override("font_color", kc.lightened(0.1) if k == id else Color(0.78, 0.8, 0.86))
+		row.add_child(nl)
+		var vl := Label.new()
+		vl.text = "잠김" if Game.lantern_locked(k) else (String(Game.LANTERN[k]["fmt"]) % Game.lantern_val(k) if Game.lantern(k) > 0 else "-")
+		vl.add_theme_font_size_override("font_size", 14)
+		vl.add_theme_color_override("font_color", C_TEXT if Game.lantern(k) > 0 else C_DIM)
+		row.add_child(vl)
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sv.add_child(sp)
@@ -2846,7 +2895,7 @@ func show_lantern(flash_id := "") -> void:
 	for k: String in Game.LANTERN_ORDER:
 		if Game.lantern(k) > 0:
 			parts.append("%s %s" % [String(Game.LANTERN[k]["stat"]), String(Game.LANTERN[k]["fmt"]) % Game.lantern_val(k)])
-	tot.text = "총 각인  " + ("  ·  ".join(parts) if not parts.is_empty() else "아직 없음")
+	tot.text = ""   # 총 각인은 오른쪽 판에 보인다
 	tot.add_theme_font_size_override("font_size", 14)
 	tot.add_theme_color_override("font_color", C_TEXT)
 	bot.add_child(tot)

@@ -761,6 +761,20 @@ func _ready() -> void:
 
 ## 예전 저장 파일에 없는 칸 채우기
 func _migrate() -> void:
+	# 옛 무기·방패 → 같은 등급의 황혼의 룬 (검 → 파괴의 룬, 방패 → 수호의 룬)
+	for key: String in ["bag", "stash"]:
+		var lst: Array = p.get(key, [])
+		for i in lst.size():
+			lst[i] = ItemDB.convert_old(lst[i])
+	if typeof(p.get("safe", {})) == TYPE_DICTIONARY and not (p.get("safe", {}) as Dictionary).is_empty():
+		p["safe"] = ItemDB.convert_old(p["safe"])
+	var eq0: Dictionary = p.get("equip", {})
+	if eq0.has("weapon"):
+		eq0["rune0" if not eq0.has("rune0") else "rune2"] = ItemDB.convert_old(eq0["weapon"])
+		eq0.erase("weapon")
+	if eq0.has("shield"):
+		eq0["rune1" if not eq0.has("rune1") else "rune3"] = ItemDB.convert_old(eq0["shield"])
+		eq0.erase("shield")
 	if not p.has("hero"):
 		p["hero"] = "rogue" if int(p.get("gender", 0)) == 1 else "knight"
 	if not p.has("stash"):
@@ -859,14 +873,12 @@ func die_in_raid() -> Dictionary:
 	changed.emit()
 	return r
 
-## 맨몸이 되면 기본 장비는 무료로 다시 준다 (아무것도 없어 못 노는 일 방지)
+## 고유 무기는 잃지 않으므로 다시 줄 기본 장비는 없다 (예전 이름 유지)
 func _give_basic_gear() -> void:
-	var eq: Dictionary = p["equip"]
-	if not eq.has("weapon"):
-		eq["weapon"] = ItemDB.make("sword_worn", 0, 1, next_uid())
+	pass
 
 func raid_gold(n: int) -> void:
-	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.01 * skill_val("luck") + 0.2 * float(perk("gold"))) * reward_mult() * depth_gold() * risk_reward()))
+	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.01 * skill_val("luck") + 0.01 * _equip_sum("gold") + 0.2 * float(perk("gold"))) * reward_mult() * depth_gold() * risk_reward()))
 	changed.emit()
 
 ## 착용 장비를 벗어 가방에 넣기
@@ -1004,9 +1016,8 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 		"bag": [], "equip": {}, "best_floor": 0, "lantern": {}, "souls": 0,
 	}
 	var eq: Dictionary = p["equip"]
-	eq["weapon"] = ItemDB.make("sword_worn", 0, 1, next_uid())
-	eq["shield"] = ItemDB.make("shield_wood", 0, 1, next_uid())
 	eq["armor"] = ItemDB.make("armor_leather", 0, 1, next_uid())
+	eq["rune0"] = ItemDB.make_rune("rune_destroy", 0, next_uid())
 	p["hp"] = max_hp()
 	has_character = true
 	save()
@@ -1026,20 +1037,42 @@ func level() -> int:
 func _equip_sum(key: String) -> float:
 	var s := 0.0
 	var eq: Dictionary = p.get("equip", {})
+	var rune_vals := {}   # 룬 종류별 값들 (같은 종류 두 번째부터 절반)
 	for slot in eq:
 		var it: Variant = eq[slot]
-		if typeof(it) == TYPE_DICTIONARY:
+		if typeof(it) != TYPE_DICTIONARY:
+			continue
+		if ItemDB.is_rune(it):
+			var b := String(it.get("base", ""))
+			if not rune_vals.has(b):
+				rune_vals[b] = []
+			(rune_vals[b] as Array).append(float(it.get(key, 0.0)))
+		else:
 			s += float(it.get(key, 0.0))
+	for b in rune_vals:
+		var vs: Array = rune_vals[b]
+		vs.sort()
+		vs.reverse()
+		for i in vs.size():
+			s += float(vs[i]) * (1.0 if i == 0 else 0.5)
 	return s
+
+## 지금 고른 레이더스의 고유 무기
+func hero_weapon() -> Dictionary:
+	return ItemDB.HERO_WEAPON.get(String(p.get("hero", "knight")), ItemDB.HERO_WEAPON["knight"])
+
+## 마력: 마력을 쓰는 레이더스(룬 술사)용. 지금은 룬·각인 수치만 쌓인다
+func magic() -> float:
+	return (_equip_sum("mag")) * (1.0 + 0.01 * lantern_val("mag"))
 
 func max_hp() -> float:
 	return roundf((100.0 + _equip_sum("hp") + roundf(lantern_val("hp")) + 20.0 * float(perk("vital"))) * tox_hp_mult())
 
 func atk() -> float:
-	return (8.0 + _equip_sum("atk")) * (1.0 + 0.01 * lantern_val("atk") + 0.12 * float(perk("blade")))
+	return (8.0 + float(hero_weapon()["atk"]) + _equip_sum("atk")) * (1.0 + 0.01 * lantern_val("atk") + 0.12 * float(perk("blade")))
 
 func defense() -> float:
-	return _equip_sum("def") + lantern_val("def") + 2.0 * float(perk("skin"))
+	return float(hero_weapon()["def"]) + _equip_sum("def") + lantern_val("def") + 2.0 * float(perk("skin"))
 
 func exp_need() -> float:
 	return roundf(70.0 * pow(float(level()), 1.6))
@@ -1086,7 +1119,7 @@ func find_bag(uid: int) -> int:
 	return -1
 
 ## 장착. src: 물건이 있는 곳(가방·창고·상자). 끼고 있던 것은 그 자리로 돌아간다
-func equip(uid: int, src := "bag") -> bool:
+func equip(uid: int, src := "bag", target_slot := "") -> bool:
 	var list := _list(src)
 	var i := -1
 	for j in list.size():
@@ -1100,6 +1133,16 @@ func equip(uid: int, src := "bag") -> bool:
 	if not ItemDB.SLOTS.has(slot):
 		message.emit("%s은(는) 낄 수 없습니다. 상인에게 팔면 골드가 됩니다." % String(it["name"]), Color(1.0, 0.85, 0.4))
 		return false
+	if slot == "rune":
+		# 룬은 네 칸: 고른 칸 → 빈 칸 → 첫 칸과 바꿔 끼기
+		if target_slot.begins_with("rune"):
+			slot = target_slot
+		else:
+			slot = "rune0"
+			for rs: String in ItemDB.RUNE_SLOTS:
+				if not eq.has(rs):
+					slot = rs
+					break
 	var old: Dictionary = eq[slot] if eq.has(slot) and typeof(eq[slot]) == TYPE_DICTIONARY else {}
 	list.remove_at(i)
 	eq[slot] = it

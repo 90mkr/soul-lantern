@@ -875,7 +875,7 @@ func on_monster_dead(m: Monster) -> void:
 	var ilvl := maxi(m.level, zone.floor_no)
 	if m.is_boss:
 		spawn_drop("gold", m.position, randi_range(int(g[0]), int(g[1])))
-		spawn_drop("item", m.position, 0, ItemDB.make("sword_steel", 1, ilvl + 1, Game.next_uid()))
+		spawn_drop("item", m.position, 0, ItemDB.random_rune(2 if m.mega else 1, Game.next_uid()))
 		for i in (2 if m.mega else 1):
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.6, Game.next_uid(), clampf((0.3 if m.mega else 0.1) * Game.depth_mult(), 0.0, 0.8)))
 		for i in 2:
@@ -928,7 +928,7 @@ func _revive() -> void:
 	Game.changed.emit()
 	if was_raid:
 		var safe: Dictionary = Game.p.get("safe", {})
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s)\n기본 칼은 신전에서 다시 내어 줍니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 주운 골드 %d\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 안전 주머니(%s)\n고유 무기는 언제나 그대로입니다." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("gold", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0)), ItemDB.title(safe) if not safe.is_empty() else "비어 있음"], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -1220,8 +1220,16 @@ func _pickup(d: Drop) -> void:
 		"item":
 			var it: Dictionary = d.item
 			var eq: Dictionary = Game.p["equip"]
-			if ItemDB.SLOTS.has(String(it["slot"])) and not eq.has(it["slot"]):
-				eq[it["slot"]] = it
+			var free_slot := ""
+			if ItemDB.is_rune(it):
+				for rs: String in ItemDB.RUNE_SLOTS:
+					if not eq.has(rs):
+						free_slot = rs
+						break
+			elif ItemDB.SLOTS.has(String(it["slot"])) and not eq.has(it["slot"]):
+				free_slot = String(it["slot"])
+			if free_slot != "":
+				eq[free_slot] = it
 				Game.changed.emit()
 				Game.message.emit("%s 획득 · 바로 장착했습니다." % ItemDB.title(it), ItemDB.color(it))
 			elif not Game.has_room(it):
@@ -2043,7 +2051,7 @@ func _autotest() -> void:
 	await _shot("03_shop")
 	hud.close_modal()
 	# 상인 일괄 판매 칸 점검
-	Game.add_item(ItemDB.make("shield_wood", 0, 1, Game.next_uid()))
+	Game.add_item(ItemDB.make_rune("rune_guard", 0, Game.next_uid()))
 	Game.add_item(ItemDB.make("helm_hood", 1, 1, Game.next_uid()))
 	hud._shop_sell_open()
 	var g0 := int(Game.p["gold"])
@@ -2181,6 +2189,7 @@ func _autotest() -> void:
 			break
 	for i in 4:
 		Game.add_item(ItemDB.random_drop(2, 0.3, Game.next_uid()))
+	Game.add_item(ItemDB.make_rune("rune_destroy", 1, Game.next_uid()))   # 1×2 룬: 돌리기 점검용
 	hud.show_inventory()
 	await _wait(0.3)
 	await _shot("08_bag_grid")
@@ -2188,7 +2197,7 @@ func _autotest() -> void:
 	var bag0: Array = Game.p["bag"]
 	var tw: Dictionary = {}
 	for bi: Dictionary in bag0:
-		if String(bi["slot"]) == "weapon":
+		if ItemDB.is_rune(bi) and ItemDB.base_size(bi) != Vector2i(1, 1):
 			tw = bi
 	if not tw.is_empty():
 		var tu := int(tw["uid"])
@@ -2205,15 +2214,19 @@ func _autotest() -> void:
 		hud.sel_uid = tu
 		hud.sel_src = "bag"
 		hud.drag = {"uid": tu, "src": "bag", "rot0": int(tw.get("rot", 0)), "grab": Vector2i.ZERO}
-		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "equip", "slot": "weapon"})
-		print("T drag-equip weapon=", int((Game.p["equip"]["weapon"] as Dictionary)["uid"]) == tu, " bag=", bag0.size())
+		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "equip", "slot": "rune2"})
+		print("T drag-equip rune2=", Game.p["equip"].has("rune2") and int((Game.p["equip"]["rune2"] as Dictionary)["uid"]) == tu, " bag=", bag0.size())
 		hud.sel_uid = tu
 		hud.sel_src = "equip"
 		hud.drag = {"uid": tu, "src": "equip", "rot0": 0, "grab": Vector2i.ZERO}
 		hud._drag_drop(Vector2(5, 5), hud.drag, {"kind": "grid", "src": "bag", "gx": 4, "gy": 0})
-		print("T drag-unequip inbag=", Game.find_bag(tu) >= 0, " at=", tw.get("gx"), ",", tw.get("gy"), " weapon_slot=", Game.p["equip"].has("weapon"))
+		print("T drag-unequip inbag=", Game.find_bag(tu) >= 0, " at=", tw.get("gx"), ",", tw.get("gy"), " rune2_slot=", Game.p["equip"].has("rune2"))
 		hud._quick(tu, "bag")
-		print("T quick-equip=", Game.p["equip"].has("weapon") and int((Game.p["equip"]["weapon"] as Dictionary)["uid"]) == tu)
+		var qe := false
+		for rs: String in ItemDB.RUNE_SLOTS:
+			if Game.p["equip"].has(rs) and int((Game.p["equip"][rs] as Dictionary)["uid"]) == tu:
+				qe = true
+		print("T quick-equip=", qe)
 		if bag0.size() > 0:
 			var su := int(bag0[0]["uid"])
 			hud.sel_uid = su
@@ -2523,7 +2536,18 @@ func _lanterntest() -> void:
 	Game.new_character("모험가", "knight", 0)
 	Game.p["level"] = 9
 	Game.p["skills"] = {"atk": 3, "hp": 2, "def": 1, "oil": 1}
+	# 옛 저장 흉내: 검·방패를 끼고, 가방에 고급 검
+	Game.p["equip"] = {"weapon": {"uid": 901, "base": "sword_worn", "name": "낡은 검", "slot": "weapon", "rarity": 0, "ilvl": 1, "atk": 4.0, "def": 0.0, "hp": 0.0},
+		"shield": {"uid": 902, "base": "shield_wood", "name": "나무 방패", "slot": "shield", "rarity": 0, "ilvl": 1, "atk": 0.0, "def": 2.0, "hp": 0.0}}
+	Game.p["bag"] = [{"uid": 903, "base": "sword_steel", "name": "강철 검", "slot": "weapon", "rarity": 1, "ilvl": 2, "atk": 9.0, "def": 0.0, "hp": 0.0, "gx": 0, "gy": 0}]
 	Game._migrate()
+	var eqn: Array = []
+	for k in Game.p["equip"]:
+		eqn.append("%s=%s" % [k, Game.p["equip"][k]["name"]])
+	print("T rune-migrate equip=", eqn, " bag=", (Game.p["bag"] as Array).map(func(b): return "%s %s" % [b["name"], ItemDB.size(b)]))
+	# 같은 룬 두 번째부터 절반
+	Game.p["equip"]["rune2"] = ItemDB.make_rune("rune_destroy", 2, Game.next_uid())
+	print("T rune-stack atk_sum=", Game._equip_sum("atk"), " (희귀5 + 일반2의 절반 1 = 6)")
 	print("T migrate lantern=", Game.p["lantern"], " skills=", Game.p["skills"], " points=", Game.skill_points(), " (level 9 → 8, used oil1, moved 6 → 1)")
 	print("T stats atk=%.2f hp=%d def=%.1f" % [Game.atk(), int(Game.max_hp()), Game.defense()])
 	start_game()
