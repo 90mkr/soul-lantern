@@ -34,7 +34,6 @@ var mini_view: Control
 var map_open := false
 var calm_t := 0.0
 var perk_lock_ms := 0
-var perk_deny_ms := 0
 var cur_interact: Dictionary = {}
 var zone_title := ""
 var title_t := 99.0
@@ -674,15 +673,18 @@ func _proc_body(delta: float) -> void:
 		if float(l["t"]) > 5.5:
 			logs.erase(l)
 	var playing: bool = main.player != null and main.zone != null
-	# 미궁 레벨업: 때리거나 맞은 뒤 2초가 지나면(걷거나 기술을 쓰는 중이어도) 저절로 뜬다.
-	# 2초가 안 지났으면 C·단추로도 못 연다 (싸우다 잘못 고르는 일 방지). 단추는 깜빡이며 남은 초를 보여 준다.
+	# 미궁 레벨업: 싸우는 중에는 창을 띄우지 않고(막 누르다 잘못 고르는 일 방지) 「능력 고르기」 단추만 깜빡인다.
+	# 주변이 조용해지면 저절로 뜬다. 단추를 누르거나 C 를 눌러 바로 열 수도 있다.
 	var perk_wait: bool = playing and Game.in_raid() and int(Game.raid.get("pending", 0)) > 0 and not main.player.dead
-	var calm_left: float = main.fight_calm_left() if playing else 0.0
-	if perk_wait and modal == null and not main.chan_on and calm_left <= 0.0:
-		show_perk_choice()
+	if perk_wait and modal == null and not main.chan_on and not main.in_combat():
+		calm_t += delta
+		if calm_t > 0.6:
+			show_perk_choice()
+	else:
+		calm_t = 0.0
 	btn_perk.visible = perk_wait and modal == null
 	if btn_perk.visible:
-		btn_perk.text = "능력 고르기 %d%s" % [int(Game.raid.get("pending", 0)), ("   전투 중 %.1f초" % calm_left) if calm_left > 0.0 else ("   [C]" if pc_mode else "")]
+		btn_perk.text = "능력 고르기 %d%s" % [int(Game.raid.get("pending", 0)), "   [C]" if pc_mode else ""]
 		btn_perk.size = btn_perk.get_minimum_size()
 		btn_perk.position = Vector2(344, 104 + (30.0 - btn_perk.size.y) * 0.5)   # 미궁 레벨 줄 바로 오른쪽
 		var pk2 := 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.008)
@@ -1160,11 +1162,6 @@ func _pick(fn: Callable) -> void:
 # ───────── 미궁 레벨업: 능력 3개 중 하나 고르기 ─────────
 ## 「능력 고르기」 단추·C: 싸우는 중이어도 직접 열 수 있다
 func open_perk_choice() -> void:
-	if main.player != null and main.fight_calm_left() > 0.0:
-		if Time.get_ticks_msec() - perk_deny_ms > 700:
-			perk_deny_ms = Time.get_ticks_msec()
-			add_log("전투 중에는 능력을 고를 수 없습니다 (%.1f초 뒤)" % main.fight_calm_left(), C_BLUE)
-		return
 	if modal == null and Game.in_raid() and int(Game.raid.get("pending", 0)) > 0 and not main.player.dead:
 		show_perk_choice()
 
