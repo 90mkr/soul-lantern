@@ -463,6 +463,8 @@ func _resolve_attack(pl: Player) -> void:
 func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock_power: float) -> void:
 	if dead:
 		return
+	if Game.debug_onehit:   # 디버그 한 방
+		dmg = maxf(dmg, hp + 1.0)
 	hp -= dmg
 	show_hp_t = 5.0
 	vis.flash()

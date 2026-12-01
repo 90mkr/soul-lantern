@@ -1117,6 +1117,84 @@ var has_character := false
 
 ## 기기별 설정(소리·화면). 캐릭터 저장과 따로 보관한다.
 const SETTINGS_PATH := "user://settings.json"
+# ───────── 디버그 모드 (메뉴 → 비밀번호 6자리). 저장하지 않고 이번 실행에서만 켜진다 ─────────
+## 비밀번호 자체는 코드에 두지 않고 해시만 둔다 (웹판 코드를 열어 봐도 바로 안 보이게)
+const DEBUG_HASH := "5e056eed0d7fe11b3dd470e6aadc027319ca0821972f9ac256c528b9c46d9a7d"
+var debug_on := false
+var debug_god := false      # 무적: 피해를 안 받음
+var debug_onehit := false   # 한 방: 몬스터가 한 대에 쓰러짐
+
+func debug_try(code: String) -> bool:
+	debug_on = code.sha256_text() == DEBUG_HASH
+	return debug_on
+
+func debug_off() -> void:
+	debug_on = false
+	debug_god = false
+	debug_onehit = false
+	changed.emit()
+
+## 물건 받기: 가방 → (은신처면) 창고 순서로 넣는다
+func debug_give(it: Dictionary) -> bool:
+	if _place("bag", it) or (not in_raid() and _place("stash", it)):
+		save()
+		changed.emit()
+		message.emit("[디버그] %s 받음" % String(it.get("name", "물건")), Color(0.6, 0.95, 0.7))
+		return true
+	message.emit("[디버그] 가방·창고에 자리가 없습니다.", Color(1, 0.6, 0.5))
+	return false
+
+func debug_give_kind(kind: String) -> void:
+	var u := next_uid()
+	var lv := maxi(1, depth())
+	match kind:
+		"gear0": debug_give(ItemDB.random_drop(lv, 0.0, u, 0.0))
+		"gear1": debug_give(ItemDB.random_drop(lv, 1.0, u, 0.0))
+		"gear2": debug_give(ItemDB.random_drop(lv, 0.0, u, 1.0))
+		"ring": debug_give(ItemDB.random_ring(2, u))
+		"rune": debug_give(ItemDB.random_rune(2, u))
+		"valuable": debug_give(ItemDB.random_valuable(u, 3.0))
+		"junk": debug_give(ItemDB.random_junk(u))
+		"orb": debug_give(ItemDB.make_orb(u))
+		"ash", "core":
+			var m := ItemDB.make_mat("spirit_ash" if kind == "ash" else "elite_core", u)
+			m["n"] = ItemDB.stack_max(m)
+			debug_give(m)
+		"bag_pouch", "bag_satchel", "bag_raider": debug_give(ItemDB.make(kind, 0, 1, u))
+
+func debug_souls(n: int) -> void:
+	p["souls"] = souls() + n
+	save()
+	changed.emit()
+
+func debug_bag_up(d: int) -> void:
+	p["bag_up"] = clampi(int(p.get("bag_up", 0)) + d, 0, BAG_UP_MAX)
+	_debug_fit_bag()
+	save()
+	changed.emit()
+
+## 가방이 줄었을 때: 칸 밖으로 나간 것만 다시 넣고, 그래도 안 들어가면 창고로
+func _debug_fit_bag() -> void:
+	if _all_inside("bag"):
+		return
+	for it: Dictionary in _repack("bag"):
+		if not _place("stash", it):
+			message.emit("[디버그] %s: 자리가 없어 버려졌습니다." % String(it.get("name", "")), Color(1, 0.6, 0.5))
+
+## 짐꾼(이번 판 가방 +1줄) 켜고 끄기 — 미궁 안에서만
+func debug_porter() -> void:
+	if not in_raid():
+		return
+	var pk: Dictionary = raid.get("perks", {})
+	if int(pk.get("pack", 0)) > 0:
+		pk.erase("pack")
+		raid["perks"] = pk
+		_debug_fit_bag()
+	else:
+		pk["pack"] = 1
+	raid["perks"] = pk
+	changed.emit()
+
 var settings := {"sfx": 0.8, "shake": true, "guide": true, "fullscreen": false, "hq": false, "fps": false, "mini_hp": true, "mini_hp_alpha": 0.85}
 
 func load_settings() -> void:

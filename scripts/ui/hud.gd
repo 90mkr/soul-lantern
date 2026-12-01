@@ -537,6 +537,18 @@ func _release_all() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = (event as InputEventKey).physical_keycode
+		if modal != null and modal_kind == "debug_pw":
+			var dg := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9].find(kc)
+			if dg < 0:
+				dg = [KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9].find(kc)
+			if dg >= 0:
+				_pw_key(str(dg))
+				get_viewport().set_input_as_handled()
+				return
+			if kc == KEY_BACKSPACE:
+				_pw_key("del")
+				get_viewport().set_input_as_handled()
+				return
 		if modal != null and modal_kind == "perk":
 			if Time.get_ticks_msec() < perk_lock_ms:
 				get_viewport().set_input_as_handled()   # 막 뜬 창: 잠깐은 눌러도 안 고른다
@@ -668,6 +680,8 @@ func _process(delta: float) -> void:
 	Perf.add("hud_proc", Time.get_ticks_usec() - _t0)
 
 func _proc_body(delta: float) -> void:
+	_bag_drag_scroll(delta)
+	_debug_tag_update()
 	title_t += delta
 	for l: Dictionary in logs.duplicate():
 		l["t"] = float(l["t"]) + delta
@@ -1765,12 +1779,106 @@ func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra
 	cnt.add_theme_stylebox_override("normal", _box(Color(0.2, 0.19, 0.18), 12, Color(0, 0, 0, 0), 5))
 	if not compact:
 		top.add_child(cnt)
+	if src == "bag":
+		vb.add_child(_bag_frame(dims))
+		return pc
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(dims.x * CELL + 12.0, minf(max_h, dims.y * CELL + 4.0))
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(sc)
 	sc.add_child(_grid_canvas(src))
 	return pc
+
+# ───────── 가방 창 = 가방 그림 (12-02) ─────────
+## 그림은 2배 크기(칸 108). gx·gy: 칸판 왼쪽 위, h: 2줄일 때 그림 높이
+## band: 줄이 늘 때 되풀이하는 띠(한 줄 높이 108)의 시작 — 한 줄을 늘이면 세로 줄무늬가 생겨서 진짜 그림 띠를 반복한다
+const BAG_BAND := 108
+const BAG_FRAMES := {
+	"none": {"tex": "ui/bag_none", "h": 372, "gx": 80, "gy": 78, "band": 90},
+	"bag_pouch": {"tex": "ui/bag_pouch", "h": 442, "gx": 80, "gy": 158, "band": 170},
+	"bag_satchel": {"tex": "ui/bag_satchel", "h": 472, "gx": 80, "gy": 138, "band": 150},
+	"bag_raider": {"tex": "ui/bag_raider", "h": 512, "gx": 80, "gy": 178, "band": 190},
+}
+const BAG_FRAME_W := 350.0     # 그림 폭 (칸판 270 + 양옆 가죽)
+const BAG_FRAME_MAX_H := 420.0 # 이보다 높아지면 안쪽 칸만 스크롤
+var _bag_sc: ScrollContainer = null
+var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
+
+func _bag_frame(dims: Vector2i) -> Control:
+	var key := String(Game._bag_item().get("base", "none"))
+	var fd: Dictionary = BAG_FRAMES.get(key, BAG_FRAMES["none"])
+	var rows := dims.y
+	var fh := func(v: int) -> float: return (float(fd["h"]) + float(v - 2) * CELL * 2.0) * 0.5
+	var view := rows
+	while view > 3 and float(fh.call(view)) > BAG_FRAME_MAX_H:
+		view -= 1
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(BAG_FRAME_W, fh.call(view))
+	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var tex := Art.tex(String(fd["tex"]))
+	if tex:
+		var np := NinePatchRect.new()
+		np.texture = tex
+		np.patch_margin_top = int(fd["band"])
+		np.patch_margin_bottom = int(fd["h"]) - int(fd["band"]) - BAG_BAND
+		np.axis_stretch_vertical = NinePatchRect.AXIS_STRETCH_MODE_TILE
+		np.size = Vector2(BAG_FRAME_W * 2.0, float(fd["h"]) + float(view - 2) * CELL * 2.0)
+		np.scale = Vector2(0.5, 0.5)
+		np.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(np)
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(float(fd["gx"]) * 0.5, float(fd["gy"]) * 0.5)
+	sc.size = Vector2(dims.x * CELL + 6.0, view * CELL)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if view < rows else ScrollContainer.SCROLL_MODE_DISABLED
+	var vs := sc.get_v_scroll_bar()
+	vs.custom_minimum_size = Vector2(5, 0)
+	vs.custom_step = CELL   # 휠 한 칸 = 한 줄
+	vs.add_theme_stylebox_override("scroll", _box(Color(0.12, 0.11, 0.1, 0.6), 3, Color(0, 0, 0, 0), 0))
+	vs.add_theme_stylebox_override("grabber", _box(Color(0.74, 0.68, 0.58), 3, Color(0, 0, 0, 0), 0))
+	vs.add_theme_stylebox_override("grabber_highlight", _box(Color(0.9, 0.84, 0.72), 3, Color(0, 0, 0, 0), 0))
+	vs.add_theme_stylebox_override("grabber_pressed", _box(Color(0.9, 0.84, 0.72), 3, Color(0, 0, 0, 0), 0))
+	box.add_child(sc)
+	sc.add_child(_grid_canvas("bag"))
+	_bag_sc = sc
+	if view < rows:
+		# 아래에 가려진 줄 안내 「▼ ○줄 더」
+		var more := Label.new()
+		more.add_theme_font_override("font", font_b)
+		more.add_theme_font_size_override("font_size", 13)
+		more.add_theme_color_override("font_color", Color(0.92, 0.89, 0.82))
+		more.add_theme_stylebox_override("normal", _box(Color(0.08, 0.075, 0.07, 0.92), 11, Color(0.45, 0.42, 0.37), 0))
+		more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(more)
+		var upd := func(v: float) -> void:
+			_bag_scroll = int(v)
+			var left := rows - view - int(roundf(v / CELL))
+			more.visible = left > 0
+			more.text = "   ▼ %d줄 더   " % left
+			more.reset_size()
+			more.position = Vector2(sc.position.x + (dims.x * CELL - more.size.x) * 0.5, sc.position.y + view * CELL - more.size.y - 4.0)
+		vs.value_changed.connect(upd)
+		upd.call(0.0)
+		var keep := clampi(_bag_scroll, 0, int((rows - view) * CELL))
+		(func() -> void:
+			if is_instance_valid(sc):
+				sc.scroll_vertical = keep
+				upd.call(float(keep))).call_deferred()
+	else:
+		_bag_scroll = 0
+	return box
+
+## 물건을 끌고 가방 위·아래 끝에 가면 저절로 넘어간다
+func _bag_drag_scroll(delta: float) -> void:
+	if not is_instance_valid(_bag_sc) or not _bag_sc.is_visible_in_tree() or not get_viewport().gui_is_dragging():
+		return
+	var m := _bag_sc.get_local_mouse_position()
+	if m.x < -10.0 or m.x > _bag_sc.size.x + 10.0:
+		return
+	if m.y < 26.0 and m.y > -40.0:
+		_bag_sc.scroll_vertical -= int(420.0 * delta)
+	elif m.y > _bag_sc.size.y - 26.0 and m.y < _bag_sc.size.y + 40.0:
+		_bag_sc.scroll_vertical += int(420.0 * delta)
 
 ## 칸판 그림: 빈 칸(누르기·놓기) + 물건
 func _grid_canvas(src: String) -> Control:
@@ -1792,6 +1900,15 @@ func _grid_canvas(src: String) -> Control:
 			cb.pressed.connect(_cell_click.bind(src, x, y))
 			cb.set_drag_forwarding(Callable(), _drag_can, _drag_drop.bind({"kind": "grid", "src": src, "gx": x, "gy": y}))
 			canvas.add_child(cb)
+	if src == "bag" and Game.perk("pack") > 0:
+		# 짐꾼 칸 = 맨 아래 한 줄 (이번 판만) → 금색 테두리
+		var pr := Panel.new()
+		pr.add_theme_stylebox_override("panel", _box(Color(0, 0, 0, 0), 7, Color(0.84, 0.67, 0.35), 0))
+		pr.position = Vector2(0, (dims.y - 1) * CELL)
+		pr.size = Vector2(dims.x * CELL, CELL)
+		pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pr.tooltip_text = "짐꾼 칸 (이번 판만)"
+		canvas.add_child(pr)
 	for it: Dictionary in items:
 		var sz := ItemDB.size(it)
 		var ib := _slot(it, src, "", CELL, Vector2(sz.x * CELL - 2.0, sz.y * CELL - 2.0), {"kind": "grid", "src": src, "gx": int(it.get("gx", 0)), "gy": int(it.get("gy", 0))})
@@ -2439,6 +2556,9 @@ func show_menu() -> void:
 	vb.add_child(_btn("능력 (포인트 %d)" % Game.skill_points(), show_skills))
 	vb.add_child(_btn("직업 기술 설명%s" % ("   K" if pc_mode else ""), show_job_skills))
 	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
+	var dbb := _btn("디버그 창 열기" if Game.debug_on else "디버그 모드", show_debug if Game.debug_on else show_debug_pw)
+	dbb.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45) if Game.debug_on else C_DIM)
+	vb.add_child(dbb)
 	if Game.in_raid():
 		var gb := _btn("포기하고 탈출", _ask_give_up)
 		gb.add_theme_color_override("font_color", Color(1.0, 0.55, 0.5))
@@ -3273,3 +3393,274 @@ func _comma(n: int) -> String:
 		out = "," + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
 	return ("-" if n < 0 else "") + s + out
+
+
+# ═════════ 디버그 모드 (12-02) ═════════
+# 메뉴 → 「디버그 모드」 → 비밀번호 6자리 → 디버그 창. 이번 실행에서만 켜지고 저장되지 않는다.
+var _pw := ""
+var _pw_dots: Array = []
+var _pw_msg: Label = null
+var _dbg_tag: Label = null
+
+func show_debug_pw() -> void:
+	_pw = ""
+	var pv := _panel("디버그 모드", 360)
+	var vb: VBoxContainer = pv[1]
+	var info := Label.new()
+	info.text = "비밀번호 6자리를 누르세요.  (키보드 숫자도 됩니다)"
+	info.add_theme_font_size_override("font_size", 14)
+	info.add_theme_color_override("font_color", C_DIM)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(info)
+	var dots := HBoxContainer.new()
+	dots.alignment = BoxContainer.ALIGNMENT_CENTER
+	dots.add_theme_constant_override("separation", 10)
+	vb.add_child(dots)
+	_pw_dots.clear()
+	for i in 6:
+		var d := Panel.new()
+		d.custom_minimum_size = Vector2(34, 42)
+		dots.add_child(d)
+		_pw_dots.append(d)
+	_pw_msg = Label.new()
+	_pw_msg.add_theme_font_size_override("font_size", 13)
+	_pw_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pw_msg.custom_minimum_size = Vector2(0, 20)
+	vb.add_child(_pw_msg)
+	var pad := GridContainer.new()
+	pad.columns = 3
+	pad.add_theme_constant_override("h_separation", 8)
+	pad.add_theme_constant_override("v_separation", 8)
+	vb.add_child(pad)
+	for k: String in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "back"]:
+		var t: String = {"del": "지움", "back": "메뉴로"}.get(k, k)
+		var b := _btn(t, _pw_key.bind(k), 104)
+		b.custom_minimum_size = Vector2(104, 54)
+		b.add_theme_font_size_override("font_size", 22 if k.is_valid_int() else 16)
+		pad.add_child(b)
+	_pw_draw()
+	_open_modal(pv[0], "debug_pw")
+
+func _pw_key(k: String) -> void:
+	match k:
+		"back":
+			show_menu()
+			return
+		"del":
+			_pw = _pw.substr(0, maxi(0, _pw.length() - 1))
+		_:
+			if _pw.length() < 6:
+				_pw += k
+	if is_instance_valid(_pw_msg):
+		_pw_msg.text = ""
+	_pw_draw()
+	if _pw.length() == 6:
+		if Game.debug_try(_pw):
+			main.sfx.play("item", -6.0)
+			show_debug()
+		else:
+			_pw = ""
+			_pw_draw()
+			if is_instance_valid(_pw_msg):
+				_pw_msg.text = "비밀번호가 틀렸습니다."
+				_pw_msg.add_theme_color_override("font_color", Color(1.0, 0.55, 0.5))
+
+func _pw_draw() -> void:
+	for i in _pw_dots.size():
+		var d: Panel = _pw_dots[i]
+		if not is_instance_valid(d):
+			continue
+		var on := i < _pw.length()
+		d.add_theme_stylebox_override("panel", _box(Color(0.85, 0.8, 0.7) if on else Color(0.14, 0.135, 0.13), 6, Color(0.45, 0.42, 0.37), 0))
+
+## 화면 위 가운데 작은 「디버그」 표시 (켜져 있는 동안 잊지 않게)
+func _debug_tag_update() -> void:
+	if not Game.debug_on:
+		if _dbg_tag != null:
+			_dbg_tag.visible = false
+		return
+	if _dbg_tag == null:
+		_dbg_tag = Label.new()
+		_dbg_tag.add_theme_font_override("font", font_b)
+		_dbg_tag.add_theme_font_size_override("font_size", 13)
+		_dbg_tag.add_theme_color_override("font_color", Color(1.0, 0.85, 0.75))
+		_dbg_tag.add_theme_stylebox_override("normal", _box(Color(0.55, 0.16, 0.12, 0.85), 10, Color(0, 0, 0, 0), 4))
+		_dbg_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_dbg_tag)
+	var t := "  디버그%s%s  " % ["  ·  무적" if Game.debug_god else "", "  ·  한 방" if Game.debug_onehit else ""]
+	if _dbg_tag.text != t:
+		_dbg_tag.text = t
+		_dbg_tag.reset_size()
+	_dbg_tag.visible = true
+	_dbg_tag.position = Vector2((size.x - _dbg_tag.size.x) * 0.5, 6)
+
+# ───────── 디버그 창 ─────────
+func show_debug() -> void:
+	if not Game.debug_on:
+		show_debug_pw()
+		return
+	var raid := Game.in_raid()
+	var pv := _panel("디버그 모드  ·  시험용", 940)
+	var vb: VBoxContainer = pv[1]
+	vb.add_theme_constant_override("separation", 10)
+	# 지금 상태 한 줄
+	var st := Label.new()
+	st.text = "%s   ·   골드 %d   ·   영혼 %d   ·   메인 Lv %d   ·   가방 %d줄 (확장 %d/%d%s)" % [
+		("미궁 %d층" % Game.depth()) if raid else "은신처", int(Game.p["gold"]), Game.souls(), Game.level(),
+		Game.bag_rows(), int(Game.p.get("bag_up", 0)), Game.BAG_UP_MAX, " · 짐꾼" if Game.perk("pack") > 0 else ""]
+	st.add_theme_font_size_override("font_size", 14)
+	st.add_theme_color_override("font_color", Color(0.85, 0.83, 0.78))
+	st.add_theme_stylebox_override("normal", _box(Color(0.12, 0.115, 0.11), 8, Color(0, 0, 0, 0), 9))
+	vb.add_child(st)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	vb.add_child(grid)
+	var D := func(fn: Callable) -> Callable:
+		return func() -> void:
+			fn.call()
+			show_debug()   # 눌러서 바뀐 값이 바로 보이게 다시 그림
+	grid.add_child(_dbg_section("전투", "누르면 켜고 끕니다", [
+		[("무적  켬" if Game.debug_god else "무적  끔"), D.call(func() -> void: Game.debug_god = not Game.debug_god), Game.debug_god],
+		[("한 방 처치  켬" if Game.debug_onehit else "한 방 처치  끔"), D.call(func() -> void: Game.debug_onehit = not Game.debug_onehit), Game.debug_onehit],
+		["체력 가득", D.call(func() -> void:
+			Game.p["hp"] = Game.max_hp()
+			Game.changed.emit())],
+		["물약 +5", D.call(func() -> void:
+			Game.p["potions"] = int(Game.p["potions"]) + 5
+			Game.changed.emit())],
+		["물약 중독 풀기", D.call(Game.cleanse_tox)],
+	]))
+	grid.add_child(_dbg_section("자원", "", [
+		["골드 +1,000", D.call(Game.add_gold.bind(1000))],
+		["골드 +10,000", D.call(Game.add_gold.bind(10000))],
+		["영혼 +100", D.call(Game.debug_souls.bind(100))],
+		["영혼 +1,000", D.call(Game.debug_souls.bind(1000))],
+		["영혼 구슬", D.call(Game.debug_give_kind.bind("orb"))],
+		["혼령의 재 묶음", D.call(Game.debug_give_kind.bind("ash"))],
+		["정예의 핵 묶음", D.call(Game.debug_give_kind.bind("core"))],
+	]))
+	grid.add_child(_dbg_section("물건 받기", "가방에 자리가 없으면 창고로 (은신처일 때)", [
+		["장비 일반", D.call(Game.debug_give_kind.bind("gear0"))],
+		["장비 고급", D.call(Game.debug_give_kind.bind("gear1"))],
+		["장비 희귀", D.call(Game.debug_give_kind.bind("gear2"))],
+		["반지 희귀", D.call(Game.debug_give_kind.bind("ring"))],
+		["룬 희귀", D.call(Game.debug_give_kind.bind("rune"))],
+		["귀중품", D.call(Game.debug_give_kind.bind("valuable"))],
+		["잡동사니", D.call(Game.debug_give_kind.bind("junk"))],
+	]))
+	grid.add_child(_dbg_section("가방 칸", "가방은 받은 뒤 장비 칸에 끼우세요", [
+		["허리 주머니", D.call(Game.debug_give_kind.bind("bag_pouch"))],
+		["여행 가방", D.call(Game.debug_give_kind.bind("bag_satchel"))],
+		["약탈자 배낭", D.call(Game.debug_give_kind.bind("bag_raider"))],
+		["확장 −1줄", D.call(Game.debug_bag_up.bind(-1))],
+		["확장 +1줄", D.call(Game.debug_bag_up.bind(1))],
+		[("짐꾼 줄  켬" if Game.perk("pack") > 0 else "짐꾼 줄  끔") + ("" if raid else "  (미궁)"), D.call(Game.debug_porter), Game.perk("pack") > 0, not raid],
+	]))
+	grid.add_child(_dbg_section("성장", "", [
+		["메인 레벨 +1", D.call(_dbg_main_lv.bind(1))],
+		["메인 레벨 +5", D.call(_dbg_main_lv.bind(5))],
+		["미궁 레벨 +1" + ("" if raid else "  (미궁)"), _dbg_run_lv, false, not raid],
+	]))
+	grid.add_child(_dbg_section("미궁", "" if raid else "미궁 안에서만 쓸 수 있습니다", [
+		["기름 +5분", D.call(Game.add_oil.bind(300.0)), false, not raid],
+		["지도 다 밝히기", D.call(_dbg_reveal), false, not raid],
+		["몬스터 모두 처치", D.call(_dbg_kill_all), false, not raid],
+		["다음 층으로", _dbg_descend, false, not raid],
+	]))
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	vb.add_child(foot)
+	var off := _btn("디버그 끄기", func() -> void:
+		Game.debug_off()
+		show_menu(), 0)
+	off.add_theme_color_override("font_color", Color(1.0, 0.6, 0.5))
+	off.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(off)
+	var bk := _btn("메뉴로", show_menu, 0)
+	bk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(bk)
+	var cl := _btn("닫기", close_modal, 0)
+	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(cl)
+	_open_modal(pv[0], "debug")
+
+## 묶음 상자: 제목 + 작은 단추들. 단추 = [글, 함수, 켜짐?, 못 씀?]
+func _dbg_section(title: String, hint: String, btns: Array) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.097, 0.092), 10, Color(0.24, 0.23, 0.21), 12))
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.custom_minimum_size = Vector2(450, 0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	pc.add_child(v)
+	var h := HBoxContainer.new()
+	v.add_child(h)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_override("font", font_b)
+	t.add_theme_font_size_override("font_size", 16)
+	h.add_child(t)
+	if hint != "":
+		var hl := Label.new()
+		hl.text = "   " + hint
+		hl.add_theme_font_size_override("font_size", 12)
+		hl.add_theme_color_override("font_color", C_DIM)
+		hl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(hl)
+	var fl := HFlowContainer.new()
+	fl.add_theme_constant_override("h_separation", 6)
+	fl.add_theme_constant_override("v_separation", 6)
+	v.add_child(fl)
+	for bd: Array in btns:
+		var b := _btn(String(bd[0]), bd[1], 0)
+		b.custom_minimum_size = Vector2(0, 36)
+		b.add_theme_font_size_override("font_size", 14)
+		if bd.size() > 2 and bool(bd[2]):
+			# 켜진 토글: 은은한 주황 테두리
+			for stn: String in ["normal", "hover", "pressed"]:
+				b.add_theme_stylebox_override(stn, _box(Color(0.32, 0.2, 0.12), 4, Color(0.95, 0.6, 0.35), 10))
+		if bd.size() > 3 and bool(bd[3]):
+			b.disabled = true
+		fl.add_child(b)
+	return pc
+
+func _dbg_main_lv(n: int) -> void:
+	for i in n:
+		Game.add_exp(maxf(0.01, Game.exp_need() - float(Game.p["exp"])))
+	Game.save()
+
+func _dbg_run_lv() -> void:
+	if not Game.in_raid():
+		return
+	close_modal()   # 능력 고르기 창이 뜰 수 있게 먼저 닫는다
+	Game.raid["rexp"] = Game.run_exp_need()
+	Game.add_run_exp(0.0)
+
+func _dbg_reveal() -> void:
+	var z: Zone = main.zone
+	if z == null:
+		return
+	for i in z.seen.size():
+		if z.seen[i] == 0:
+			z._see(i % z.gw, i / z.gw)
+	z.seen_ver += 1
+	Game.message.emit("[디버그] 지도를 모두 밝혔습니다.", Color(0.6, 0.95, 0.7))
+
+func _dbg_kill_all() -> void:
+	var z: Zone = main.zone
+	if z == null:
+		return
+	var n := 0
+	for m: Monster in z.monsters.duplicate():
+		if is_instance_valid(m) and not m.dead:
+			m.take_damage(m.hp + 1.0, false, Vector3.ZERO, 0.0, 0.0)
+			n += 1
+	Game.message.emit("[디버그] 몬스터 %d마리 처치" % n, Color(0.6, 0.95, 0.7))
+
+func _dbg_descend() -> void:
+	if not Game.in_raid():
+		return
+	close_modal()
+	main.descend()

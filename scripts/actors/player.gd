@@ -383,6 +383,8 @@ var hunt_t := 0.0   # 사냥꾼 반지: 처치 뒤 빨라짐
 func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 	if dead or invuln > 0.0:
 		return
+	if Game.debug_god:   # 디버그 무적
+		return
 	if attacker != null:
 		raw *= Game.mon_atk_mult()   # 탐욕: 몬스터가 더 아프게 때린다
 	var r := Game.roll(raw, 1.0, Game.defense(), 0.0)
