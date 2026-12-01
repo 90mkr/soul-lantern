@@ -164,7 +164,7 @@ const SOUL_NORMAL := 1
 const SOUL_ELITE := 5
 const SOUL_BOSS := 30
 const SOUL_MEGA := 60
-const SOUL_FLOOR := 10          # 새 층 처음 도착: 10 × 층수
+const SOUL_FLOOR := 10          # 2층부터 새 층 처음 도착: 10 × 층수 (1층은 없음)
 
 func lantern(id: String) -> int:
 	return int((p.get("lantern", {}) as Dictionary).get(id, 0))
@@ -1250,7 +1250,7 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
 		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1 + int(skill_val("reroll")), "mods": _roll_mods(),
 		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true,
-		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0, "souls": SOUL_FLOOR}
+		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0, "souls": 0}   # 1층은 영혼 0으로 시작 (12-02: 들어갔다 바로 나오는 공짜 영혼 방지)
 	changed.emit()
 
 func in_raid() -> bool:

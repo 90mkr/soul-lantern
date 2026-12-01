@@ -2846,7 +2846,7 @@ func _lanterntest() -> void:
 	start_raid("dungeon")
 	hud.close_modal()
 	await _wait(0.6)
-	print("T raid start souls=", Game.raid_souls(), " (1층 도착 10)")
+	print("T raid start souls=", Game.raid_souls(), " (12-02: 1층은 0)")
 	var killed := 0
 	for m: Monster in zone.monsters.duplicate():
 		if killed >= 3:
