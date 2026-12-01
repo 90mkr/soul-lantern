@@ -1597,7 +1597,7 @@ func _box(bg: Color, radius := 12, border := Color(0, 0, 0, 0), pad := 12) -> St
 
 ## 물건 한 칸. it가 비어 있으면 빈 칸(empty_text는 칸 이름)
 func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := Vector2.ZERO, drop := {}) -> Button:
-	var b := Button.new()
+	var b := ItemTipButton.new()
 	b.focus_mode = Control.FOCUS_NONE
 	if sz == Vector2.ZERO:
 		b.custom_minimum_size = Vector2(px, px)
@@ -1677,7 +1677,9 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			up.position = Vector2(4, (sz.y if sz != Vector2.ZERO else px) - 20.0)
 			up.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(up)
-		b.tooltip_text = _item_tip(it, src)
+		b.tooltip_text = _item_tip(it, src)   # 비교창이 못 뜰 때 쓰는 글 (평소엔 ItemTipButton 비교창)
+		b.tip_it = it
+		b.tip_src = src
 		b.pressed.connect(_select_item.bind(int(it["uid"]), src))
 		b.gui_input.connect(_slot_input.bind(int(it["uid"]), src))
 		b.set_drag_forwarding(_drag_get.bind(b, it, src), _drag_can, _drag_drop.bind(drop))
