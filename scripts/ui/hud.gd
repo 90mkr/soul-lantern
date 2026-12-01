@@ -2240,8 +2240,14 @@ func _show_inv() -> void:
 		vbtn.custom_minimum_size = Vector2(0, 40)
 		vbtn.add_theme_font_size_override("font_size", 15)
 		vr.add_child(vbtn)
+		var jt := Game.valuables_total(true)
+		var jbtn := _btn("잡동사니 일괄 판매  +%d 골드" % jt, _sell_junk, 0)
+		jbtn.disabled = jt <= 0
+		jbtn.custom_minimum_size = Vector2(0, 40)
+		jbtn.add_theme_font_size_override("font_size", 15)
+		vr.add_child(jbtn)
 		var vh := Label.new()
-		vh.text = "가방과 창고의 귀중품(금반지·보석·골드바 등 상인에게 파는 물건)을 한 번에 팝니다."
+		vh.text = "가방과 창고의 귀중품(금반지·보석·골드바) 또는 잡동사니(못·뼛조각·천·도자기)를 한 번에 팝니다."
 		vh.add_theme_font_size_override("font_size", 13)
 		vh.add_theme_color_override("font_color", C_DIM)
 		vr.add_child(vh)
@@ -2334,6 +2340,13 @@ func _sell_valuables() -> void:
 	if g > 0:
 		main.sfx.play("coin", -3.0)
 		add_log("귀중품을 모두 팔아 %d 골드를 받았습니다." % g, Color(1.0, 0.85, 0.4))
+	_show_inv()
+
+func _sell_junk() -> void:
+	var g := Game.sell_valuables(true)
+	if g > 0:
+		main.sfx.play("coin", -3.0)
+		add_log("잡동사니를 모두 팔아 %d 골드를 받았습니다." % g, Color(1.0, 0.85, 0.4))
 	_show_inv()
 
 func _select_item(uid: int, src := "bag") -> void:

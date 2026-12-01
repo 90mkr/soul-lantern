@@ -828,13 +828,13 @@ func has_room(it: Dictionary) -> bool:
 				return true
 	return find_spot(p["bag"], it, _dims("bag")).x >= 0
 
-## 귀중품 일괄 판매 (상인): 가방·창고의 귀중품을 한꺼번에 판다 → 번 골드
-func sell_valuables() -> int:
+## 귀중품(junk=false) / 잡동사니(junk=true) 일괄 판매 (상인): 가방·창고에서 한꺼번에 판다 → 번 골드
+func sell_valuables(junk := false) -> int:
 	var g := 0
 	for src: String in ["bag", "stash"]:
 		var lst := _list(src)
 		for it: Dictionary in lst.duplicate():
-			if ItemDB.is_valuable(it):
+			if ItemDB.is_valuable(it) and ItemDB.is_junk(it) == junk:
 				g += ItemDB.sell_price(it)
 				lst.erase(it)
 	if g > 0:
@@ -842,11 +842,11 @@ func sell_valuables() -> int:
 		save()
 	return g
 
-func valuables_total() -> int:
+func valuables_total(junk := false) -> int:
 	var g := 0
 	for src: String in ["bag", "stash"]:
 		for it: Dictionary in _list(src):
-			if ItemDB.is_valuable(it):
+			if ItemDB.is_valuable(it) and ItemDB.is_junk(it) == junk:
 				g += ItemDB.sell_price(it)
 	return g
 
