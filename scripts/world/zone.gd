@@ -649,7 +649,7 @@ func add_exit(pos: Vector3) -> void:
 		nodes.append(model("grave/lantern_standing", pos + Vector3(-1.3, 0, -0.4), 0.9))
 		nodes.append(model("grave/lantern_standing", pos + Vector3(1.3, 0, -0.4), 0.9))
 	add_label(pos + Vector3(0, 3.0, 0), "탈출구", Color(1.0, 0.86, 0.5))
-	var it := add_interact(pos, 2.2, "탈출하기 (주운 것 챙겨 마을로)", Callable(main, "extract"))
+	var it := add_interact(pos, 2.2, "탈출하기 (주운 것 챙겨 마을로)", Callable(main, "ask_extract"))
 	it["nodes"] = nodes   # 시야에 들어올 때만 보인다
 
 ## 내려가는 길: 더 깊은 층으로 이어진다 (탈출구와 달리 푸른 빛). 탈출구처럼 시야에 들어올 때만 보인다

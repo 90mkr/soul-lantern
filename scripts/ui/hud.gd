@@ -865,7 +865,7 @@ func _draw_body() -> void:
 		draw_rect(Rect2(16, 104, 318, 30), Color(0.04, 0.05, 0.075, 0.72))
 		_txt(Vector2(26, 125), "미궁 Lv.%d" % Game.run_level(), 16, Color(1.0, 0.88, 0.45), 0, true, 3)
 		_bar(Rect2(118, 114, 204, 9), float(Game.raid.get("rexp", 0.0)) / Game.run_exp_need(), Color(1.0, 0.8, 0.35))
-		_txt(Vector2(20, 158), "주운 골드 %d   ·   잡은 수 %d   ·   영혼 %d" % [int(Game.raid.get("gold", 0)), int(Game.raid.get("kills", 0)), Game.raid_souls()], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+		_txt(Vector2(20, 158), "잡은 수 %d   ·   영혼 %d" % [int(Game.raid.get("kills", 0)), Game.raid_souls()], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
 		var mt: String = Game.mods_text()
 		var info_line := ""
 		if mt != "":

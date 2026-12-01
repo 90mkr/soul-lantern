@@ -162,13 +162,7 @@ func _build_rooms() -> void:
 				best = bi2
 		boss_room = best
 		order.erase(boss_room)
-	var exit_rooms: Array = []
-	if order.size() > 0:
-		exit_rooms.append(order[0])
-	if order.size() > 3:
-		exit_rooms.append(order[randi_range(order.size() / 3, order.size() / 2)])
-	elif order.size() > 1:
-		exit_rooms.append(order[1])
+	var exit_rooms := _pick_exit_rooms(order)
 	for ei: int in exit_rooms:
 		add_exit(_center(rooms[ei]) + Vector3(0.0, 0, 0.0))
 	# 보물 방 2~3곳: 상자가 모여 있고 정예가 지킨다 (장비는 주로 여기서 얻는다)
@@ -533,9 +527,53 @@ func on_boss_dead() -> void:
 	for m in monsters:
 		if is_instance_valid(m) and (m as Monster).is_boss:
 			pp = (m as Monster).position
-	if exit_count < 2:
+	if exit_count < 2 or Game.depth() >= 5:
 		add_exit(pp)
 		Game.message.emit("그 자리에 탈출구가 열렸습니다.", Color(1.0, 0.85, 0.4))
+
+## (12-01 팀장님) 층별 탈출구 개수·위치. order = 시작 방에서 먼 순서.
+## 1층 3개(가까운·중간·먼) · 2층 3개 60% · 3층 3개 30% · 4층 2개 · 5~6층 2개 40% · 7층부터 1개(가장 먼 쪽). 0개는 없음.
+static func exit_count_for(fl: int) -> int:
+	if fl <= 1:
+		return 3
+	if fl == 2:
+		return 3 if randf() < 0.6 else 2
+	if fl == 3:
+		return 3 if randf() < 0.3 else 2
+	if fl == 4:
+		return 2
+	if fl <= 6:
+		return 2 if randf() < 0.4 else 1
+	return 1
+
+func _pick_exit_rooms(order: Array) -> Array:
+	var res: Array = []
+	var n := order.size()
+	if n == 0:
+		return res
+	var cnt := mini(exit_count_for(Game.depth()), n)
+	var third := maxi(1, n / 3)
+	var far_part := order.slice(0, third)            # 먼 쪽 1/3
+	var mid_part := order.slice(third, n - third)    # 중간
+	var near_part := order.slice(n - third, n)       # 가까운 쪽 1/3
+	if mid_part.is_empty():
+		mid_part = order.duplicate()
+	# 먼 쪽: 깊은 층(5층~)은 가장 먼 방, 그 위로는 먼 쪽 1/3 중 아무 곳
+	res.append(order[0] if Game.depth() >= 5 else far_part[randi() % far_part.size()])
+	if cnt >= 2:
+		var pool: Array = mid_part.filter(func(i: int) -> bool: return not res.has(i))
+		if pool.is_empty():
+			pool = order.filter(func(i: int) -> bool: return not res.has(i))
+		if not pool.is_empty():
+			res.append(pool[randi() % pool.size()])
+	if cnt >= 3:
+		# 1층은 가까운 쪽 하나, 2~3층은 먼 쪽 하나 더
+		var pool2: Array = (near_part if Game.depth() <= 1 else far_part).filter(func(i: int) -> bool: return not res.has(i))
+		if pool2.is_empty():
+			pool2 = order.filter(func(i: int) -> bool: return not res.has(i))
+		if not pool2.is_empty():
+			res.append(pool2[randi() % pool2.size()])
+	return res
 
 func _build_meshes() -> void:
 	var open_cells: Array[Vector2i] = []

@@ -561,6 +561,12 @@ func enter_special() -> void:
 			add_shake(0.4)
 			Game.message.emit("「?」의 정체는 성난 무덤지기의 방! 쓰러뜨려야 길이 열립니다.", Color(1.0, 0.5, 0.45))
 
+## 탈출구에 들어서면 바로 나가지 않고 한 번 묻는다
+func ask_extract() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	hud.show_dialog("탈출구", "탈출하시겠습니까?\n\n가방 속 물건과 이번 판 영혼을 챙겨 은신처로 돌아갑니다.", [["예", extract], ["아니요", Callable()]])
+
 func extract() -> void:
 	if not Game.in_raid() or player.dead:
 		return
@@ -3109,6 +3115,12 @@ func _droptest() -> void:
 	for o: Dictionary in jl:
 		jsum += ItemDB.sell_price(o)
 	print("T junk stacks=", jl.map(func(o): return ItemDB.count(o)), " sell=", jsum)
+	# 층별 탈출구 개수 분포 (1000판씩)
+	for fl in [1, 2, 3, 4, 5, 6, 7, 9]:
+		var cc := {1: 0, 2: 0, 3: 0}
+		for i in 1000:
+			cc[DungeonZone.exit_count_for(fl)] += 1
+		print("T exits floor ", fl, " ", cc)
 	start_game()
 	await _wait(0.5)
 	start_raid("dungeon")
