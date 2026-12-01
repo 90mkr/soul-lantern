@@ -1290,6 +1290,12 @@ func _migrate() -> void:
 			eq0.erase(rs)
 			if not _place("rune", ro) and not _place("bag", ro):
 				_place("stash", ro)
+	# (12-02) 옛 맹수의 반지 → 처치 시 생명 회복
+	for key2: String in ["bag", "stash"]:
+		for it2: Variant in p.get(key2, []):
+			ItemDB.convert_ring(it2)
+	ItemDB.convert_ring(eq0.get("ring", {}))
+	ItemDB.convert_ring(p.get("safe", {}))
 	# 마력 각인은 없앴다 (마력 쓰는 영웅이 없어 잠겨 있었으므로 새긴 것은 없음)
 	if p.has("lantern"):
 		(p["lantern"] as Dictionary).erase("mag")
@@ -1700,7 +1706,7 @@ func ring_special() -> String:
 	var r: Variant = (p.get("equip", {}) as Dictionary).get("ring", {})
 	return String((r as Dictionary).get("sp", "")) if typeof(r) == TYPE_DICTIONARY else ""
 
-## 치명타 확률 (최대 60%)
+## 치명타 확률 (최대 60%) — 기본 10% + 급소 찌르기 + 영의 룬
 func crit_chance() -> float:
 	return minf(0.6, 0.1 + 0.01 * perk_val("crit") + 0.01 * ring_stat("crit"))
 

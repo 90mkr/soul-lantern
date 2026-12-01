@@ -1136,6 +1136,8 @@ func on_monster_dead(m: Monster) -> void:
 		Game.heal(Game.max_hp() * 0.01 * Game.perk_val("leech") * (3.0 if m.elite or m.is_boss else 1.0))
 	if Game.ring_special() == "hunt" and player and not player.dead:
 		player.hunt_t = 3.0   # 사냥꾼 반지: 3초 동안 빨라짐
+	if Game.ring_stat("killheal") > 0.0 and player and not player.dead:
+		Game.heal(Game.max_hp() * 0.01 * Game.ring_stat("killheal"))   # 맹수의 반지: 처치할 때마다 회복
 	if Game.in_raid():
 		Game.raid["kills"] = int(Game.raid.get("kills", 0)) + 1
 		# 영혼: 일반 1 · 정예 5 · 무덤지기 30 · 성난 무덤지기 60 (불려 나온 것·되살아난 것은 없음)
@@ -3120,7 +3122,7 @@ func _lanterntest() -> void:
 	var ar: Dictionary = Game.p["equip"]["armor"]
 	print("T armor-soul def raw=", ar["def"], " x", snappedf(Game.soul_mult("armor"), 0.01), " sum_def=", snappedf(Game._equip_sum("def"), 0.1), " weapon_atk=", snappedf(Game.weapon_atk(), 0.1), " (13 x", snappedf(Game.soul_mult("weapon"), 0.01), ")")
 	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_beast", 2, Game.next_uid())
-	print("T ring crit=", snappedf(Game.ring_stat("crit"), 0.1), " (5 x 1.61) crit_chance=", snappedf(Game.crit_chance(), 0.001), " sp=", Game.ring_special(), " text=", ItemDB.stat_text(Game.p["equip"]["ring"]))
+	print("T ring killheal=", snappedf(Game.ring_stat("killheal"), 0.1), " (3.5 x 1.61) crit_chance=", snappedf(Game.crit_chance(), 0.001), " sp=", Game.ring_special(), " text=", ItemDB.stat_text(Game.p["equip"]["ring"]))
 	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_time", 2, Game.next_uid())
 	print("T ring cd_mult=", snappedf(Game.cd_mult(), 0.001), " (1 - 7x1.61%)")
 	var rc := {}

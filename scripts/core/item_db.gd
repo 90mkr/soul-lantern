@@ -169,6 +169,16 @@ static func convert_old(it: Dictionary) -> Dictionary:
 			n[k] = it[k]
 	return n
 
+## (12-02) 옛 맹수의 반지(치명타 확률) → 처치 시 생명 회복 (등급 유지)
+static func convert_ring(it: Variant) -> Variant:
+	if typeof(it) != TYPE_DICTIONARY:
+		return it
+	var d: Dictionary = it
+	if String(d.get("base", "")) == "ring_beast" and not d.has("killheal"):
+		d.erase("crit")
+		d["killheal"] = float(RINGS["ring_beast"]["vals"][clampi(int(d.get("rarity", 0)), 0, 2)])
+	return d
+
 static func is_old_rune(it: Variant) -> bool:
 	return typeof(it) == TYPE_DICTIONARY and (OLD_RUNE_MAP.has(String((it as Dictionary).get("base", ""))) or String((it as Dictionary).get("slot", "")) in ["weapon", "shield"])
 
@@ -178,7 +188,7 @@ static func is_valuable(it: Dictionary) -> bool:
 # ───────── 반지: 룬에 없는 능력만 준다 (반지 칸 1개, 1×1). 희귀 반지는 특수 효과 하나 더 ─────────
 ## vals: 등급별(일반·고급·희귀) 수치. 소울 랜턴 「반지의 영혼」이 이 수치를 % 올린다
 const RINGS := {
-	"ring_beast": {"name": "맹수의 반지", "stat": "crit", "label": "치명타 확률", "fmt": "+%.1f%%", "vals": [2.0, 3.5, 5.0], "w": 24},
+	"ring_beast": {"name": "맹수의 반지", "stat": "killheal", "label": "처치 시 생명 회복", "fmt": "%.1f%%", "vals": [1.5, 2.5, 3.5], "w": 24},   # (12-02) 치명타는 영의 룬으로 옮김
 	"ring_wind": {"name": "바람의 반지", "stat": "speed", "label": "이동 속도", "fmt": "+%.1f%%", "vals": [3.0, 4.5, 6.0], "w": 22},
 	"ring_thirst": {"name": "갈증의 반지", "stat": "leech", "label": "준 피해만큼 회복", "fmt": "%.1f%%", "vals": [0.5, 1.0, 1.5], "w": 18},
 	"ring_time": {"name": "시간의 반지", "stat": "cdr", "label": "기술 대기 시간", "fmt": "-%.1f%%", "vals": [3.0, 5.0, 7.0], "w": 20},
@@ -191,7 +201,7 @@ const RING_SPECIALS := {
 	"grit": "불굴: 생명이 30% 아래일 때 받는 피해 -20%",
 	"treasure": "보물 사냥: 상자를 처음 열 때 최대 생명의 7% 회복",
 }
-const RING_STATS := ["crit", "speed", "leech", "cdr", "light"]
+const RING_STATS := ["killheal", "speed", "leech", "cdr", "light"]
 
 static func is_ring(it: Dictionary) -> bool:
 	return String(it.get("slot", "")) == "ring"
@@ -398,7 +408,7 @@ static func color(it: Dictionary) -> Color:
 
 static func power(it: Dictionary) -> float:
 	if is_ring(it):
-		return float(it.get("crit", 0)) * 3.0 + float(it.get("speed", 0)) * 2.5 + float(it.get("leech", 0)) * 7.0 + float(it.get("cdr", 0)) * 2.5 + float(it.get("light", 0)) * 18.0 + (10.0 if it.has("sp") else 0.0)
+		return float(it.get("killheal", 0)) * 4.0 + float(it.get("speed", 0)) * 2.5 + float(it.get("leech", 0)) * 7.0 + float(it.get("cdr", 0)) * 2.5 + float(it.get("light", 0)) * 18.0 + (10.0 if it.has("sp") else 0.0)
 	if is_rune(it):
 		return float(it.get("atk", 0)) * 4.0 + float(it.get("pen", 0)) * 0.4 + float(it.get("elite", 0)) * 0.8 \
 			+ float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.4 + float(it.get("dr", 0)) * 2.0 \

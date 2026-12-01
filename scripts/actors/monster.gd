@@ -12,9 +12,9 @@ const TYPES := {
 		"vis": {"skin": Color(0.3, 0.36, 0.34), "body": Color(0.17, 0.16, 0.18), "hood": Color(0.13, 0.12, 0.14), "cloak": Color(0.13, 0.12, 0.14), "legs": Color(0.14, 0.14, 0.16), "boots": Color(0.1, 0.1, 0.12), "eyes": Color(1.0, 0.3, 0.2), "eye_glow": 3.0, "hunch": 0.35, "lantern": "broken", "scale": 0.95}},
 	"archer": {"name": "해골 궁수", "hp": 34.0, "atk": 11.0, "def": 0.0, "speed": 2.9, "range": 9.5, "windup": 0.85, "cd": 2.6, "exp": 20.0, "gold": [4, 10], "radius": 0.36, "aggro": 12.0, "angle": 20.0, "ranged": true,
 		"vis": {"skin": Color(0.78, 0.82, 0.7), "body": Color(0.35, 0.42, 0.3), "sleeve": Color(0.4, 0.46, 0.34), "legs": Color(0.3, 0.33, 0.28), "boots": Color(0.22, 0.22, 0.2), "eyes": Color(0.6, 1.0, 0.4), "eye_glow": 3.0, "scale": 0.92}},
-	"wraith": {"name": "황혼의 혼령", "hp": 30.0, "atk": 17.0, "def": 0.0, "speed": 4.3, "range": 1.4, "windup": 0.42, "cd": 1.25, "exp": 7.0, "gold": [1, 4], "radius": 0.33, "aggro": 30.0, "angle": 110.0,
+	"wraith": {"name": "황혼의 혼령", "hp": 30.0, "atk": 17.0, "def": 1.0, "speed": 4.3, "range": 1.4, "windup": 0.42, "cd": 1.25, "exp": 7.0, "gold": [1, 4], "radius": 0.33, "aggro": 30.0, "angle": 110.0,
 		"vis": {"skin": Color(0.6, 0.55, 0.85), "body": Color(0.3, 0.26, 0.45), "hood": Color(0.25, 0.2, 0.38), "cloak": Color(0.25, 0.2, 0.38), "legs": Color(0.2, 0.18, 0.3), "boots": Color(0.2, 0.18, 0.3), "eyes": Color(0.9, 0.7, 1.0), "eye_glow": 4.0, "hunch": 0.3, "scale": 0.9}},
-	"boss": {"name": "무덤지기", "hp": 1500.0, "atk": 26.0, "def": 4.0, "speed": 2.3, "range": 3.4, "windup": 0.95, "cd": 2.3, "exp": 200.0, "gold": [90, 130], "radius": 0.49, "aggro": 40.0, "angle": 130.0,
+	"boss": {"name": "무덤지기", "hp": 1500.0, "atk": 26.0, "def": 8.0, "speed": 2.3, "range": 3.4, "windup": 0.95, "cd": 2.3, "exp": 200.0, "gold": [90, 130], "radius": 0.49, "aggro": 40.0, "angle": 130.0,
 		"vis": {"skin": Color(0.38, 0.48, 0.46), "body": Color(0.2, 0.2, 0.27), "robe": Color(0.2, 0.2, 0.27), "hood": Color(0.15, 0.15, 0.21), "cloak": Color(0.15, 0.15, 0.21), "legs": Color(0.14, 0.14, 0.18), "boots": Color(0.14, 0.14, 0.18), "eyes": Color(0.5, 0.85, 1.0), "eye_glow": 4.0, "hunch": 0.22, "weapon": "shovel", "stolen_lanterns": true, "scale": 2.4}},
 }
 
@@ -78,8 +78,11 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 		max_hp *= 3.2
 		hp = max_hp
 		atk *= 1.5
-		def += 2.0
+		def += 4.0   # (12-02) 2 → 4
 		radius *= 1.2
+	# (12-02) 정예·무덤지기 방어도 층 배율(√층수)을 받는다 — 깊은 층에서 룬의 관통이 의미 있게
+	if elite or is_boss:
+		def *= dk
 	respawn = do_respawn
 	home = pos
 	position = pos
