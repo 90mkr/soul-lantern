@@ -26,6 +26,7 @@ const SETS := {
 	"skeleton": {"file": "Skeleton_Warrior", "h": 1.75, "add_r": "Skeleton_Blade", "add_l": "Skeleton_Shield_Small_A", "idle": "Idle_Combat", "run": "Running_C"},
 	"thief": {"file": "Skeleton_Minion", "h": 1.6, "add_r": "Skeleton_Axe", "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.86, 0.8, 1.0)},
 	"archer": {"file": "Skeleton_Minion", "h": 1.62, "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.72, 1.05, 0.7)},
+	"wraith": {"file": "Skeleton_Minion", "h": 1.55, "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.7, 0.62, 1.15)},
 	"boss": {"file": "Skeleton_Warrior", "h": 4.4, "add_r": "Skeleton_Axe", "add_l": "Skeleton_Shield_Small_A", "idle": "Idle_Combat", "run": "Walking_D_Skeletons", "tint": Color(0.82, 0.92, 1.1), "px": 132},
 }
 

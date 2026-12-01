@@ -258,6 +258,33 @@ func _draw_vision(p: Player) -> void:
 		draw_primitive(PackedVector2Array([p1[i], p1[j], p2[j]]), PackedColorArray([ci, cj, cj]), uvs)
 		draw_primitive(PackedVector2Array([p1[i], p2[j], p2[i]]), PackedColorArray([ci, cj, ci]), uvs)
 
+## 황혼의 안개 속: 내 둘레 바로 앞만 보이고 그 밖은 보랏빛 어둠
+func _draw_dusk(p: Player) -> void:
+	var k: float = main.dusk_k
+	var pp := p.position + Vector3(0, 0.05, 0)
+	var r0: float = main.DUSK_VIEW * 0.55
+	var r1: float = main.DUSK_VIEW * 1.1
+	var far := 140.0
+	var dark := Color(0.08, 0.04, 0.14, 0.9 * k)
+	var clear := Color(dark.r, dark.g, dark.b, 0.0)
+	var uvs := PackedVector2Array()
+	var steps := 48
+	var p0 := PackedVector2Array()
+	var p1 := PackedVector2Array()
+	var p2 := PackedVector2Array()
+	for i in steps + 1:
+		var a := TAU * float(i) / float(steps)
+		var dir := Vector3(sin(a), 0, cos(a))
+		p0.append(main.world_to_screen(pp + dir * r0))
+		p1.append(main.world_to_screen(pp + dir * r1))
+		p2.append(main.world_to_screen(pp + dir * far))
+	for i in steps:
+		var j := i + 1
+		draw_primitive(PackedVector2Array([p0[i], p0[j], p1[j]]), PackedColorArray([clear, clear, dark]), uvs)
+		draw_primitive(PackedVector2Array([p0[i], p1[j], p1[i]]), PackedColorArray([clear, dark, dark]), uvs)
+		draw_primitive(PackedVector2Array([p1[i], p1[j], p2[j]]), PackedColorArray([dark, dark, dark]), uvs)
+		draw_primitive(PackedVector2Array([p1[i], p2[j], p2[i]]), PackedColorArray([dark, dark, dark]), uvs)
+
 # ───────── 전체 지도 (M): 지나온 곳만 그려진다. 지도를 보는 동안에도 시간은 흐른다 ─────────
 var _bm_img: Image
 var _bm_tex: ImageTexture
@@ -742,6 +769,8 @@ func _draw_body() -> void:
 			draw_rect(Rect2(i * 7, i * 7, w - i * 14, h - i * 14), Color(1.0, 0.1, 0.08, (0.3 - i * 0.055) * main.hurt_flash), false, 7.0)
 	var _tv := Time.get_ticks_usec()
 	_draw_vision(p)
+	if main.dusk_k > 0.01:
+		_draw_dusk(p)
 	if Perf.on: Perf.add("hud_vision", Time.get_ticks_usec() - _tv)
 	if pc_mode and not p.dead:
 		_draw_mouse_marks()
@@ -806,7 +835,7 @@ func _draw_body() -> void:
 			var dm: float = Game.depth_mult()
 			info_line = "%d층%s  ·  위험 · 좋은 물건 ×%s" % [Game.depth(), "  ·  %s ×%s" % [String(Game.raid.get("risk_name", "")), str(Game.risk())] if Game.risk() > 1.0 else "", str(snappedf(dm, 0.1))] + ("      " + info_line if info_line != "" else "")
 		if info_line != "":
-			_txt(Vector2(size.x * 0.5, 104), info_line, 14, Color(0.75, 1.0, 0.6) if Game.has_mod("creep") or Game.has_mod("gas") else Color(0.86, 0.9, 1.0), 1, true, 4)
+			_txt(Vector2(size.x * 0.5, 104), info_line, 14, Color(0.82, 0.68, 1.0) if Game.has_mod("dusk") else (Color(0.75, 1.0, 0.6) if Game.has_mod("creep") or Game.has_mod("gas") else Color(0.86, 0.9, 1.0)), 1, true, 4)
 		if main.in_creep(main.player.position):
 			var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
 			for i in 6:
@@ -940,7 +969,16 @@ func _draw_buttons(p: Player) -> void:
 	_round_btn(bb[0], bb[1], "방어", block_held, Color(0.75, 0.8, 0.9, 0.9), 19, Art.tex("icons/shield_wood"))
 	var pb: Array = bs["potion"]
 	_round_btn(pb[0], pb[1], "물약", false, Color(0.9, 0.35, 0.35, 0.9), 15, Art.tex("icons/skill_potion"))
+	if p.potion_cd > 0.0:
+		_pie(pb[0], float(pb[1]) - 1.0, p.potion_cd / Game.POTION_CD, Color(0, 0, 0, 0.62))
+		_txt(Vector2(pb[0]) + Vector2(0, 8), "%d" % int(ceilf(p.potion_cd)), 20, Color(1, 1, 1), 1, true, 4)
 	_txt(Vector2(pb[0]) + Vector2(26, -22), str(int(Game.p["potions"])), 17, Color(1, 1, 1), 1, true, 4)
+	if Game.tox() > 0:
+		# 물약 중독 표시: 단계 수
+		var tc := Vector2(pb[0]) + Vector2(-27, -24)
+		draw_circle(tc, 12, Color(0.25, 0.45, 0.12, 0.92))
+		draw_arc(tc, 12, 0, TAU, 24, Color(0.7, 1.0, 0.45), 1.0, true)
+		_txt(tc + Vector2(0, 5), str(Game.tox()), 14, Color(0.9, 1.0, 0.8), 1, true, 3)
 	var wb: Array = bs["awaken"]
 	var ready := p.orbs >= 3.0
 	var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
@@ -2163,7 +2201,7 @@ func show_job_skills() -> void:
 		rows.append(["icons/skill_%d" % i, keys[i], String(Player.SKILLS[i]["name"]), "재사용 %.1f초" % (float(Player.SKILLS[i]["cd"]) * haste), long[i]])
 	rows.append(["", "스페이스", "방어", "", "누르고 있는 동안 앞에서 오는 공격의 피해를 70% 줄인다.\n맞기 직전에 막으면 「완벽한 방어」: 피해 없음, 상대 기절, 검기 구슬이 크게 찬다."])
 	rows.append(["icons/skill_awaken", "D", "검기 구슬 · 검신 각성", "구슬 %d / 3" % int(p.orbs), "구슬 1개: 다음 기술 하나가 1.5배로 강해진다.\n구슬 3개: 「검신 각성」 10초 — 공격력 +30%, 모든 공격이 검기를 날리고, 끝날 때 크게 폭발한다."])
-	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다." % int(roundf(45.0 + Game.skill_val("herb")))])
+	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다. 대기 60초.\n한 층에서 2개째부터 물약 중독: 단계마다 최대 생명 -5%%, 받는 치유 -15%% (복리). 층을 내려가면 풀린다." % int(roundf(45.0 + Game.skill_val("herb")))])
 	var grid := GridContainer.new()   # 두 줄로 놓아 한 화면에 다 들어오게
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)

@@ -142,8 +142,10 @@ func _proc_body(delta: float) -> void:
 
 	if bool(intent["potion"]):
 		intent["potion"] = false
-		if potion_cd <= 0.0 and Game.use_potion():
-			potion_cd = 1.5
+		if potion_cd > 0.0:
+			main.add_floater(position + Vector3(0, 2.2, 0), "물약 대기 %d초" % int(ceilf(potion_cd)), Color(0.85, 0.85, 0.9), false)
+		elif Game.use_potion():
+			potion_cd = Game.POTION_CD
 			main.sfx.play("potion")
 			main.add_floater(position + Vector3(0, 1.8, 0), "회복", Color(0.5, 1.0, 0.6), false)
 	if bool(intent["awaken"]):

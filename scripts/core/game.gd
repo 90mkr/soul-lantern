@@ -105,11 +105,12 @@ const PERKS := {
 }
 
 # ───────── 미궁 특성: 들어갈 때마다 무작위로 0~2개. 나쁜 특성일수록 보상이 커진다 ─────────
-const MOD_ORDER := ["fog", "gas", "creep", "blackout", "traps", "elites", "boss", "bounty", "quiet"]
+const MOD_ORDER := ["fog", "gas", "creep", "dusk", "blackout", "traps", "elites", "boss", "bounty", "quiet"]
 const MODS := {
 	"fog": {"name": "짙은 안개", "desc": "몬스터가 보이는 거리가 짧아집니다", "bad": true, "reward": 0.3},
 	"gas": {"name": "독가스", "desc": "곳곳에서 독가스가 주기적으로 뿜어져 나옵니다", "bad": true, "reward": 0.3},
 	"creep": {"name": "몰려오는 독안개", "desc": "1분 뒤부터 입구 쪽에서 독안개가 점점 퍼집니다", "bad": true, "reward": 0.45},
+	"dusk": {"name": "황혼의 안개", "desc": "곳곳의 방이 보랏빛 안개에 잠겨 있습니다. 안에서는 바로 앞만 보이고, 들어서면 황혼의 혼령이 떼로 나타납니다", "bad": true, "reward": 0.5},
 	"blackout": {"name": "정전", "desc": "횃불이 모두 꺼져 있고 랜턴 기름이 빨리 닳습니다", "bad": true, "reward": 0.3},
 	"traps": {"name": "함정 지대", "desc": "함정과 매복이 훨씬 많습니다", "bad": true, "reward": 0.25},
 	"elites": {"name": "정예 소굴", "desc": "정예 몬스터가 아주 많습니다", "bad": true, "reward": 0.4},
@@ -215,6 +216,9 @@ func go_deeper() -> Dictionary:
 		return {}
 	var d := depth() + 1
 	raid["depth"] = d
+	if tox() > 0:
+		message.emit("층을 내려오며 물약 중독이 정화되었습니다.", Color(0.6, 0.9, 1.0))
+	raid["pot_n"] = 0
 	var bonus := DEPTH_EXP * float(d)
 	raid["deep_exp"] = deep_exp() + bonus
 	add_oil(DEPTH_OIL)
@@ -946,7 +950,7 @@ func _equip_sum(key: String) -> float:
 	return s
 
 func max_hp() -> float:
-	return 100.0 + _equip_sum("hp") + roundf(skill_val("hp")) + 20.0 * float(perk("vital"))
+	return roundf((100.0 + _equip_sum("hp") + roundf(skill_val("hp")) + 20.0 * float(perk("vital"))) * tox_hp_mult())
 
 func atk() -> float:
 	return (8.0 + _equip_sum("atk")) * (1.0 + 0.01 * skill_val("atk") + 0.12 * float(perk("blade")))
@@ -981,7 +985,7 @@ func add_gold(n: int) -> void:
 	changed.emit()
 
 func heal(n: float) -> void:
-	p["hp"] = minf(max_hp(), float(p["hp"]) + n)
+	p["hp"] = minf(max_hp(), float(p["hp"]) + n * tox_heal_mult())
 	changed.emit()
 
 func add_item(it: Dictionary) -> bool:
@@ -1067,9 +1071,40 @@ func buy_scroll() -> bool:
 	changed.emit()
 	return true
 
+# ───────── 물약 중독: 한 층에서 물약을 2개째부터 마시면 쌓인다. 층을 내려가면 정화된다 ─────────
+const POTION_CD := 60.0          # 물약 재사용 대기 (초)
+const TOX_HP := 0.95             # 중독 1단계마다 최대 생명 x0.95 (복리)
+const TOX_HEAL := 0.85           # 중독 1단계마다 받는 치유 x0.85 (복리)
+
+## 이번 층에서 마신 물약 수
+func potions_drunk() -> int:
+	return int(raid.get("pot_n", 0)) if in_raid() else 0
+
+## 물약 중독 단계 (2개째부터 1단계씩)
+func tox() -> int:
+	return maxi(0, potions_drunk() - 1)
+
+func tox_hp_mult() -> float:
+	return pow(TOX_HP, float(tox()))
+
+func tox_heal_mult() -> float:
+	return pow(TOX_HEAL, float(tox()))
+
+## 층을 내려가거나 출격이 끝나면 중독이 풀린다
+func cleanse_tox() -> void:
+	if raid.has("pot_n"):
+		raid["pot_n"] = 0
+	p["hp"] = minf(float(p["hp"]), max_hp())
+
 func use_potion() -> bool:
 	if int(p["potions"]) <= 0 or float(p["hp"]) >= max_hp():
 		return false
 	p["potions"] = int(p["potions"]) - 1
+	# 회복은 지금까지 쌓인 중독만큼 줄어든 채로 받고, 그다음 중독이 한 단계 쌓인다
 	heal(max_hp() * (0.45 + 0.01 * skill_val("herb")))
+	if in_raid():
+		raid["pot_n"] = potions_drunk() + 1
+		if tox() > 0:
+			p["hp"] = minf(float(p["hp"]), max_hp())
+			message.emit("물약 중독 %d단계: 최대 생명 -%d%%, 받는 치유 -%d%% (층을 내려가면 풀립니다)" % [tox(), int(roundf((1.0 - tox_hp_mult()) * 100.0)), int(roundf((1.0 - tox_heal_mult()) * 100.0))], Color(0.75, 1.0, 0.55))
 	return true

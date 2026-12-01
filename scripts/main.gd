@@ -61,6 +61,8 @@ func _ready() -> void:
 		_fogtest()
 	elif OS.get_cmdline_user_args().has("--updtest"):
 		_updtest()
+	elif OS.get_cmdline_user_args().has("--dusktest"):
+		_dusktest()
 	elif OS.get_cmdline_user_args().has("--perftest"):
 		_perftest()
 	elif OS.get_cmdline_user_args().has("--depthtest"):
@@ -129,6 +131,8 @@ func _apply_env(c: Dictionary) -> void:
 		env.fog_density = float(c["fog_density"])
 
 func goto_zone(id: String, fl := 0) -> void:
+	in_dusk = false
+	dusk_k = 0.0
 	if zone:
 		zone.queue_free()
 	drops.clear()
@@ -189,6 +193,39 @@ var view_d := PackedFloat32Array()
 var seen_t := 0.0
 
 var _view_key := Vector4.INF
+# ───────── 황혼의 안개: 들어서면 시야가 확 줄고, 처음 들어선 방에서는 혼령이 떼로 나타난다 ─────────
+const DUSK_VIEW := 3.6
+var in_dusk := false
+var dusk_k := 0.0   # 화면 보랏빛 어둠 정도 (부드럽게 바뀐다)
+
+func _dusk_tick(delta: float) -> void:
+	var di := zone.dusk_at(player.position) if not zone.dusk_rooms.is_empty() and not player.dead else -1
+	in_dusk = di >= 0
+	dusk_k = move_toward(dusk_k, 1.0 if in_dusk else 0.0, delta * 2.5)
+	if in_dusk and not bool(zone.dusk_woke[di]):
+		zone.dusk_woke[di] = true
+		_wake_wraiths(zone.dusk_rooms[di])
+
+func _wake_wraiths(r: Rect2i) -> void:
+	var n := mini(12, 6 + Game.depth() + randi_range(0, 2))
+	var made := 0
+	for tries in 80:
+		if made >= n:
+			break
+		var a := randf() * TAU
+		var d := randf_range(3.2, 6.5)
+		var sp := player.position + Vector3(sin(a) * d, 0, cos(a) * d)
+		sp = Vector3(floorf(sp.x) + 0.5, 0, floorf(sp.z) + 0.5)
+		if not r.grow(1).has_point(Vector2i(int(floor(sp.x)), int(floor(sp.z)))) or not zone.can_stand(sp, 0.35):
+			continue
+		var m := spawn_monster("wraith", floor_level(), sp, false)
+		if m:
+			m.make_wraith()
+			made += 1
+	Game.message.emit("황혼의 혼령들이 안개 속에서 피어오릅니다!", Color(0.8, 0.65, 1.0))
+	add_shake(0.3)
+	sfx.play("shout", -6.0, 0.6)
+
 var _view_zone: Zone = null
 
 func _vision_tick(delta: float) -> void:
@@ -215,7 +252,8 @@ func _vision_tick(delta: float) -> void:
 	var pz := player.position.z
 	var half := deg_to_rad(VIEW_HALF)
 	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
-	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + (100.0 if Game.has_mod("fog") else 0.0))
+	_dusk_tick(delta)
+	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + (100.0 if Game.has_mod("fog") else 0.0) + (1000.0 if in_dusk else 0.0))
 	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
 	_view_key = vkey
 	_view_zone = zone
@@ -223,6 +261,8 @@ func _vision_tick(delta: float) -> void:
 	var gw: int = zone.gw
 	var gh: int = zone.gh
 	var lim_far := (VIEW_RANGE * (0.55 if Game.has_mod("fog") else 1.0)) + 3.0 * float(Game.perk("eye"))
+	if in_dusk:
+		lim_far = DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
 	for i in (VIEW_RAYS if recompute else 0):
 		var a := TAU * float(i) / float(VIEW_RAYS)
 		var lim := lim_far if absf(angle_difference(a, view_ang)) <= half else VIEW_NEAR
@@ -513,7 +553,7 @@ func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite :
 	var m := Monster.new()
 	zone.add_child(m)
 	# 출격 중이면 일정 확률로 정예가 섞여 나온다
-	if not elite and Game.in_raid() and tid != "boss":
+	if not elite and Game.in_raid() and tid != "boss" and tid != "wraith":
 		elite = randf() < minf(0.55, (0.4 if Game.has_mod("elites") else (0.16 if zone.is_dark else 0.1)) + 0.03 * float(Game.depth() - 1))
 	m.setup(self, zone, tid, lv, pos, do_respawn, elite)
 	zone.monsters.append(m)
@@ -648,6 +688,9 @@ func hit_cone(origin: Vector3, dir: Vector3, rng: float, angle_deg: float, mult:
 		if not ok:
 			var extra := rad_to_deg(atan2(m.radius, dist))
 			ok = rad_to_deg(dir.angle_to(d / dist)) <= angle_deg * 0.5 + extra
+		# 벽·지형지물 너머의 몬스터는 맞지 않는다 (몬스터도 똑같이 벽 너머로는 못 때린다)
+		if ok and dist > 0.9 and not zone.line_clear(origin, m.position, 0.05):
+			ok = false
 		if ok:
 			deal(m, mult, dir, stun_t, knock)
 			n += 1
@@ -659,7 +702,7 @@ func hit_circle(center: Vector3, radius: float, mult: float, stun_t: float, knoc
 	for m: Monster in zone.monsters.duplicate():
 		var d := m.position - center
 		d.y = 0
-		if d.length() <= radius + m.radius:
+		if d.length() <= radius + m.radius and (d.length() < 0.9 or zone.line_clear(center, m.position, 0.05)):
 			deal(m, mult, d.normalized() if d.length() > 0.01 else Vector3(0, 0, 1), stun_t, knock)
 			n += 1
 	return n
@@ -2180,3 +2223,103 @@ func _scene_census() -> void:
 	for l in mm_info:
 		print("P mm ", l)
 	print("P player_light shadow=", player.light.shadow_enabled if player.light else null, " msaa=", sv.msaa_3d)
+
+
+# ───────── 점검: 물약 대기·중독, 벽 너머 공격, 황혼의 안개 ─────────
+func _dusktest() -> void:
+	await _wait(0.5)
+	if not Game.has_character:
+		hud.close_modal()
+		Game.new_character("모험가", "knight", 0)
+		start_game()
+	hud.close_modal()
+	await _wait(0.5)
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.5)
+	# ── 물약
+	Game.p["potions"] = 6
+	var mh0 := Game.max_hp()
+	var heals: Array = []
+	for i in 4:
+		Game.p["hp"] = 10.0
+		player.potion_cd = 0.0
+		player.intent["potion"] = true
+		await _wait(0.1)
+		heals.append(int(float(Game.p["hp"]) - 10.0))
+	print("T potion cd=", player.potion_cd, " tox=", Game.tox(), " maxhp ", mh0, "->", Game.max_hp(), " heals=", heals, " heal_mult=%.3f" % Game.tox_heal_mult())
+	player.intent["potion"] = true
+	var before := int(Game.p["potions"])
+	await _wait(0.1)
+	print("T potion blocked-by-cd=", int(Game.p["potions"]) == before)
+	await _shot("x1_tox")
+	Game.go_deeper()
+	print("T potion after-descend tox=", Game.tox(), " maxhp=", Game.max_hp())
+	# ── 벽 너머 공격: 벽 바로 뒤에 해골을 세워 둔다
+	Game.raid["mods"] = ["dusk"]
+	goto_zone("dungeon", floor_level())
+	hud.close_modal()
+	await _wait(0.6)
+	for m: Monster in zone.monsters.duplicate():
+		m.queue_free()
+	zone.monsters.clear()
+	var spot := Vector3.INF
+	var wall_side := Vector3.ZERO
+	for tries in 4000:
+		var c := zone.random_open(0.0)
+		for dvec: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+			# c 다음 칸이 벽 1칸, 그다음 칸이 빈 칸 → 얇은 벽 너머
+			var w := c + dvec
+			var o := c + dvec * 2.0
+			if zone.is_blocked(int(floor(w.x)), int(floor(w.z))) and zone.can_stand(o, 0.35) and zone.can_stand(c, 0.35) and zone.dusk_at(c) < 0:
+				spot = c
+				wall_side = o
+				break
+		if spot != Vector3.INF:
+			break
+	player.position = spot
+	player.invuln = 0.0
+	Game.p["hp"] = Game.max_hp()
+	var hp_a := float(Game.p["hp"])
+	var sk := spawn_monster("skeleton", 3, wall_side, false)
+	sk.state = "chase"
+	sk.hunt_t = 30.0
+	var attacked_through := false
+	for i in 120:
+		await get_tree().process_frame
+		if sk.state == "windup" and not zone.line_clear(sk.position, player.position, 0.12):
+			attacked_through = true
+		player.position = spot
+	print("T wall spot_dist=%.2f attacked_through=%s hp %d->%d mon_moved=%.2f" % [spot.distance_to(wall_side), attacked_through, int(hp_a), int(Game.p["hp"]), sk.position.distance_to(wall_side)])
+	sk.queue_free()
+	zone.monsters.erase(sk)
+	# ── 황혼의 안개
+	print("T dusk rooms=", zone.dusk_rooms.size())
+	var r: Rect2i = zone.dusk_rooms[0]
+	var cpos := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+	cpos = zone.nearest_open(cpos, cpos)
+	var mons0 := zone.monsters.size()
+	player.position = cpos
+	player.invuln = 99.0
+	await _wait(1.2)
+	var wr := 0
+	for m: Monster in zone.monsters:
+		if m.type_id == "wraith":
+			wr += 1
+	var vmax := 0.0
+	for d in view_d:
+		vmax = maxf(vmax, d)
+	print("T dusk in=", in_dusk, " k=%.2f" % dusk_k, " wraiths=", wr, " (before ", mons0, ") view_max=%.2f" % vmax, " woke=", zone.dusk_woke)
+	await _shot("x2_dusk_in")
+	await _wait(1.0)
+	await _shot("x3_dusk_fight")
+	# 안개 밖으로 나가면 혼령이 흩어지는지
+	player.position = zone.spawn
+	await _wait(7.5)
+	var wr2 := 0
+	for m: Monster in zone.monsters:
+		if m.type_id == "wraith":
+			wr2 += 1
+	print("T dusk left wraiths=", wr2, " in=", in_dusk)
+	print("DUSKTEST DONE")
+	get_tree().quit()

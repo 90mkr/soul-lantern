@@ -304,6 +304,21 @@ func _place_hazards(skip_rooms: Array) -> void:
 					break
 				gp += Vector3(randf_range(-2, 2), 0, randf_range(-2, 2))
 				gp = Vector3(floorf(gp.x) + 0.5, 0, floorf(gp.z) + 0.5)
+	# 황혼의 안개: 방 몇 곳이 보랏빛 안개에 잠긴다 (넓은 방 위주, 시작·탈출구·특별한 방은 빼고)
+	if Game.has_mod("dusk"):
+		var cand: Array = range(1, rooms.size())
+		cand.shuffle()
+		cand.sort_custom(func(a, b): return (rooms[a] as Rect2i).get_area() > (rooms[b] as Rect2i).get_area() and randf() < 0.7)
+		var want := 4 if rooms.size() < 30 else 5
+		for ri: int in cand:
+			if dusk_rooms.size() >= want:
+				break
+			if skip_rooms.has(ri) or (rooms[ri] as Rect2i).get_area() < 36:
+				continue
+			var rr: Rect2i = rooms[ri]
+			dusk_rooms.append(rr)
+			dusk_woke.append(false)
+			_add_dusk_mist(rr)
 	# 방 안: 독 웅덩이·경보 문양·폭발 통·가시·불구멍
 	for i in range(1, rooms.size()):
 		if skip_rooms.has(i) or randf() > (0.95 if many else 0.6):
@@ -523,3 +538,33 @@ func _multi(cells: Array[Vector2i], size: Vector3, y: float, base: Color, vary: 
 		mi.multimesh = mm
 		mi.material_override = m
 		add_child(mi)
+
+
+## 황혼의 안개 겉모습: 방을 덮는 보랏빛 안개 여러 겹 (방 가운데를 볼 때까지는 숨겨진다)
+func _add_dusk_mist(r: Rect2i) -> void:
+	var root := Node3D.new()
+	root.name = "DuskMist"
+	root.position = Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+	add_child(root)
+	var layers := [[0.12, 0.30], [0.55, 0.20], [1.1, 0.14], [1.8, 0.09]]
+	for L: Array in layers:
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(r.size.x + 0.6, r.size.y + 0.6)
+		mi.mesh = pm
+		mi.position = Vector3(0, float(L[0]), 0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(0.46, 0.38, 0.66, float(L[1]))
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+	# 안개 속 희미한 보랏빛
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.6, 0.45, 1.0)
+	l.light_energy = 0.6
+	l.omni_range = maxf(r.size.x, r.size.y) * 0.6
+	l.position = Vector3(0, 2.0, 0)
+	root.add_child(l)

@@ -12,6 +12,8 @@ const TYPES := {
 		"vis": {"skin": Color(0.3, 0.36, 0.34), "body": Color(0.17, 0.16, 0.18), "hood": Color(0.13, 0.12, 0.14), "cloak": Color(0.13, 0.12, 0.14), "legs": Color(0.14, 0.14, 0.16), "boots": Color(0.1, 0.1, 0.12), "eyes": Color(1.0, 0.3, 0.2), "eye_glow": 3.0, "hunch": 0.35, "lantern": "broken", "scale": 0.95}},
 	"archer": {"name": "해골 궁수", "hp": 34.0, "atk": 11.0, "def": 0.0, "speed": 2.9, "range": 9.5, "windup": 0.85, "cd": 2.6, "exp": 20.0, "gold": [4, 10], "radius": 0.36, "aggro": 12.0, "angle": 20.0, "ranged": true,
 		"vis": {"skin": Color(0.78, 0.82, 0.7), "body": Color(0.35, 0.42, 0.3), "sleeve": Color(0.4, 0.46, 0.34), "legs": Color(0.3, 0.33, 0.28), "boots": Color(0.22, 0.22, 0.2), "eyes": Color(0.6, 1.0, 0.4), "eye_glow": 3.0, "scale": 0.92}},
+	"wraith": {"name": "황혼의 혼령", "hp": 30.0, "atk": 17.0, "def": 0.0, "speed": 4.3, "range": 1.4, "windup": 0.42, "cd": 1.25, "exp": 7.0, "gold": [1, 4], "radius": 0.33, "aggro": 30.0, "angle": 110.0,
+		"vis": {"skin": Color(0.6, 0.55, 0.85), "body": Color(0.3, 0.26, 0.45), "hood": Color(0.25, 0.2, 0.38), "cloak": Color(0.25, 0.2, 0.38), "legs": Color(0.2, 0.18, 0.3), "boots": Color(0.2, 0.18, 0.3), "eyes": Color(0.9, 0.7, 1.0), "eye_glow": 4.0, "hunch": 0.3, "scale": 0.9}},
 	"boss": {"name": "무덤지기", "hp": 1500.0, "atk": 26.0, "def": 4.0, "speed": 2.3, "range": 3.4, "windup": 0.95, "cd": 2.3, "exp": 200.0, "gold": [90, 130], "radius": 0.49, "aggro": 40.0, "angle": 130.0,
 		"vis": {"skin": Color(0.38, 0.48, 0.46), "body": Color(0.2, 0.2, 0.27), "robe": Color(0.2, 0.2, 0.27), "hood": Color(0.15, 0.15, 0.21), "cloak": Color(0.15, 0.15, 0.21), "legs": Color(0.14, 0.14, 0.18), "boots": Color(0.14, 0.14, 0.18), "eyes": Color(0.5, 0.85, 1.0), "eye_glow": 4.0, "hunch": 0.22, "weapon": "shovel", "stolen_lanterns": true, "scale": 2.4}},
 }
@@ -159,6 +161,39 @@ func make_mega() -> void:
 	atk *= 1.2
 	def += 2.0
 
+## 황혼의 혼령: 안개 속에서 점점이 피어올라 덤빈다. 안개 밖으로 오래 나가면 흩어진다.
+var ghost_t := 0.0
+var ghost_out := 0.0
+func make_wraith() -> void:
+	state = "chase"
+	hunt_t = 30.0
+	cd = randf_range(0.4, 1.2)
+	quick_first = true
+	ghost_t = 0.0
+	if vis is ModelActor:
+		(vis as ModelActor).set_tint(Color(0.7, 0.62, 1.15))
+		(vis as ModelActor).set_fade(0.0)
+
+func _ghost_tick(delta: float) -> bool:
+	ghost_t += delta
+	if vis is ModelActor:
+		# 처음 0.8초 동안 피어오르고, 그 뒤로는 반쯤 비치며 일렁인다
+		var f := clampf(ghost_t / 0.8, 0.0, 1.0) * (0.72 + 0.12 * sin(ghost_t * 5.0 + float(get_instance_id() % 7)))
+		(vis as ModelActor).set_fade(f)
+	if zone.dusk_at(position) < 0:
+		ghost_out += delta
+		if ghost_out > 6.0:
+			# 안개 밖에서는 오래 버티지 못하고 흩어진다 (보상 없음)
+			dead = true
+			_clear_tele()
+			zone.monsters.erase(self)
+			main.add_floater(position + Vector3(0, 1.6, 0), "흩어짐", Color(0.75, 0.65, 1.0), false)
+			queue_free()
+			return true
+	else:
+		ghost_out = 0.0
+	return false
+
 func display_name() -> String:
 	if stalker:
 		return "그림자 추적자"
@@ -205,6 +240,8 @@ func _proc_body(delta: float) -> void:
 		if dead_t > 1.3:
 			queue_free()
 		return
+	if type_id == "wraith" and _ghost_tick(delta):
+		return
 	show_hp_t -= delta
 	cd -= delta
 	if boss_light:
@@ -248,7 +285,7 @@ func _proc_body(delta: float) -> void:
 				main.add_floater(position + Vector3(0, 2.0, 0), "들켰다!", Color(0.8, 0.7, 1.0), false)
 		else:
 			stare_t = maxf(0.0, stare_t - delta)
-			if dist <= float(t["range"]) * 0.9 and cd <= 0.0:
+			if dist <= float(t["range"]) * 0.9 and cd <= 0.0 and _clear_to(pl):
 				_start_attack(pl)
 			else:
 				_move(facing, float(t["speed"]) * 1.1, delta)
@@ -300,7 +337,11 @@ func _proc_body(delta: float) -> void:
 				if dist > 0.01:
 					facing = to_p / dist
 				var rng := float(t["range"])
-				if dist <= rng * 0.9 and cd <= 0.0:
+				# 사이에 벽·지형지물이 있으면 때리지 않고 돌아서 온다 (벽 너머로 맞던 문제)
+				var clear := _clear_to(pl)
+				if not clear:
+					_move_around(pl, float(t["speed"]) * (1.9 if burst_t > 0.0 else 1.0), delta)
+				elif dist <= rng * 0.9 and cd <= 0.0:
 					_start_attack(pl)
 				elif dist > rng * 0.7:
 					_move(facing, float(t["speed"]) * (1.9 if burst_t > 0.0 else 1.0), delta)
@@ -320,6 +361,32 @@ func _proc_body(delta: float) -> void:
 			if state_t > 0.4:
 				state = "chase"
 	rotation.y = lerp_angle(rotation.y, atan2(facing.x, facing.z), minf(1.0, delta * 12.0))
+
+## 나와 플레이어 사이에 벽·지형지물이 없는가 (몸 두께를 조금 줘서 모서리 너머로 맞지 않게)
+func _clear_to(pl: Player) -> bool:
+	return zone.line_clear(position, pl.position, 0.12)
+
+## 벽에 막히면 길을 찾아 돌아서 온다 (0.5초마다 다시 찾는다)
+var _path: Array = []
+var _path_t := 0.0
+func _move_around(pl: Player, speed: float, delta: float) -> void:
+	_path_t -= delta
+	if _path_t <= 0.0 or _path.is_empty():
+		_path_t = 0.5
+		_path = zone.find_path(position, pl.position, radius)
+		if _path.is_empty():
+			_path_t = 1.5   # 길이 없으면 자주 찾지 않는다
+	while not _path.is_empty() and position.distance_to(_path[0]) < 0.35:
+		_path.pop_front()
+	if _path.is_empty():
+		vis.moving = false
+		return
+	var d: Vector3 = _path[0] - position
+	d.y = 0
+	if d.length() > 0.01:
+		facing = d.normalized()
+		_move(facing, speed, delta)
+		vis.moving = true
 
 func _start_attack(pl: Player) -> void:
 	state = "windup"
@@ -376,13 +443,13 @@ func _resolve_attack(pl: Player) -> void:
 		main.fx_ring(slam_pos, 2.7, Color(1.0, 0.5, 0.3, 0.6), 0.3)
 		main.add_shake(0.35)
 		main.sfx.play("slam")
-		if pl.position.distance_to(slam_pos) < 2.7 + 0.3:
+		if pl.position.distance_to(slam_pos) < 2.7 + 0.3 and zone.line_clear(slam_pos, pl.position, 0.05):
 			pl.take_damage(atk * 1.4, self, false)
 		return
 	var to_p := pl.position - position
 	to_p.y = 0
 	var dist := to_p.length()
-	if dist <= float(t["range"]) + 0.5 + 0.3:
+	if dist <= float(t["range"]) + 0.5 + 0.3 and _clear_to(pl):
 		var ang := rad_to_deg(facing.angle_to(to_p.normalized())) if dist > 0.01 else 0.0
 		if ang <= float(t["angle"]) * 0.5 + 8.0:
 			pl.take_damage(atk, self, true)
