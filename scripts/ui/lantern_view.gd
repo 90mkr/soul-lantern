@@ -1,6 +1,6 @@
 class_name LanternView
 extends Control
-## 소울 랜턴 강화 창의 가운데 그림: 가운데 랜턴 원 + 세 각인 원(위 공격, 아래 양쪽 방어·생명) + 연결선.
+## 소울 랜턴 강화 창의 가운데 그림: 가운데 랜턴 원 + 대각선 네 부위 영혼 원(무기·갑옷·투구·반지) + 연결선.
 ## 원을 누르면 고른다. 새기면 원에서 랜턴으로 빛이 빨려 들어가고 불꽃이 크게 일렁인다.
 
 signal picked(id: String)
@@ -12,7 +12,7 @@ var _anim_id := ""
 var _anim_t := 0.0
 var _t := 0.0
 
-const POS := {"atk": Vector2(0, -1.32), "def": Vector2(-1, 0.72), "hp": Vector2(1, 0.72)}
+const POS := {"weapon": Vector2(-1, -1), "armor": Vector2(1, -1), "helm": Vector2(-1, 1), "ring": Vector2(1, 1)}
 const SMALL_R := 62.0
 const BIG_R := 112.0
 
@@ -32,7 +32,7 @@ func play_imprint(id: String) -> void:
 	_anim_t = 0.9
 
 func _center() -> Vector2:
-	return size * 0.5 + Vector2(0, 40)   # 위 원(공격)이 들어갈 자리만큼 아래로
+	return size * 0.5
 
 func _circle_pos(id: String) -> Vector2:
 	var d: Vector2 = POS[id]
@@ -90,7 +90,7 @@ func _draw() -> void:
 		var a0 := TAU * float(i) / float(dash) + _t * 0.12
 		draw_arc(c, BIG_R - 20.0, a0, a0 + TAU / float(dash) * 0.5, 4, Color(violet.r, violet.g, violet.b, 0.6), 1.2, true)
 	_draw_lantern(c + Vector2(0, -8), 1.0 + 0.25 * burst)
-	_text(c + Vector2(0, BIG_R + 26.0), "소울 랜턴", 17, Color(0.92, 0.9, 1.0), true)
+	_text(c + Vector2(0, BIG_R + 30.0), "소울 랜턴", 17, Color(0.92, 0.9, 1.0), true)
 	# 각인 원 네 개
 	for id: String in Game.LANTERN_ORDER:
 		_draw_slot(id)
@@ -143,7 +143,7 @@ func _draw_slot(id: String) -> void:
 	draw_circle(cp, SMALL_R, Color(col.r * 0.22, col.g * 0.22, col.b * 0.26, 0.94))
 	draw_arc(cp, SMALL_R, 0, TAU, 56, Color(col.r, col.g, col.b, 1.0 if sel else 0.75), 1.5 if sel else 1.0, true)
 	_draw_icon(String(lt["icon"]), cp + Vector2(0, -24), col)
-	_text(cp + Vector2(0, 8), String(lt["name"]).replace(" 각인", " 강화"), 15, col.lightened(0.15), true)
+	_text(cp + Vector2(0, 8), String(lt["name"]), 15, col.lightened(0.15), true)
 	_text(cp + Vector2(0, 28), "%d / %d" % [lv, Game.LANTERN_MAX], 14, Color(0.9, 0.92, 0.96), false)
 	# 단계 알갱이 10개
 	var w := 4.6
@@ -170,6 +170,28 @@ func _draw_icon(kind: String, p: Vector2, col: Color) -> void:
 			var sp := PackedVector2Array([p + Vector2(0, -12), p + Vector2(10, -8), p + Vector2(9, 3), p + Vector2(0, 12), p + Vector2(-9, 3), p + Vector2(-10, -8), p + Vector2(0, -12)])
 			draw_colored_polygon(sp, Color(col.r, col.g, col.b, 0.25))
 			draw_polyline(sp, col, lw, true)
+		"armor":
+			var ap := PackedVector2Array([p + Vector2(-6, -11), p + Vector2(-2, -8), p + Vector2(2, -8), p + Vector2(6, -11), p + Vector2(12, -6), p + Vector2(9, -1), p + Vector2(8, 11), p + Vector2(-8, 11), p + Vector2(-9, -1), p + Vector2(-12, -6), p + Vector2(-6, -11)])
+			draw_colored_polygon(ap, Color(col.r, col.g, col.b, 0.25))
+			draw_polyline(ap, col, lw, true)
+			draw_line(p + Vector2(0, -8), p + Vector2(0, 11), Color(col.r, col.g, col.b, 0.6), 1.0, true)
+		"helm":
+			var hpts := PackedVector2Array()
+			for i in 13:
+				var a := PI + PI * float(i) / 12.0
+				hpts.append(p + Vector2(cos(a) * 11.0, sin(a) * 11.0 + 3.0))
+			hpts.append(p + Vector2(11, 10))
+			hpts.append(p + Vector2(-11, 10))
+			hpts.append(hpts[0])
+			draw_colored_polygon(hpts, Color(col.r, col.g, col.b, 0.25))
+			draw_polyline(hpts, col, lw, true)
+			draw_line(p + Vector2(-8, 3), p + Vector2(8, 3), col, lw, true)
+			draw_line(p + Vector2(0, 3), p + Vector2(0, 10), col, lw, true)
+		"ring":
+			draw_arc(p + Vector2(0, 3), 9.0, 0, TAU, 32, col, lw, true)
+			var gem := PackedVector2Array([p + Vector2(0, -12), p + Vector2(5, -7), p + Vector2(0, -3), p + Vector2(-5, -7), p + Vector2(0, -12)])
+			draw_colored_polygon(gem, Color(col.r, col.g, col.b, 0.35))
+			draw_polyline(gem, col, lw, true)
 		"heart":
 			var hp := PackedVector2Array()
 			for i in 33:

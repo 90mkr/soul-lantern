@@ -1482,7 +1482,7 @@ func _item_list(parent: Control, items: Array, src: String, empty_text: String, 
 
 # ───────── 가방 · 캐릭터 정보 창 (칸 격자 + 장비 칸) ─────────
 const SLOT_PX := 62.0
-const CAT_NAMES := {"rune": "룬", "weapon": "룬", "shield": "룬", "armor": "방어구", "helm": "방어구", "bag": "가방"}
+const CAT_NAMES := {"ring": "반지", "rune": "룬", "weapon": "룬", "shield": "룬", "armor": "방어구", "helm": "방어구", "bag": "가방"}
 const CAT_ORDER := ["무기", "방어구", "가방"]
 const C_WIN := Color(0.115, 0.11, 0.105, 0.97)
 const C_SLOT := Color(0.19, 0.18, 0.17)
@@ -2067,10 +2067,12 @@ func _show_inv() -> void:
 		# 고유 무기: 바꾸거나 잃지 않는다
 		var hw: Dictionary = Game.hero_weapon()
 		var wp := PanelContainer.new()
-		wp.custom_minimum_size = Vector2(70, 148)
-		wp.add_theme_stylebox_override("panel", _box(Color(0.14, 0.12, 0.18), 8, Color(0.55, 0.45, 0.75), 6))
+		wp.custom_minimum_size = Vector2(70, 70)
+		wp.add_theme_stylebox_override("panel", _box(Color(0.14, 0.12, 0.18), 8, Color(0.55, 0.45, 0.75), 4))
+		wp.tooltip_text = "고유 무기 · %s\n공격 %d (기본 공격 포함, 무기의 영혼 %s)\n방어 %.1f\n바꾸거나 잃지 않습니다" % [String(hw["name"]), int(Game.weapon_atk()), String(Game.LANTERN["weapon"]["fmt"]) % Game.lantern_val("weapon"), float(hw["def"]) * Game.soul_mult("weapon")]
 		var wl := Label.new()
-		wl.text = "고유 무기\n\n%s\n\n공격 +%d%s" % [String(hw["name"]).replace("과 ", "과\n"), int(hw["atk"]), ("\n방어 +%d" % int(hw["def"])) if float(hw["def"]) >= 1.0 else ""]
+		wl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wl.text = "고유 무기\n%s\n공격 %d" % [String(hw["name"]).replace("기사의 ", ""), int(Game.weapon_atk())]
 		wl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		wl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2078,6 +2080,7 @@ func _show_inv() -> void:
 		wl.add_theme_color_override("font_color", Color(0.86, 0.8, 0.98))
 		wp.add_child(wl)
 		colR.add_child(wp)
+		colR.add_child(_slot(eq.get("ring", {}), "equip", "반지", 70.0, Vector2.ZERO, {"kind": "equip", "slot": "ring"}))
 		colR.add_child(_slot(Game.p.get("safe", {}), "safe", "안전\n주머니", 70.0, Vector2.ZERO, {"kind": "safe"}))
 		# 황혼의 룬 판: 4×2 = 8칸, 룬 모양대로 채운다
 		_cat_header(lv, "황혼의 룬", "%d / %d칸 · 같은 룬은 두 번째부터 절반" % [Game.cells_used("rune"), Game.cells_total("rune")])
@@ -2287,7 +2290,7 @@ func show_job_skills() -> void:
 	sub.add_theme_font_size_override("font_size", 13)
 	sub.add_theme_color_override("font_color", C_DIM)
 	vb.add_child(sub)
-	var haste := maxf(0.5, 1.0 - 0.08 * float(Game.perk("haste")))
+	var haste := Game.cd_mult()
 	var rows: Array = [
 		["", "A · 클릭", "기본 공격", "", "3번 이어 치는 연속 베기. 세 번째는 크게 내려쳐 1.7배 피해를 주고 잠깐 기절시킨다.\n맞힐 때마다 검기 구슬이 조금씩 찬다."],
 	]
@@ -2807,7 +2810,7 @@ func _pick_go() -> void:
 	main.start_raid(_pick_map)
 
 # ───────── 소울 랜턴 강화 (영혼 제련사 모르칸) ─────────
-var _lv_sel := "atk"
+var _lv_sel := "weapon"
 var _lv_view: LanternView
 const MORKAN_LINES := ["또 왔군. 새길 영혼은 가져왔나?", "랜턴은 거짓말을 하지 않지. 가져온 만큼 밝아진다.", "깊이 내려갈수록 영혼은 짙어진다. 기억해 두게."]
 
@@ -2817,7 +2820,7 @@ func show_lantern(flash_id := "") -> void:
 	var top := HBoxContainer.new()
 	vb.add_child(top)
 	var sub := Label.new()
-	sub.text = "새긴 각인은 모든 레이더스에게 똑같이 적용되고, 죽어도 사라지지 않습니다.  4단계부터는 미궁의 영혼 구슬도 필요합니다."
+	sub.text = "영혼은 장비가 아니라 부위에 깃듭니다. 그 부위에 낀 장비 능력이 % 오르고, 죽어도 사라지지 않습니다.\n좋은 장비를 낄수록 더 강해집니다.  4단계부터는 미궁의 영혼 구슬도 필요합니다."
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.add_theme_color_override("font_color", C_DIM)
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2860,13 +2863,14 @@ func show_lantern(flash_id := "") -> void:
 	sv.add_theme_constant_override("separation", 10)
 	side.add_child(sv)
 	var t := Label.new()
-	t.text = "%s   %d → %d" % [String(lt["name"]), lv, mini(lv + 1, mx)] if lv < mx else "%s   %d (다 새김)" % [String(lt["name"]), lv]
+	t.text = "%s   %d → %d" % [String(lt["name"]), lv, mini(lv + 1, mx)] if lv < mx else "%s   %d (최대)" % [String(lt["name"]), lv]
 	t.add_theme_font_override("font", font_b)
 	t.add_theme_font_size_override("font_size", 20)
 	t.add_theme_color_override("font_color", col.lightened(0.15))
 	sv.add_child(t)
 	var on := Label.new()
-	on.text = "모든 레이더스의 %s에 적용" % String(lt["on"])
+	on.text = String(lt["on"])
+	on.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	on.add_theme_font_size_override("font_size", 13)
 	on.add_theme_color_override("font_color", C_DIM)
 	sv.add_child(on)
@@ -2884,6 +2888,15 @@ func show_lantern(flash_id := "") -> void:
 	st.add_theme_font_size_override("normal_font_size", 17)
 	st.text = "%s   [color=#e6e9f2]%s[/color]   →   [color=#8fe0a4]%s[/color]" % [String(lt["stat"]), now_v, nxt_v] if lv < mx else "%s   [color=#8fe0a4]%s[/color]" % [String(lt["stat"]), now_v]
 	sv.add_child(st)
+	# 지금 낀 장비 기준으로 실제로 얼마나 오르는지
+	var now_t := _soul_effect_text(id, lv)
+	var nxt_t := _soul_effect_text(id, mini(lv + 1, mx))
+	var eff := Label.new()
+	eff.text = ("지금 장비 기준  %s  →  %s" % [now_t, nxt_t]) if lv < mx else ("지금 장비 기준  %s" % now_t)
+	eff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eff.add_theme_font_size_override("font_size", 13)
+	eff.add_theme_color_override("font_color", Color(0.85, 0.87, 0.92))
+	sv.add_child(eff)
 	var gl := Label.new()
 	gl.text = "단계마다 효과가 15%%씩 커집니다 (복리). 최대 %d단계: %s" % [mx, fmt % Game.lantern_value_at(id, mx)]
 	gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2896,7 +2909,7 @@ func show_lantern(flash_id := "") -> void:
 	ln2.custom_minimum_size = Vector2(0, 1)
 	sv.add_child(ln2)
 	var gh := Label.new()
-	gh.text = "지금 새긴 각인"
+	gh.text = "지금 넣은 영혼"
 	gh.add_theme_font_size_override("font_size", 12)
 	gh.add_theme_color_override("font_color", C_DIM)
 	sv.add_child(gh)
@@ -2922,7 +2935,7 @@ func show_lantern(flash_id := "") -> void:
 	var need_orb := Game.lantern_orbs(id)
 	var enough := Game.souls() >= Game.lantern_cost(id) and Game.orbs() >= need_orb
 	if lv >= mx:
-		cost.text = "더 새길 수 없습니다."
+		cost.text = "더 넣을 수 없습니다."
 		cost.add_theme_color_override("font_color", C_DIM)
 	else:
 		cost.text = "필요한 영혼  %s   (가진 영혼 %s)" % [_comma(Game.lantern_cost(id)), _comma(Game.souls())]
@@ -2934,7 +2947,7 @@ func show_lantern(flash_id := "") -> void:
 	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cost.add_theme_font_size_override("font_size", 14)
 	sv.add_child(cost)
-	var go := _btn("새기기", _lantern_up.bind(id), 0)
+	var go := _btn("영혼 넣기", _lantern_up.bind(id), 0)
 	go.add_theme_font_override("font", font_b)
 	go.add_theme_font_size_override("font_size", 20)
 	go.disabled = lv >= mx or not enough or Game.in_raid()
@@ -2967,11 +2980,28 @@ func show_lantern(flash_id := "") -> void:
 	bot.add_child(cl)
 	_open_modal(pv[0], "lantern")
 
+## 부위 영혼 n단계일 때 지금 낀 장비로 얻는 능력 (글)
+func _soul_effect_text(id: String, n: int) -> String:
+	var k := 1.0 + 0.01 * Game.lantern_value_at(id, n)
+	if id == "weapon":
+		var hw: Dictionary = Game.hero_weapon()
+		return "공격 %d" % int(roundf((Game.BASE_ATK + float(hw["atk"])) * k))
+	var it: Variant = (Game.p.get("equip", {}) as Dictionary).get(id, {})
+	if typeof(it) != TYPE_DICTIONARY or (it as Dictionary).is_empty():
+		return "(%s 없음)" % String(Game.LANTERN[id]["stat"])
+	var d: Dictionary = it
+	if id == "ring":
+		var gd: Dictionary = ItemDB.RINGS.get(String(d.get("base", "")), {})
+		if gd.is_empty():
+			return "-"
+		return "%s %s" % [String(gd["label"]), String(gd["fmt"]) % (float(d.get(String(gd["stat"]), 0.0)) * k)]
+	return "방어 %.1f · 생명 %d" % [float(d.get("def", 0.0)) * k, int(roundf(float(d.get("hp", 0.0)) * k))]
+
 func _lantern_up(id: String) -> void:
 	if Game.lantern_up(id):
 		main.sfx.play("levelup", -4.0, 1.2)
 		main.add_shake(0.12)
-		Game.message.emit("%s %d단계를 새겼습니다." % [String(Game.LANTERN[id]["name"]), Game.lantern(id)], Color(0.82, 0.68, 1.0))
+		Game.message.emit("%s %d단계를 넣었습니다." % [String(Game.LANTERN[id]["name"]), Game.lantern(id)], Color(0.82, 0.68, 1.0))
 		show_lantern(id)
 
 func _comma(n: int) -> String:

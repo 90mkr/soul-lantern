@@ -3,13 +3,13 @@ class_name ItemDB
 
 const RARITY_NAMES := ["일반", "고급", "희귀"]
 const RARITY_COLORS := [Color(0.84, 0.84, 0.8), Color(0.42, 0.86, 0.5), Color(0.45, 0.68, 1.0)]
-const SLOT_NAMES := {"rune": "룬", "armor": "갑옷", "helm": "투구", "bag": "가방", "valuable": "귀중품", "material": "재료", "weapon": "무기", "shield": "방패"}
-const SLOTS := ["rune", "armor", "helm", "bag"]
+const SLOT_NAMES := {"rune": "룬", "armor": "갑옷", "helm": "투구", "bag": "가방", "valuable": "귀중품", "material": "재료", "ring": "반지", "weapon": "무기", "shield": "방패"}
+const SLOTS := ["rune", "armor", "helm", "ring", "bag"]
 ## 룬 판: 가로 4 x 세로 2 = 8칸. 룬마다 모양(칸 크기)이 있어 칸이 허락하는 만큼 낀다 (작은 룬이면 8개까지)
 const RUNE_DIMS := Vector2i(4, 2)
 const OLD_RUNE_SLOTS := ["rune0", "rune1", "rune2", "rune3"]   # 예전 네 칸 (저장 파일 옮기기용)
 ## 물건이 가방에서 차지하는 칸 (가로, 세로). 저장 파일에 넣지 않고 그때그때 계산한다.
-const SLOT_SIZE := {"rune": Vector2i(1, 1), "armor": Vector2i(2, 2), "helm": Vector2i(1, 1), "bag": Vector2i(1, 1)}
+const SLOT_SIZE := {"ring": Vector2i(1, 1), "rune": Vector2i(1, 1), "armor": Vector2i(2, 2), "helm": Vector2i(1, 1), "bag": Vector2i(1, 1)}
 const BASE_SIZE := {"bag_satchel": Vector2i(2, 1), "bag_raider": Vector2i(2, 2), "gold_cup": Vector2i(1, 2), "gold_bar": Vector2i(2, 1), "gold_crown": Vector2i(2, 2)}
 
 ## 귀중품: 낄 수 없고, 상인에게 팔아 골드를 버는 물건. 가방 칸을 차지하니 무엇을 들고 나올지 고르는 재미
@@ -80,6 +80,47 @@ static func convert_old(it: Dictionary) -> Dictionary:
 static func is_valuable(it: Dictionary) -> bool:
 	return String(it.get("slot", "")) == "valuable"
 
+# ───────── 반지: 룬에 없는 능력만 준다 (반지 칸 1개, 1×1). 희귀 반지는 특수 효과 하나 더 ─────────
+## vals: 등급별(일반·고급·희귀) 수치. 소울 랜턴 「반지의 영혼」이 이 수치를 % 올린다
+const RINGS := {
+	"ring_beast": {"name": "맹수의 반지", "stat": "crit", "label": "치명타 확률", "fmt": "+%.1f%%", "vals": [3.0, 5.0, 8.0], "w": 24},
+	"ring_wind": {"name": "바람의 반지", "stat": "speed", "label": "이동 속도", "fmt": "+%.1f%%", "vals": [4.0, 6.0, 9.0], "w": 22},
+	"ring_thirst": {"name": "갈증의 반지", "stat": "leech", "label": "준 피해만큼 회복", "fmt": "%.1f%%", "vals": [1.0, 2.0, 3.0], "w": 18},
+	"ring_time": {"name": "시간의 반지", "stat": "cdr", "label": "기술 대기 시간", "fmt": "-%.1f%%", "vals": [4.0, 7.0, 10.0], "w": 20},
+	"ring_lamp": {"name": "등불의 반지", "stat": "light", "label": "내 둘레 빛", "fmt": "+%.1fm", "vals": [0.5, 0.8, 1.2], "w": 16},
+}
+const RING_ORDER := ["ring_beast", "ring_wind", "ring_thirst", "ring_time", "ring_lamp"]
+## 희귀 반지 특수 효과 (하나가 무작위로 붙는다)
+const RING_SPECIALS := {
+	"hunt": "사냥꾼: 몬스터를 잡으면 3초 동안 이동 속도 +20%",
+	"grit": "불굴: 생명이 30% 아래일 때 받는 피해 -25%",
+	"treasure": "보물 사냥: 상자를 처음 열 때 최대 생명의 10% 회복",
+}
+const RING_STATS := ["crit", "speed", "leech", "cdr", "light"]
+
+static func is_ring(it: Dictionary) -> bool:
+	return String(it.get("slot", "")) == "ring"
+
+static func make_ring(base_id: String, rarity: int, uid: int) -> Dictionary:
+	var r: Dictionary = RINGS[base_id]
+	var rr := clampi(rarity, 0, 2)
+	var it := {"uid": uid, "base": base_id, "name": r["name"], "slot": "ring", "rarity": rr, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0}
+	it[String(r["stat"])] = float(r["vals"][rr])
+	if rr == 2:
+		it["sp"] = RING_SPECIALS.keys()[randi() % RING_SPECIALS.size()]
+	return it
+
+static func random_ring(rarity: int, uid: int) -> Dictionary:
+	var tot := 0.0
+	for k: String in RING_ORDER:
+		tot += float(RINGS[k]["w"])
+	var x := randf() * tot
+	for k: String in RING_ORDER:
+		x -= float(RINGS[k]["w"])
+		if x <= 0.0:
+			return make_ring(k, rarity, uid)
+	return make_ring("ring_beast", rarity, uid)
+
 # ───────── 재료: 낄 수 없고, 은신처에서 쓰는 물건 ─────────
 ## 영혼 구슬: 소울 랜턴 4단계부터 각인에 들어가는 재료. 미궁에서만 나오고, 가지고 탈출해야 쓸 수 있다
 const ORB_COLOR := Color(0.78, 0.6, 1.0)
@@ -149,7 +190,7 @@ const BASES := {
 const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
 const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag", "bag_satchel": "bag", "bag_raider": "bag",
-	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown"}
+	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown"}
 
 static func icon(it: Dictionary) -> String:
 	return String(ICONS.get(String(it.get("base", "")), "book"))
@@ -176,9 +217,12 @@ static func random_drop(ilvl: int, uncommon_chance: float, uid: int, rare_chance
 	var rarity := 1 if randf() < uncommon_chance else 0
 	if randf() < rare_chance:
 		rarity = 2   # 희귀: 희귀 상자에서만 나온다
-	# 절반은 황혼의 룬, 절반은 갑옷·투구
-	if randf() < 0.5:
+	# 룬 45% · 반지 15% · 갑옷·투구 40%
+	var roll := randf()
+	if roll < 0.45:
 		return random_rune(rarity, uid)
+	if roll < 0.6:
+		return random_ring(rarity, uid)
 	var ids: Array = []
 	for k: String in BASES.keys():
 		if not k.begins_with("bag_"):
@@ -193,6 +237,13 @@ static func stat_text(it: Dictionary) -> String:
 	if is_valuable(it):
 		var vs := size(it)
 		return "귀중품 · 상인에게 팔면 %d 골드  크기 %d×%d" % [sell_price(it), vs.x, vs.y]
+	if is_ring(it):
+		var gd: Dictionary = RINGS.get(String(it.get("base", "")), {})
+		if not gd.is_empty():
+			parts.append("%s %s" % [String(gd["label"]), String(gd["fmt"]) % float(it.get(String(gd["stat"]), 0.0))])
+		if it.has("sp"):
+			parts.append(String(RING_SPECIALS.get(String(it["sp"]), "")))
+		return "  ".join(parts)
 	if is_rune(it):
 		var rd: Dictionary = RUNES.get(String(it.get("base", "")), {})
 		if not rd.is_empty():
@@ -223,6 +274,8 @@ static func color(it: Dictionary) -> Color:
 	return RARITY_COLORS[clampi(int(it["rarity"]), 0, 2)]
 
 static func power(it: Dictionary) -> float:
+	if is_ring(it):
+		return float(it.get("crit", 0)) * 3.0 + float(it.get("speed", 0)) * 2.5 + float(it.get("leech", 0)) * 7.0 + float(it.get("cdr", 0)) * 2.5 + float(it.get("light", 0)) * 18.0 + (10.0 if it.has("sp") else 0.0)
 	if is_rune(it):
 		return float(it.get("atk", 0)) * 4.0 + float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.6 + float(it.get("gold", 0)) * 1.5
 	return float(it.get("atk", 0)) * 2.0 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(bag_rows(it)) * 14.0

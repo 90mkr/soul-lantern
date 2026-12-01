@@ -82,14 +82,18 @@ func skill_reset() -> bool:
 	changed.emit()
 	return true
 
-# ───────── 소울 랜턴: 영혼으로 새기는 영구 강화 (모든 레이더스 공용). 영혼 제련사 모르칸이 새겨 준다 ─────────
-## 수치는 옛 메인 전투 능력과 같은 공식: 1단계 효과 × 단계마다 1.15배 복리, 10단계까지
-const LANTERN_ORDER := ["atk", "def", "hp"]   # 마력 각인은 없앴다 (공격 하나로 통합)
+# ───────── 소울 랜턴: 장비 부위에 영혼을 넣어 그 부위에 낀 장비의 능력을 % 올린다 (모든 레이더스 공용) ─────────
+## 영혼은 장비가 아니라 「부위」에 들어간다 → 죽어서 장비를 잃어도 남고, 더 좋은 장비를 낄수록 더 강해진다
+## base: 1단계 % / 단계마다 1.15배 복리, 10단계까지 (무기 +203% · 갑옷·투구 +162% · 반지 +101%)
+const LANTERN_ORDER := ["weapon", "armor", "helm", "ring"]
 const LANTERN := {
-	"atk": {"name": "공격 각인", "stat": "공격력", "on": "고유 무기", "base": 5.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "swords"},
-	"def": {"name": "방어 각인", "stat": "방어", "on": "몸", "base": 1.0, "fmt": "+%.1f", "color": Color(0.42, 0.62, 0.92), "icon": "shield"},
-	"hp": {"name": "생명 각인", "stat": "최대 생명", "on": "몸", "base": 10.0, "fmt": "+%.0f", "color": Color(0.42, 0.78, 0.55), "icon": "heart"},
+	"weapon": {"name": "무기의 영혼", "stat": "고유 무기", "on": "고유 무기 공격력(기본 공격 포함)·방어", "base": 10.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "swords"},
+	"armor": {"name": "갑옷의 영혼", "stat": "갑옷", "on": "낀 갑옷의 방어·생명", "base": 8.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.62, 0.92), "icon": "armor"},
+	"helm": {"name": "투구의 영혼", "stat": "투구", "on": "낀 투구의 방어·생명", "base": 8.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.78, 0.55), "icon": "helm"},
+	"ring": {"name": "반지의 영혼", "stat": "반지", "on": "낀 반지의 능력 (치명·이속·흡혈·기술 대기·빛)", "base": 5.0, "fmt": "+%.0f%%", "color": Color(0.86, 0.72, 0.4), "icon": "ring"},
 }
+## 옛 각인 → 부위 영혼 (같은 단계로 옮김)
+const LANTERN_OLD := {"atk": "weapon", "def": "armor", "hp": "helm"}
 const LANTERN_MAX := 10
 const LANTERN_COST := 30        # n단계로 올리는 값 = 30 × n 영혼
 const ORB_FROM := 4             # 이 단계부터는 영혼 구슬도 넣어야 새겨진다 (1~3단계는 영혼만)
@@ -108,6 +112,10 @@ func lantern_value_at(id: String, n: int) -> float:
 
 func lantern_val(id: String) -> float:
 	return lantern_value_at(id, lantern(id))
+
+## 그 부위 배율 (1.0 = 강화 없음)
+func soul_mult(id: String) -> float:
+	return 1.0 + 0.01 * lantern_val(id) if LANTERN.has(id) else 1.0
 
 func lantern_cost(id: String) -> int:
 	return LANTERN_COST * (lantern(id) + 1)
@@ -175,8 +183,7 @@ func lantern_up(id: String) -> bool:
 	if not p.has("lantern"):
 		p["lantern"] = {}
 	p["lantern"][id] = lantern(id) + 1
-	if id == "hp":
-		p["hp"] = float(p["hp"]) + (max_hp() - hp_before)
+	p["hp"] = float(p["hp"]) + maxf(0.0, max_hp() - hp_before)
 	p["hp"] = minf(float(p["hp"]), max_hp())
 	save()
 	changed.emit()
@@ -850,15 +857,22 @@ func _migrate() -> void:
 		p["lantern"] = {}
 	if not p.has("souls"):
 		p["souls"] = 0
-	# 옛 메인 전투 능력(무기 숙련·체력 단련·단단한 몸) → 같은 단계의 랜턴 각인으로 옮김 (포인트는 돌려주지 않음)
+	# 옛 메인 전투 능력(무기 숙련·체력 단련·단단한 몸) → 같은 단계의 옛 각인으로 (포인트는 돌려주지 않음)
 	var sk: Dictionary = p["skills"]
 	for pair: Array in [["atk", "atk"], ["hp", "hp"], ["def", "def"]]:
 		var old: String = pair[0]
 		if sk.has(old):
 			var n := int(sk[old])
-			p["lantern"][pair[1]] = maxi(lantern(pair[1]), n)
+			p["lantern"][pair[1]] = maxi(int((p["lantern"] as Dictionary).get(pair[1], 0)), n)
 			p["moved_pts"] = int(p.get("moved_pts", 0)) + n
 			sk.erase(old)
+	# 옛 각인(공격·방어·생명) → 부위 영혼(무기·갑옷·투구), 같은 단계
+	var ln: Dictionary = p["lantern"]
+	for ok: String in LANTERN_OLD:
+		if ln.has(ok):
+			var nid: String = LANTERN_OLD[ok]
+			ln[nid] = maxi(int(ln.get(nid, 0)), mini(int(ln[ok]), LANTERN_MAX))
+			ln.erase(ok)
 	p["bag_up"] = mini(int(p.get("bag_up", 0)), BAG_UP_MAX)
 	p["stash_up"] = mini(int(p.get("stash_up", 0)), STASH_UP_MAX)
 	# 격자 자리가 없는 예전 물건: 다시 채워 넣고, 넘치면 창고로, 그래도 넘치면 골드로
@@ -1099,9 +1113,13 @@ func level() -> int:
 	return int(p.get("level", 1))
 
 func _equip_sum(key: String) -> float:
-	var all: Array = (p.get("equip", {}) as Dictionary).values()
-	all.append_array(p.get("runes", []))
-	return _sum_items(all, key)
+	var s := _sum_items(p.get("runes", []), key)
+	var eq: Dictionary = p.get("equip", {})
+	for slot: String in eq:
+		var it: Variant = eq[slot]
+		if typeof(it) == TYPE_DICTIONARY:
+			s += float((it as Dictionary).get(key, 0.0)) * soul_mult(slot)   # 부위 영혼만큼 % 상승
+	return s
 
 ## 룬 판에 낀 룬만의 합 (같은 종류 두 번째부터 절반 적용)
 func rune_sum(key: String) -> float:
@@ -1132,14 +1150,43 @@ func _sum_items(all: Array, key: String) -> float:
 func hero_weapon() -> Dictionary:
 	return ItemDB.HERO_WEAPON.get(String(p.get("hero", "knight")), ItemDB.HERO_WEAPON["knight"])
 
+const BASE_ATK := 8.0   # 기본 공격 (고유 무기 쪽으로 친다 → 무기의 영혼이 함께 올린다)
+
 func max_hp() -> float:
-	return roundf((100.0 + _equip_sum("hp") + roundf(lantern_val("hp")) + 20.0 * float(perk("vital"))) * tox_hp_mult())
+	return roundf((100.0 + _equip_sum("hp") + 20.0 * float(perk("vital"))) * tox_hp_mult())
+
+func weapon_atk() -> float:
+	return (BASE_ATK + float(hero_weapon()["atk"])) * soul_mult("weapon")
 
 func atk() -> float:
-	return (8.0 + float(hero_weapon()["atk"]) + _equip_sum("atk")) * (1.0 + 0.01 * lantern_val("atk") + 0.12 * float(perk("blade")))
+	return (weapon_atk() + _equip_sum("atk")) * (1.0 + 0.12 * float(perk("blade")))
 
 func defense() -> float:
-	return float(hero_weapon()["def"]) + _equip_sum("def") + lantern_val("def") + 2.0 * float(perk("skin"))
+	return float(hero_weapon()["def"]) * soul_mult("weapon") + _equip_sum("def") + 2.0 * float(perk("skin"))
+
+# ───────── 반지 능력 (반지의 영혼 % 포함). 미궁 레벨 능력과 합치되 상한을 둔다 ─────────
+func ring_stat(key: String) -> float:
+	return _equip_sum(key)
+
+func ring_special() -> String:
+	var r: Variant = (p.get("equip", {}) as Dictionary).get("ring", {})
+	return String((r as Dictionary).get("sp", "")) if typeof(r) == TYPE_DICTIONARY else ""
+
+## 치명타 확률 (최대 60%)
+func crit_chance() -> float:
+	return minf(0.6, 0.1 + 0.08 * float(perk("crit")) + 0.01 * ring_stat("crit"))
+
+## 기술 대기 배율 (최소 0.5 = 최대 50% 감소)
+func cd_mult() -> float:
+	return maxf(0.5, 1.0 - 0.08 * float(perk("haste")) - 0.01 * ring_stat("cdr"))
+
+## 이동 속도 배율 (반지는 최대 +30%)
+func move_mult() -> float:
+	return 1.0 + 0.07 * float(perk("swift")) + minf(0.3, 0.01 * ring_stat("speed"))
+
+## 준 피해 중 회복 비율 (최대 8%)
+func leech_rate() -> float:
+	return minf(0.08, 0.01 * ring_stat("leech"))
 
 func exp_need() -> float:
 	return roundf(70.0 * pow(float(level()), 1.6))

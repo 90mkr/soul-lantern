@@ -281,7 +281,7 @@ var _view_zone: Zone = null
 func light_radius() -> float:
 	if in_dusk:
 		return DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
-	return VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + EYE_PER * float(Game.perk("eye"))
+	return VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + EYE_PER * float(Game.perk("eye")) + Game.ring_stat("light")
 
 # ───────── 횃불 빛: 화면에 들어온 횃불 둘레 칸은 살짝 보인다 (그 안의 몬스터·지형도) ─────────
 var lit_cells: Dictionary = {}       # 지금 횃불 빛이 닿아 보이는 칸
@@ -360,7 +360,7 @@ func _vision_tick(delta: float) -> void:
 	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
 	_dusk_tick(delta)
 	_torch_tick(delta)
-	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + (100.0 if Game.has_mod("fog") else 0.0) + (1000.0 if in_dusk else 0.0))
+	var vkey := Vector4(px, pz, view_ang, float(Game.perk("eye")) + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (1000.0 if in_dusk else 0.0))
 	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
 	_view_key = vkey
 	_view_zone = zone
@@ -585,6 +585,9 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	sfx.play("item")
 	fx_ring(pos, 2.0, Zone.CHEST_COLORS[tier], 0.4)
 	var lv: int = zone.floor_no + tier
+	if Game.ring_special() == "treasure":
+		Game.heal(Game.max_hp() * 0.1)   # 보물 사냥 반지
+		add_floater(pos + Vector3(0, 1.6, 0), "보물 사냥 +생명", Color(0.5, 1.0, 0.6), false)
 	var gd: int = randi_range(10, 25) * [1, 2, 4][tier]
 	Game.raid_gold(gd)
 	add_floater(pos + Vector3(0, 1.0, 0), "+%d 골드" % gd, Color(1.0, 0.85, 0.35), false)
@@ -704,11 +707,14 @@ func in_combat() -> bool:
 
 func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) -> void:
 	last_fight_ms = Time.get_ticks_msec()
-	var r := Game.roll(Game.atk() * player.atk_mult(), mult, m.def, 0.1 + 0.08 * float(Game.perk("crit")))
+	var r := Game.roll(Game.atk() * player.atk_mult(), mult, m.def, Game.crit_chance())
 	var crit := bool(r["crit"])
 	var hit_pos := m.position + Vector3(0, 0.95 * m.vis.base_s, 0)
 	var boss := m.is_boss
 	m.take_damage(float(r["dmg"]), crit, dir, stun_t, knock)
+	# 갈증의 반지: 준 피해의 일부만큼 회복
+	if Game.leech_rate() > 0.0 and not player.dead:
+		Game.heal(float(r["dmg"]) * Game.leech_rate())
 	_hit_feedback(hit_pos, dir, mult >= 1.4, crit, m.dead, boss)
 
 ## 타격감: 순간 멈춤 + 화면 흔들림 + 불꽃 + 번쩍임 + 소리를 타격 무게에 맞춰 한꺼번에 준다.
@@ -857,6 +863,8 @@ func on_monster_dead(m: Monster) -> void:
 	Game.add_run_exp(roundf(float(tt["exp"]) * (1.0 + 0.2 * float(m.level - 1)) * xk))
 	if Game.perk("leech") > 0 and not player.dead:
 		Game.heal(4.0 * float(Game.perk("leech")))
+	if Game.ring_special() == "hunt" and player and not player.dead:
+		player.hunt_t = 3.0   # 사냥꾼 반지: 3초 동안 빨라짐
 	if Game.in_raid():
 		Game.raid["kills"] = int(Game.raid.get("kills", 0)) + 1
 		# 영혼: 일반 1 · 정예 5 · 무덤지기 30 · 성난 무덤지기 60 (불려 나온 것·되살아난 것은 없음)
@@ -1506,7 +1514,7 @@ func _updtest() -> void:
 	# ── 복리 능력
 	var line := ""
 	for n in [1, 3, 5, 10]:
-		line += " atk%d=%.1f%% hp%d=%.0f def%d=%.1f" % [n, Game.lantern_value_at("atk", n), n, Game.lantern_value_at("hp", n), n, Game.lantern_value_at("def", n)]
+		line += " weapon%d=%.1f%% armor%d=%.0f%% ring%d=%.1f%%" % [n, Game.lantern_value_at("weapon", n), n, Game.lantern_value_at("armor", n), n, Game.lantern_value_at("ring", n)]
 	print("T skills", line, " | oil5=", Game.skill_value_at("oil", 5), " bag3=", Game.skill_value_at("bag", 3))
 	Game.p["level"] = 12
 	for i in 5:
@@ -2555,7 +2563,7 @@ func _lanterntest() -> void:
 	# 옛 저장 흉내: 룬 네 칸 시절 + 비전의 룬 + 마력 각인
 	Game.p.erase("runes")
 	Game.p["equip"]["rune2"] = {"uid": 904, "base": "rune_arcane", "name": "비전의 룬", "slot": "rune", "rarity": 2, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0, "mag": 5.0, "gold": 0.0}
-	Game.p["lantern"] = {"mag": 0}
+	Game.p["lantern"] = {"mag": 0, "atk": 2}
 	Game._migrate()
 	var eqn: Array = []
 	for k in Game.p["equip"]:
@@ -2626,24 +2634,39 @@ func _lanterntest() -> void:
 	await _wait(0.5)
 	await _shot("k2_lantern")
 	var c0 := Game.souls()
-	var ok := Game.lantern_up("atk")
-	hud.show_lantern("atk")
+	var ok := Game.lantern_up("weapon")
+	hud.show_lantern("weapon")
 	await _wait(0.25)
 	await _shot("k3_imprint")
-	print("T up ok=", ok, " souls ", c0, "->", Game.souls(), " atk_lv=", Game.lantern("atk"))
+	print("T up ok=", ok, " souls ", c0, "->", Game.souls(), " atk_lv=", Game.lantern("weapon"))
 	# 4단계부터 영혼 구슬
 	Game.p["souls"] = 5000
-	Game.p["lantern"]["atk"] = 3
-	var no_orb := Game.lantern_up("atk")
+	Game.p["lantern"]["weapon"] = 3
+	var no_orb := Game.lantern_up("weapon")
 	Game._place("stash", ItemDB.make_orb(Game.next_uid()))
 	Game._place("bag", ItemDB.make_orb(Game.next_uid()))
 	print("T orb need lv4=", Game.orbs_for(4), " lv6=", Game.orbs_for(6), " lv10=", Game.orbs_for(10), " sum4-10=", range(4, 11).reduce(func(a, n): return a + Game.orbs_for(n), 0), " have=", Game.orbs())
-	var with_orb := Game.lantern_up("atk")
-	print("T lv4 without orb=", no_orb, " with orb=", with_orb, " atk_lv=", Game.lantern("atk"), " orbs left=", Game.orbs())
+	var with_orb := Game.lantern_up("weapon")
+	print("T lv4 without orb=", no_orb, " with orb=", with_orb, " atk_lv=", Game.lantern("weapon"), " orbs left=", Game.orbs())
+	# 부위 영혼: 낀 장비에 % · 반지
+	Game.p["lantern"]["armor"] = 5
+	Game.p["lantern"]["ring"] = 10
+	Game.p["equip"]["armor"] = ItemDB.make("armor_chain", 2, 3, Game.next_uid())
+	var ar: Dictionary = Game.p["equip"]["armor"]
+	print("T armor-soul def raw=", ar["def"], " x", snappedf(Game.soul_mult("armor"), 0.01), " sum_def=", snappedf(Game._equip_sum("def"), 0.1), " weapon_atk=", snappedf(Game.weapon_atk(), 0.1), " (13 x", snappedf(Game.soul_mult("weapon"), 0.01), ")")
+	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_beast", 2, Game.next_uid())
+	print("T ring crit=", snappedf(Game.ring_stat("crit"), 0.1), " (8 x 2.01) crit_chance=", snappedf(Game.crit_chance(), 0.001), " sp=", Game.ring_special(), " text=", ItemDB.stat_text(Game.p["equip"]["ring"]))
+	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_time", 2, Game.next_uid())
+	print("T ring cd_mult=", snappedf(Game.cd_mult(), 0.001), " (1 - 10x2.01%)")
+	var rc := {}
+	for k in 400:
+		var dr := ItemDB.random_drop(2, 0.3, 1, 0.1)
+		rc[dr["slot"]] = int(rc.get(dr["slot"], 0)) + 1
+	print("T drop mix=", rc)
 	hud.show_lantern()
 	await _wait(0.3)
 	await _shot("k4_orb")
-	hud._lv_sel = "hp"
+	hud._lv_sel = "ring"
 	hud.show_lantern()
 	await _wait(0.3)
 	await _shot("k4_hp")
@@ -2678,6 +2701,6 @@ func _lanterntest() -> void:
 	var before := Game.souls()
 	player.take_damage(999999.0, null, false)
 	await _wait(2.5)
-	print("T death souls before=", before, " after=", Game.souls(), " lantern_atk=", Game.lantern("atk"))
+	print("T death souls before=", before, " after=", Game.souls(), " lantern_atk=", Game.lantern("weapon"))
 	print("LANTERNTEST DONE")
 	get_tree().quit()
