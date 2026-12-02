@@ -1463,6 +1463,9 @@ func _skill_reset() -> void:
 	show_skills()
 
 func show_shop() -> void:
+	if Art.tex("ui/inv_roll") != null:
+		_shop_b_village()
+		return
 	var pv := _panel("잡화점", 560)
 	var vb: VBoxContainer = pv[1]
 	var l := Label.new()
@@ -1522,6 +1525,9 @@ func _shop_bag(upd: Callable) -> void:
 
 ## 미궁 속 떠돌이 상인 (「?」 방): 금고 골드로 사고, 가방 물건을 판다 (판 돈은 바로 금고로 — 죽어도 남음)
 func show_deep_shop(sz: SpecialZone) -> void:
+	if Art.tex("ui/inv_roll") != null:
+		_shop_b_deep(sz)
+		return
 	var pv := _panel("떠돌이 상인", 600)
 	var vb: VBoxContainer = pv[1]
 	vb.add_theme_constant_override("separation", 8)   # 물건이 많아 촘촘하게 (한 화면에 다 들어오게)
@@ -2708,6 +2714,8 @@ func show_loot(items: Array, tier := 0) -> void:
 	Game.loot = items
 	inv_mode = "loot"
 	inv_stash = false
+	inv_eq = false    # 상자 창의 ✕는 창을 닫는다 (전에 장비 창을 열어 둔 적이 있어도)
+	inv_bag = true
 	sel_uid = -1
 	_show_inv()
 
@@ -2716,6 +2724,9 @@ func _show_inv() -> void:
 		return
 	if inv_mode == "char":
 		_show_inv_b()
+		return
+	if inv_mode == "loot" and Art.tex("ui/inv_loot") != null:
+		_show_loot_b()
 		return
 	if inv_mode == "stash" and Art.tex(STASH_TEX) != null:
 		_show_stash_b()   # (12-02 18:07) 창고도 검은 창 없이 궤짝 그림 + 가방 그림
@@ -3118,6 +3129,8 @@ var _win_drag := {}
 func _win_size(k: String) -> Vector2:
 	if k == "stash":
 		return _stash_win_size()
+	if k == "loot":
+		return LOOT_FRAME["size"]
 	return INV_ROLL if k == "eq" else BAG_U_SIZE
 func _win_pos(k: String) -> Vector2:
 	if pc_mode and inv_pos.has(k):
@@ -5148,3 +5161,427 @@ func _dbg_descend() -> void:
 		return
 	close_modal()
 	main.descend()
+
+
+# ───────── 상점·상자 창 개편 (12-02 팀장님: 가방 창과 같은 갈색 가죽·놋쇠 톤) ─────────
+const C_PRICE := Color(0.98, 0.8, 0.4)      # 값 (놋쇠빛)
+const C_PRICE_NO := Color(0.92, 0.48, 0.38) # 골드가 모자란 값
+## 상자 그림: 등급과 상관없이 나무 상자 하나 (12-02 18:35 팀장님: 하나로 통일 · 18:39 박음질·가죽·낡은 느낌 없이 나무와 쇠만). 등급은 아래 이름판 글씨로만 구분
+## 그림은 2배 크기, 안쪽 창 폭 300 = 5칸 + 여백. size: 화면 크기 · in: 그림 속 어두운 안쪽 · plates: 아래 놋쇠 이름판 두 개
+const LOOT_FRAME := {"tex": "ui/inv_loot", "size": Vector2(371.5, 409.0), "in": Rect2(35.5, 145.0, 300.0, 217.0), "plates": [Rect2(72, 372, 88, 23), Rect2(210, 372, 90, 23)]}
+
+## 가죽 빛깔 단추 (상점·상자 공용)
+func _leather_btn(text: String, fn: Callable, w := 0.0, h := 42.0, strong := false) -> Button:
+	var b := _btn(text, fn, w)
+	b.custom_minimum_size = Vector2(w, h)
+	b.add_theme_font_size_override("font_size", 15)
+	if strong:
+		b.add_theme_font_override("font", font_b)
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		var bg := Color(0.22, 0.14, 0.09, 0.96)
+		if stn == "hover" or stn == "pressed":
+			bg = Color(0.32, 0.21, 0.13, 0.98)
+		elif stn == "disabled":
+			bg = Color(0.16, 0.11, 0.08, 0.8)
+		b.add_theme_stylebox_override(stn, _box(bg, 8, Color(0.62, 0.45, 0.28) if stn != "disabled" else Color(0.35, 0.26, 0.18), 10))
+	b.add_theme_color_override("font_color", C_PRICE if strong else C_LEATHER_TXT)
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.92, 0.75))
+	b.add_theme_color_override("font_disabled_color", Color(0.5, 0.42, 0.32))
+	return b
+
+## 상점 물건 한 칸: 왼쪽 그림 자리 · 이름 · 한 줄 설명 · 값 (모두 가죽 위에 새긴 듯)
+var _shop_compact := false   # 물건이 많은 상점(떠돌이 상인): 카드를 납작하게 · 설명 한 줄
+func _shop_card(c: Dictionary) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(0, 64 if _shop_compact else 80)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.tooltip_text = String(c.get("tip", ""))
+	var off: bool = c.get("off", false)
+	b.disabled = off
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		var a := 0.42
+		if stn == "hover":
+			a = 0.62
+		elif stn == "pressed":
+			a = 0.72
+		b.add_theme_stylebox_override(stn, _box(Color(0.05, 0.03, 0.02, a), 7, Color(0.55, 0.4, 0.25, 0.55) if stn == "hover" else Color(0, 0, 0, 0), 0))
+	if c.has("fn"):
+		b.pressed.connect(c["fn"])
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(row)
+	# 그림 자리: 가죽이 눌린 어두운 칸, 등급 색 1px
+	var slot := Panel.new()
+	slot.custom_minimum_size = Vector2(50, 50) if _shop_compact else Vector2(56, 56)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge: Color = c.get("edge", Color(0, 0, 0, 0))
+	slot.add_theme_stylebox_override("panel", _box(Color(0.04, 0.025, 0.02, 0.7), 6, edge, 0))
+	row.add_child(slot)
+	var tex: Texture2D = c.get("tex", null)
+	if tex:
+		var ic := TextureRect.new()
+		ic.texture = tex
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.add_child(ic)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(col)
+	var n := Label.new()
+	n.text = String(c["name"])
+	n.add_theme_font_override("font", font_b)
+	n.add_theme_font_size_override("font_size", 14)
+	n.add_theme_color_override("font_color", c.get("col", C_LEATHER_TXT))
+	n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	n.custom_minimum_size = Vector2(10, 0)
+	col.add_child(n)
+	var sub := Label.new()
+	sub.text = String(c.get("sub", ""))
+	sub.add_theme_font_size_override("font_size", 11)
+	sub.add_theme_constant_override("line_spacing", -2)
+	sub.add_theme_color_override("font_color", C_LEATHER_DIM)
+	if not _shop_compact:
+		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sub.max_lines_visible = 2
+	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	sub.custom_minimum_size = Vector2(10, 0)
+	col.add_child(sub)
+	var pr := HBoxContainer.new()
+	pr.add_theme_constant_override("separation", 6)
+	pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(pr)
+	var pl := Label.new()
+	var price := int(c.get("price", 0))
+	pl.text = "다 팔림" if off else "%d 골드" % price
+	pl.add_theme_font_override("font", font_b)
+	pl.add_theme_font_size_override("font_size", 13)
+	pl.add_theme_color_override("font_color", C_LEATHER_DIM if off else (C_PRICE if int(Game.p["gold"]) >= price else C_PRICE_NO))
+	pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pr.add_child(pl)
+	if String(c.get("left", "")) != "" and not off:
+		var lf := Label.new()
+		lf.text = String(c["left"])
+		lf.add_theme_font_size_override("font_size", 11)
+		lf.add_theme_color_override("font_color", C_LEATHER_DIM)
+		pr.add_child(lf)
+	if off:
+		b.modulate = Color(1, 1, 1, 0.5)
+	return b
+
+## 상점 창: 왼쪽 상인 얼굴 · 펼친 가죽 두루마리(물건 2줄 진열 · 놋쇠 판 · 단추)
+func _shop_view(title: String, who: String, greet: String, cards: Array, plate: Array, btns: Array, kind := "") -> void:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	var shade := ColorRect.new()
+	shade.color = Color(0.03, 0.025, 0.07, 0.62)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var root := HBoxContainer.new()
+	root.add_theme_constant_override("separation", -56)   # 상인이 두루마리 앞에 살짝 서 있게
+	pc.add_child(root)
+	var pt := Art.tex("portraits/" + String(PORTRAITS.get(who, "")))
+	if pt:
+		var img := TextureRect.new()
+		img.texture = pt
+		img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		img.custom_minimum_size = Vector2(220, 300)
+		img.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		img.size_flags_vertical = Control.SIZE_SHRINK_END
+		img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		img.z_index = 1   # 상인이 두루마리 앞에 서 있게
+		root.add_child(img)
+	var roll := Control.new()
+	roll.custom_minimum_size = INV_ROLL
+	roll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	root.add_child(roll)
+	roll.add_child(_tex_rect("ui/inv_roll", INV_ROLL))
+	var n_cards := 0
+	for c0: Dictionary in cards:
+		if not c0.has("head"):
+			n_cards += 1
+	_shop_compact = n_cards > 6
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 5 if _shop_compact else 8)
+	lv.position = Vector2(132, 34)
+	lv.size = Vector2(434, 582)
+	roll.add_child(lv)
+	var head := HBoxContainer.new()
+	lv.add_child(head)
+	var t1 := Label.new()
+	t1.text = title
+	t1.add_theme_font_override("font", font_b)
+	t1.add_theme_font_size_override("font_size", 22)
+	t1.add_theme_color_override("font_color", C_LEATHER_TXT)
+	t1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t1)
+	var xb := _btn("✕", close_modal, 36)
+	xb.custom_minimum_size = Vector2(36, 36)
+	xb.add_theme_font_size_override("font_size", 16)
+	for stn2: String in ["normal", "hover", "pressed"]:
+		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 18, Color(0.62, 0.45, 0.28), 0))
+	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
+	head.add_child(xb)
+	var gl := Label.new()
+	gl.text = _keep_words(greet)
+	gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gl.add_theme_font_size_override("font_size", 13)
+	gl.add_theme_constant_override("line_spacing", 1)
+	gl.add_theme_color_override("font_color", C_LEATHER_DIM)
+	lv.add_child(gl)
+	var line := ColorRect.new()
+	line.color = Color(0.62, 0.45, 0.28, 0.35)
+	line.custom_minimum_size = Vector2(0, 1)
+	lv.add_child(line)
+	# 묶음 제목({"head": ...})마다 새 진열 줄
+	var grid: GridContainer = null
+	for c: Dictionary in cards:
+		if c.has("head"):
+			var hl := HBoxContainer.new()
+			hl.add_theme_constant_override("separation", 8)
+			lv.add_child(hl)
+			var hh := Label.new()
+			hh.text = String(c["head"])
+			hh.add_theme_font_override("font", font_b)
+			hh.add_theme_font_size_override("font_size", 13)
+			hh.add_theme_color_override("font_color", C_LEATHER_TXT)
+			hl.add_child(hh)
+			if String(c.get("note", "")) != "":
+				var hn := Label.new()
+				hn.text = String(c["note"])
+				hn.add_theme_font_size_override("font_size", 11)
+				hn.add_theme_color_override("font_color", C_LEATHER_DIM)
+				hn.size_flags_vertical = Control.SIZE_SHRINK_END
+				hl.add_child(hn)
+			grid = null
+			continue
+		if grid == null:
+			grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 8)
+			grid.add_theme_constant_override("v_separation", 6 if _shop_compact else 8)
+			lv.add_child(grid)
+		grid.add_child(_shop_card(c))
+	var fill := Control.new()
+	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lv.add_child(fill)
+	# 놋쇠 판: 골드·물약 등 (가방 창 능력치 판과 같은 그림)
+	var pp := PanelContainer.new()
+	var pst := StyleBoxTexture.new()
+	pst.texture = Art.tex("ui/inv_plate")
+	pst.texture_margin_left = 70
+	pst.texture_margin_right = 70
+	pst.content_margin_left = 26
+	pst.content_margin_right = 26
+	pst.content_margin_top = 9
+	pst.content_margin_bottom = 9
+	pp.add_theme_stylebox_override("panel", pst)
+	lv.add_child(pp)
+	var stats := HBoxContainer.new()
+	stats.add_theme_constant_override("separation", 0)
+	pp.add_child(stats)
+	for si in plate.size():
+		if si > 0:
+			var dv := ColorRect.new()
+			dv.color = Color(0.25, 0.16, 0.06, 0.45)
+			dv.custom_minimum_size = Vector2(1, 0)
+			stats.add_child(dv)
+		var sv: Array = plate[si]
+		var sc3 := VBoxContainer.new()
+		sc3.add_theme_constant_override("separation", -2)
+		sc3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats.add_child(sc3)
+		var a1 := Label.new()
+		a1.text = String(sv[0])
+		a1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a1.add_theme_font_size_override("font_size", 11)
+		a1.add_theme_color_override("font_color", Color(0.36, 0.25, 0.1))
+		sc3.add_child(a1)
+		var a2 := Label.new()
+		a2.text = String(sv[1])
+		a2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a2.add_theme_font_override("font", font_b)
+		a2.add_theme_font_size_override("font_size", 18)
+		a2.add_theme_color_override("font_color", C_BRASS_TXT)
+		sc3.add_child(a2)
+	var br := HBoxContainer.new()
+	br.add_theme_constant_override("separation", 10)
+	lv.add_child(br)
+	for bi in btns.size():
+		var bd: Array = btns[bi]
+		var bb := _leather_btn(String(bd[0]), bd[1], 0.0, 44.0, bi == 0)
+		bb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bb.size_flags_stretch_ratio = 1.6 if bi == 0 else 1.0
+		br.add_child(bb)
+	_open_modal(pc, kind)
+	add_child(shade)
+	move_child(shade, pc.get_index())
+	pc.tree_exited.connect(shade.queue_free)
+
+## 상점 설명 줄: 「크기 ○×○」는 빼고 능력만 (크기는 올려 보면 나옴)
+func _shop_stat(it: Dictionary) -> String:
+	var t := ItemDB.stat_text(it)
+	var k := t.find("크기 ")
+	if k >= 0:
+		t = t.substr(0, k)
+	return t.strip_edges()
+
+## 마을 잡화점
+func _shop_b_village() -> void:
+	var re := func() -> void: show_shop()
+	var cards: Array = [{"head": "출격 준비"}]
+	cards.append({"tex": Art.tex("icons/potion_red"), "name": "생명 물약", "sub": "마시면 생명 회복 · 지금 %d개" % int(Game.p["potions"]), "price": Game.POTION_PRICE, "fn": _shop_buy.bind(true, re)})
+	cards.append({"tex": Art.tex("icons/bag_pouch"), "name": "허리 주머니", "sub": "가방 +1줄 · 장착해서 씀", "price": Game.BAG_PRICE, "fn": _shop_bag.bind(re)})
+	cards.append({"head": "초심자 장비", "note": "수치 고정 · 되팔면 1골드"})
+	for sb: String in ItemDB.STARTER_ORDER:
+		var st: Dictionary = ItemDB.STARTER[sb]
+		var sit: Dictionary = ItemDB.make_starter(sb, 0)
+		cards.append({"tex": Art.tex("icons/%s_0" % String(st["slot"])), "name": String(st["name"]).replace("초심자의 ", "초심자 "),
+			"sub": _shop_stat(sit), "price": int(st["price"]), "fn": _shop_starter.bind(sb, re), "tip": "%s\n%s\n되팔면 1골드" % [String(st["name"]), ItemDB.stat_text(sit)]})
+	_shop_view("잡화점", "잡화점", "어서 오세요! 출격 전에 물약은 꼭 챙기세요. 가져온 장비는 제가 사 드립니다.",
+		cards, [["골드", str(int(Game.p["gold"]))], ["생명 물약", "%d개" % int(Game.p["potions"])], ["가방", "%d / %d칸" % [Game.cells_used("bag"), Game.cells_total("bag")]]],
+		[["가방 열고 장비 팔기", _shop_sell_open], ["나가기", _shop_close]])
+
+## 미궁 속 떠돌이 상인
+func _shop_b_deep(sz: SpecialZone) -> void:
+	var cards: Array = [{"head": "소모품"}]
+	var item_head := false
+	for i in sz.stock.size():
+		var s: Dictionary = sz.stock[i]
+		var left := int(s["left"])
+		if String(s["id"]) == "item" and not item_head:
+			item_head = true
+			cards.append({"head": "장비", "note": "한 점씩만 · 올려 보면 자세히"})
+		var c := {"name": String(s["name"]).split("  ")[0], "price": int(s["price"]), "fn": _deep_buy.bind(sz, i), "off": left <= 0}
+		match String(s["id"]):
+			"oil":
+				c["tex"] = Art.tex("icons/lantern")
+				c["sub"] = "랜턴 기름 +1분 30초"
+			"potion":
+				c["tex"] = Art.tex("icons/potion_red")
+				c["sub"] = "마시면 생명 회복"
+			"reroll":
+				c["tex"] = Art.tex("icons/book")
+				c["sub"] = "능력 고를 때 다시 뽑기 +1번"
+			"item":
+				var it: Dictionary = s["item"]
+				c["tex"] = Art.tex("icons/" + ItemDB.icon(it))
+				c["name"] = String(it["name"])
+				c["col"] = ItemDB.color(it)
+				c["edge"] = ItemDB.color(it).darkened(0.1) if int(it.get("rarity", 0)) > 0 else Color(0, 0, 0, 0)
+				c["sub"] = _shop_stat(it)
+				c["tip"] = "%s\n%s" % [ItemDB.title(it), ItemDB.stat_text(it)]
+		if left > 1:
+			c["left"] = "%d개 남음" % left
+		cards.append(c)
+	var oil := float(Game.raid.get("oil", 0.0))
+	_shop_view("떠돌이 상인", "상인", "이런 깊은 데서 손님을 다 보네. 판 돈은 자네 금고로 바로 보내 두니, 쓰러져도 날아가지 않네.",
+		cards, [["골드", str(int(Game.p["gold"]))], ["랜턴 기름", "%d:%02d" % [int(oil) / 60, int(oil) % 60]], ["물약", "%d개" % int(Game.p["potions"])], ["가방", "%d / %d칸" % [Game.cells_used("bag"), Game.cells_total("bag")]]],
+		[["가방 물건 팔기", _shop_sell_open], ["나가기", close_modal]], "deepshop")
+
+## 상자를 열었을 때: 왼쪽 나무 상자 그림 속 칸 · 오른쪽 가방 창(_inv_bagwin). 창고 창과 같은 방식 (검은 창 없이, PC는 뚜껑 잡고 끌기)
+func _show_loot_b() -> void:
+	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
+	var eq: Dictionary = Game.p["equip"]
+	var pc := Control.new()
+	pc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.set_meta("free_layout", true)
+	var lw := _loot_frame()
+	var bw := _inv_bagwin(eq, in_home)
+	var gap := 22.0
+	var x0 := (size.x - (lw.size.x + gap + BAG_U_SIZE.x)) * 0.5
+	var lp := Vector2(x0, (size.y - BAG_U_SIZE.y) * 0.5 + 20.0).round()
+	var bp := Vector2(x0 + lw.size.x + gap, (size.y - BAG_U_SIZE.y) * 0.5 - (0.0 if pc_mode else 30.0)).round()
+	if pc_mode:
+		if inv_pos.has("loot"):
+			lp = _win_clamp(inv_pos["loot"], "loot")
+		if inv_pos.has("bag"):
+			bp = _win_clamp(inv_pos["bag"], "bag")
+	lw.position = lp
+	bw.position = bp
+	if inv_top == "loot":
+		pc.add_child(bw)
+		pc.add_child(lw)
+	else:
+		pc.add_child(lw)
+		pc.add_child(bw)
+	# 터치 화면: 단추 줄은 화면 아래 가운데로 (창고 창과 같음)
+	var foot: Control = null
+	if not pc_mode and bw.get_child_count() > 0 and bw.get_child(bw.get_child_count() - 1) is PanelContainer:
+		foot = bw.get_child(bw.get_child_count() - 1)
+		bw.remove_child(foot)
+		foot.custom_minimum_size = Vector2.ZERO
+		pc.add_child(foot)
+	_open_modal(pc, "inventory")
+	if not pc_mode:
+		var shade := ColorRect.new()
+		shade.color = Color(0.03, 0.025, 0.07, 0.62)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(shade)
+		move_child(shade, pc.get_index())
+		pc.tree_exited.connect(shade.queue_free)
+		if foot != null:
+			(func() -> void:
+				if is_instance_valid(foot):
+					foot.reset_size()
+					foot.position = Vector2((size.x - foot.size.x) * 0.5, size.y - foot.size.y - 6.0).round()).call_deferred()
+
+func _loot_frame() -> Control:
+	var lf: Dictionary = LOOT_FRAME
+	var fsize: Vector2 = lf["size"]
+	var fin: Rect2 = lf["in"]
+	var box := Control.new()
+	box.custom_minimum_size = fsize
+	box.size = fsize
+	box.add_child(_tex_rect(String(lf["tex"]), fsize))
+	var dims: Vector2i = Game._dims("loot")
+	var gc := _grid_canvas("loot")
+	gc.position = (fin.position + (fin.size - Vector2(dims.x * CELL, dims.y * CELL)) * 0.5).round()
+	box.add_child(gc)
+	# 아래 놋쇠 판 두 개: 상자 이름 · 칸 수
+	var used: int = Game.cells_used("loot")
+	var ptxt := [String(Zone.CHEST_NAMES[clampi(loot_tier, 0, 2)]), "%d / %d칸" % [used, dims.x * dims.y]]
+	for pi in 2:
+		var r: Rect2 = (lf["plates"] as Array)[pi]
+		var pl := Label.new()
+		pl.text = String(ptxt[pi])
+		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pl.add_theme_font_override("font", font_b)
+		pl.add_theme_font_size_override("font_size", 12)
+		pl.add_theme_color_override("font_color", C_BRASS_TXT)   # 밝은 놋쇠 판에 새긴 짙은 갈색 글씨 (가방 창과 같음)
+		pl.position = r.position
+		pl.size = r.size
+		pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(pl)
+	if used == 0:
+		var em := Label.new()
+		em.text = "빈 상자"
+		em.add_theme_font_size_override("font_size", 15)
+		em.add_theme_color_override("font_color", C_LEATHER_DIM)
+		em.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		em.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		em.position = fin.position
+		em.size = fin.size
+		em.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(em)
+	# 「모두 담기」: 상자 바로 아래 가죽 단추
+	var tb := _leather_btn("모두 담기  [F]" if pc_mode else "모두 담기", _take_all, 230.0, 44.0, true)
+	tb.size = Vector2(230, 44)
+	tb.position = Vector2((fsize.x - 230.0) * 0.5, fsize.y + 8.0).round()
+	tb.disabled = used == 0
+	box.add_child(tb)
+	# 뚜껑을 잡고 끌면 창이 움직인다 (PC만)
+	_win_grip(box, "loot", Rect2(0, 0, fsize.x, fin.position.y - 6.0))
+	return box
