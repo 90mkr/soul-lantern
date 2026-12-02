@@ -1928,7 +1928,7 @@ func _updtest() -> void:
 	var line := ""
 	for n in [1, 3, 5, 10]:
 		line += " gloves%d=%.1f%% armor%d=%.0f%% ring%d=%.1f%%" % [n, Game.lantern_value_at("gloves", n), n, Game.lantern_value_at("armor", n), n, Game.lantern_value_at("ring", n)]
-	print("T skills", line, " | oil5=", Game.skill_value_at("oil", 5), " bag3=", Game.skill_value_at("bag", 3))
+	print("T skills", line, " | oil5=", Game.skill_value_at("oil", 5))
 	Game.p["level"] = 12
 	for i in 5:
 		Game.skill_up("oil")
