@@ -501,7 +501,7 @@ func _ember() -> bool:
 	main.fx_ring(position, 2.6, Color(0.75, 0.55, 1.0, 0.85), 0.45)
 	main.hitstop(0.15)
 	main.add_shake(0.3)
-	main.sfx.play("levelup")
+	main.sfx.play("revive")
 	Game.message.emit("랜턴의 불씨가 죽음을 한 번 막았습니다.", Color(0.8, 0.62, 1.0))
 	return true
 
@@ -517,7 +517,7 @@ func _last_breath() -> bool:
 	main.fx_ring(position, 2.4, Color(1.0, 0.85, 0.4, 0.8), 0.4)
 	main.hitstop(0.15)
 	main.add_shake(0.3)
-	main.sfx.play("levelup")
+	main.sfx.play("revive")
 	Game.message.emit("마지막 숨결이 죽음을 한 번 막았습니다.", Color(1.0, 0.85, 0.4))
 	return true
 

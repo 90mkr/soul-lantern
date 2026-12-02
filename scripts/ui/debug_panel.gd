@@ -289,7 +289,7 @@ func _section(title: String, hint: String, btns: Array) -> void:
 	hb.flat = true
 	hb.focus_mode = Control.FOCUS_NONE
 	hb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	hb.text = ("▸ " if fold else "▾ ") + title
+	hb.text = ("▶ " if fold else "▼ ") + title   # 작은 세모(▸▾)는 게임 글꼴에 없어 기기에 따라 깨짐
 	hb.add_theme_font_override("font", hud.font_b)
 	hb.add_theme_font_size_override("font_size", 14)
 	hb.pressed.connect(func() -> void:

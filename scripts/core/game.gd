@@ -1468,7 +1468,7 @@ func debug_porter() -> void:
 	raid["perks"] = pk
 	changed.emit()
 
-var settings := {"sfx": 0.8, "shake": true, "guide": true, "fullscreen": false, "hq": false, "fps": false, "mini_hp": true, "mini_hp_alpha": 0.85}
+var settings := {"sfx": 0.8, "bgm": 0.6, "shake": true, "guide": true, "fullscreen": false, "hq": false, "fps": false, "mini_hp": true, "mini_hp_alpha": 0.85}
 
 func load_settings() -> void:
 	if FileAccess.file_exists(SETTINGS_PATH):
