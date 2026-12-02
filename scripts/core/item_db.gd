@@ -541,9 +541,15 @@ const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag", "bag_satchel": "bag", "bag_raider": "bag",
 	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
 
+## 따로 그린 혼 그림이 있는지 (assets/icons/○○_soul.png)
+static func has_soul_icon(base_icon: String) -> bool:
+	return ResourceLoader.exists("res://assets/icons/" + base_icon + "_soul.png")
+
 static func icon(it: Dictionary) -> String:
 	if is_soul(it):
-		return icon(soul_of(it))
+		# 혼 그림(○○_soul)이 따로 그려져 있으면 그것을, 없으면 원래 그림(+푸른빛 효과)을 쓴다
+		var b := icon(soul_of(it))
+		return b + "_soul" if has_soul_icon(b) else b
 	var rb := String(it.get("base", ""))
 	if RUNES.has(rb):
 		return "%s_%d" % [String(RUNES[rb]["icon"]), clampi(int(it.get("rarity", 0)), 0, 2)]

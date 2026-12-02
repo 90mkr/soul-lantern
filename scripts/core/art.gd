@@ -159,6 +159,8 @@ static var _soul_mat: ShaderMaterial
 static func soul_mat(it: Dictionary) -> ShaderMaterial:
 	if not ItemDB.is_soul(it):
 		return null
+	if ItemDB.icon(it).ends_with("_soul"):   # 혼 그림을 따로 그린 물건은 효과 없이 그 그림 그대로
+		return null
 	if _soul_mat == null:
 		_soul_mat = ShaderMaterial.new()
 		_soul_mat.shader = load("res://scripts/ui/soul_icon.gdshader")
