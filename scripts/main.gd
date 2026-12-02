@@ -95,6 +95,8 @@ func _ready() -> void:
 		_invwtest()
 	elif OS.get_cmdline_user_args().has("--bushtest"):
 		_bushtest()
+	elif OS.get_cmdline_user_args().has("--invbtest"):
+		_invbtest()
 	elif OS.get_cmdline_user_args().has("--frosttest"):
 		_frosttest()
 
@@ -4393,4 +4395,41 @@ func _frosttest() -> void:
 	m._move(Vector3(1, 0, 0), 4.0, 0.1)
 	var d_frost := (m.position - p0).length()
 	print("T move normal=", snappedf(d_norm, 0.001), " frost=", snappedf(d_frost, 0.001), " ratio=", snappedf(d_frost / maxf(0.0001, d_norm), 0.01))
+	get_tree().quit()
+
+# ───────── 점검: 가방·장비 창 개편 (가안 B) 화면 ─────────
+func _invbtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	var eq: Dictionary = Game.p["equip"]
+	eq["helm"] = ItemDB.make_gear("helm", 2, 5, Game.next_uid())
+	eq["armor"] = ItemDB.make_gear("armor", 1, 3, Game.next_uid())
+	eq["ring"] = ItemDB.make_ring("ring_beast", 2, Game.next_uid())
+	eq["bag"] = ItemDB.make("bag_raider", 0, 1, Game.next_uid())
+	Game._list("rune").clear()
+	for mk: Array in [["rune_deung", 2], ["rune_myeol", 1], ["rune_myeol", 0]]:
+		Game._place("rune", ItemDB.make_rune(String(mk[0]), int(mk[1]), Game.next_uid()))
+	var sel_it: Dictionary = ItemDB.make_rune("rune_yeong", 1, Game.next_uid())
+	Game._place("bag", ItemDB.make_rune("rune_yeong", 2, Game.next_uid()))
+	Game._place("bag", ItemDB.make_gear("boots", 1, 4, Game.next_uid()))
+	Game._place("bag", sel_it)
+	Game._place("bag", ItemDB.make_gear("gloves", 2, 5, Game.next_uid()))
+	Game.p["gold"] = 1280
+	hud.show_inventory()
+	await _wait(0.5)
+	await _shot("v1_inv_b")
+	hud._select_item(int(sel_it["uid"]), "bag")
+	await _wait(0.4)
+	await _shot("v2_inv_b_sel")
+	hud.close_modal()
+	start_raid("dungeon")
+	await _wait(0.3)
+	hud.close_modal()
+	hud.show_inventory()
+	await _wait(0.5)
+	await _shot("v3_inv_b_raid")
 	get_tree().quit()
