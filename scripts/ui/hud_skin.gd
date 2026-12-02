@@ -160,7 +160,7 @@ static func draw_oil(h: Hud) -> void:
 			h.draw_texture_rect(t, Rect2(c.x - sz * 0.5, c.y + 8.0 - sz + drop + bob, sz, sz), false, Color(1, 1, 1, al))
 	h._txt(Vector2(x0 + total + 10.0, yc + 10.0), "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, oc, 0, true, 3)
 
-## 조작 안내: 종이 쪽지 (폭 260 · 글자 13) — (12-02 20:01 팀장님) 안내는 종이 느낌으로
+## 조작 안내: 회색 종이 쪽지 (폭 260 · 글자 13) — (12-02 20:01·20:30 팀장님) 안내는 종이 느낌으로, 황혼빛 회색지
 static func draw_guide(h: Hud, hh: float) -> void:
 	if not h.show_guide:
 		h._txt(Vector2(20, hh - 20), "F1  조작 안내", 13, TXT_DIM, 0, false, 3)
@@ -265,35 +265,37 @@ static func brass_style(h: Hud, b: Button, fsize: int, padx := 10, pad_top := 3,
 	for cn: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(cn, INK)
 
-# ───────── 글 창: 종이(양피지) 판 (화면 개편 2단계) ─────────
+# ───────── 글 창: 황혼빛 회색 종이 판 (화면 개편 2단계) ─────────
 ## (12-02 20:01 팀장님) 「너무너무 갈색인데 종이 느낌의 안내창도 좋을 것 같아」 → 글을 읽는 창은 가죽이 아니라 종이.
+## (12-02 20:30 팀장님) 「너무 구불구불해서 별론데 회색지로 해줘 · 뭔가 황혼의 느낌이 나게」
+##   → 가장자리가 반듯한 회색 종이. 위는 차가운 푸른 회색, 아래로 갈수록 옅은 노을빛(황혼의 하늘). 글자는 먹빛.
 ## 재료 나눔: 가죽 = 장비·가방·상점 / 나무와 쇠 = 상자·창고·판매대 / 놋쇠 = 숫자·이름판·주 단추 / 종이 = 안내·대화·메뉴·설정
-const INK_TITLE := Color(0.20, 0.12, 0.05)    # 종이 위 제목 (짙은 잉크)
-const INK_TXT := Color(0.26, 0.17, 0.09)      # 종이 위 글
-const INK_DIM := Color(0.47, 0.37, 0.26)      # 종이 위 흐린 글
-const INK_LINE := Color(0.36, 0.23, 0.11)     # 종이 위 선·단추 테
+const INK_TITLE := Color(0.12, 0.11, 0.15)    # 종이 위 제목 (짙은 먹빛)
+const INK_TXT := Color(0.17, 0.16, 0.20)      # 종이 위 글
+const INK_DIM := Color(0.38, 0.37, 0.42)      # 종이 위 흐린 글
+const INK_LINE := Color(0.22, 0.20, 0.27)     # 종이 위 선·단추 테
 static var _ptheme: Theme
 static var _paper: StyleBox
 
-## 늘어나는 종이 판 (가장자리 물결은 그대로 두고 가운데만 늘어난다)
+## 늘어나는 종이 판 (가장자리 30은 그대로 두고 가운데만 늘어난다 — 위아래 황혼빛 번짐도 함께 늘어난다)
 static func paper_box() -> StyleBox:
 	if _paper == null:
 		var t: Texture2D = Art.tex("ui/ui_paper")
 		if t != null:
 			var sb := StyleBoxTexture.new()
 			sb.texture = t
-			sb.set_texture_margin_all(34.0)
+			sb.set_texture_margin_all(30.0)
 			_paper = sb
 		else:
 			var fb := StyleBoxFlat.new()
-			fb.bg_color = Color(0.96, 0.84, 0.62)
+			fb.bg_color = Color(0.78, 0.77, 0.79)
 			fb.border_color = INK_LINE
 			fb.set_border_width_all(1)
 			fb.set_corner_radius_all(6)
 			_paper = fb
 	return _paper
 
-## 종이 창 안에서 쓰는 꾸밈 묶음: 창 바탕 = 종이 판, 단추 = 잉크 선 단추, 글자 = 짙은 잉크
+## 종이 창 안에서 쓰는 꾸밈 묶음: 창 바탕 = 회색 종이 판, 단추 = 먹 선 단추, 글자 = 먹빛
 static func paper_theme(_h: Hud) -> Theme:
 	if _ptheme != null:
 		return _ptheme
