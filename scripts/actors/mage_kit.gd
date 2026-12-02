@@ -21,7 +21,7 @@ const MARK_SEC := 6.0
 const SPREAD_R := 3.2        # 낙인이 번지는 거리 (이미 낙인이 있으면 5.5)
 const SPREAD_R2 := 5.5
 const POP_MULT := 1.2        # 낙인 터뜨리기
-const E_RANGE := 8.0
+const E_RANGE := 7.0   # (12-03 팀장님) 8 → 7
 const E_MULT := 1.2
 const E_WIDTH := 0.95
 const R_RANGE := 10.0
@@ -231,13 +231,13 @@ func _cast_w(em: float, emp: bool) -> void:
 	var left := 99.0 if tgt else maxf(1.5, _flat(pt - pl.position).length())
 	pl._after(0.1, _spawn.bind("orb", hand, dir, 19.0, left, tgt, W_MULT * em, 0, emp, 1.0))
 
-## E 공간 균열: 마우스 쪽으로 최대 8(강화 10.4) 순간이동. 벽은 못 넘는다. 지나간 길의 적에게 1.2배
+## E 공간 균열: 마우스 쪽으로 항상 7(강화 9.1) 순간이동. 벽은 못 넘는다. 지나간 길의 적에게 1.2배
 func _cast_e(em: float, emp: bool) -> void:
 	var maxd := E_RANGE * (1.3 if emp else 1.0)
 	var pt := _aim_point(maxd)
 	var to := _flat(pt - pl.position)
 	var dir := to.normalized() if to.length() > 0.3 else _aim_dir()
-	var want := clampf(to.length(), 2.0, maxd) if to.length() > 0.3 else maxd
+	var want := maxd   # (12-03 팀장님) 마우스 거리와 상관없이 항상 최대 거리로 (벽이 있으면 벽 앞까지)
 	var origin := pl.position
 	var dest := origin
 	var d := 0.25
