@@ -4,7 +4,7 @@ extends Control
 ## 아래 가운데에 랜턴(본체)을 크게 세우고, 그 위로 다섯 부위 영혼이 부채꼴로 떠 있다.
 ## 영혼은 장비 그림이 아니라 혼이고, 부위마다 색도 생김새도 다르다 (ui/soul_wisp_○○ · 알비온풍 손그림).
 ## (19:29 팀장님) 동물을 혼령으로: 투구 = 사슴(초록) · 장갑 = 맹수(붉은빛) · 갑옷 = 골렘(푸른빛) · 신발 = 정면으로 날개를 편 새(주황) · 반지 = 고리로 몸을 만 뱀(금빛)
-## (19:35 팀장님) 색감 톤 낮춤: 그림은 채도 0.68 · 대비 0.94로 낮춘 판 (원본은 ui/soul_alt_○○ · ui/soul_cand_○○)
+## (19:35 팀장님) 색감 톤 낮춤 → (19:41 팀장님: 「조금 낮춤 버전으로 가자」) 그림은 채도만 0.82로 낮춘 판 · 대비는 그대로
 ## 단계가 오를수록 영혼이 커지고 밝아진다. 영혼 아래에 단계 꼬리표 + 눈금 10칸(각인 단계는 마름모).
 ## 영혼이나 랜턴을 누르면 고른다. 넣기에 성공하면 랜턴에서 빛이 올라가 그 영혼이 타오른다.
 
@@ -24,8 +24,8 @@ const LAMP_H := 268.0
 ## 다섯 영혼은 랜턴 위에 부채꼴로 뜬다 (투구 맨 위 · 장갑·갑옷 그 양옆 · 신발·반지 바깥)
 const POS := {"helm": Vector2(270, 88), "gloves": Vector2(154, 122), "armor": Vector2(386, 122), "boots": Vector2(64, 198), "ring": Vector2(476, 198)}
 const SOUL_PX := 126.0                        # 영혼 그림 한 변 (1배일 때)
-## (19:35 팀장님: 색감 톤을 낮춤) 둘레 빛·눈금·빛줄기 색도 그림에 맞춰 차분하게
-const SOUL_COL := {"gloves": Color(0.86, 0.45, 0.42), "armor": Color(0.46, 0.58, 0.86), "helm": Color(0.5, 0.82, 0.64), "boots": Color(0.9, 0.64, 0.42), "ring": Color(0.92, 0.82, 0.52)}
+## (19:41 팀장님: 「조금 낮춤」) 둘레 빛·눈금·빛줄기 색도 그림에 맞춰 조금만 낮춤
+const SOUL_COL := {"gloves": Color(0.92, 0.42, 0.39), "armor": Color(0.42, 0.58, 0.92), "helm": Color(0.46, 0.86, 0.63), "boots": Color(0.94, 0.63, 0.36), "ring": Color(0.96, 0.84, 0.46)}
 const C_CORE := Color(0.74, 0.56, 1.0)        # 랜턴 불꽃 (보랏빛)
 const C_GOLD := Color(0.96, 0.8, 0.42)        # 각인
 const C_PICK := Color(1.0, 0.93, 0.74)        # 고른 것
@@ -182,7 +182,7 @@ func _draw_soul(id: String, flare: float) -> void:
 	var grow := (0.8 + 0.022 * float(lv)) * (1.0 + 0.3 * flare) * (1.04 if sel else 1.0)   # 0단계 0.8배 → 10단계 1.02배
 	var flick := 1.0 + 0.012 * sin(_t * 4.1 + ph * 2.0)   # 숨 쉬듯 아주 조금
 	if lv > 0:
-		var ga := 0.035 + 0.007 * float(lv) + 0.015 * sin(_t * 2.6 + ph) + 0.25 * flare
+		var ga := 0.042 + 0.008 * float(lv) + 0.017 * sin(_t * 2.6 + ph) + 0.25 * flare
 		draw_circle(p, 62.0 * k * grow, Color(col.r, col.g, col.b, ga * 0.55))
 		draw_circle(p, 42.0 * k * grow, Color(col.r, col.g, col.b, ga))
 	var tex := Art.tex("ui/soul_wisp_" + id)
