@@ -2967,20 +2967,78 @@ func _leather_slot(b: Button, it: Dictionary) -> void:
 
 var inv_recipes := false   # 조합표를 보는 중인가 (가죽 판 위에 덮어 보여 준다)
 
-## 영혼의 글씨: 푸른 보랏빛으로 빛나는 글자 (가죽에 영혼의 불로 쓴 느낌)
-func _soul_text(text: String, fsize: int) -> Label:
+## 영혼의 글씨: 글씨 자체에서 은은한 불빛이 번져 나온다 (12-02 17:07 팀장님)
+## glow_k: 불빛 세기 (전투력 줄은 크게, 나머지는 약하게). motes: 글씨에서 빛 알갱이가 천천히 피어오름
+static var _soul_glow_tex: GradientTexture2D = null
+func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.add_theme_font_override("font", font_b)
 	l.add_theme_font_size_override("font_size", fsize)
-	l.add_theme_color_override("font_color", Color(0.86, 0.88, 1.0))
-	l.add_theme_color_override("font_outline_color", Color(0.42, 0.38, 1.0, 0.3))
-	l.add_theme_constant_override("outline_size", maxi(6, fsize / 3))
-	l.add_theme_color_override("font_shadow_color", Color(0.5, 0.45, 1.0, 0.35))
-	l.add_theme_constant_override("shadow_outline_size", maxi(10, fsize / 2))
+	l.add_theme_color_override("font_color", Color(0.93, 0.94, 1.0))
+	# 글자 둘레의 가까운 빛 (얇고 진하게) + 조금 먼 빛 (넓고 옅게)
+	l.add_theme_color_override("font_outline_color", Color(0.5, 0.45, 1.0, 0.4))
+	l.add_theme_constant_override("outline_size", maxi(5, fsize / 4))
+	l.add_theme_color_override("font_shadow_color", Color(0.45, 0.4, 1.0, 0.22))
+	l.add_theme_constant_override("shadow_outline_size", maxi(12, fsize * 3 / 4))
 	l.add_theme_constant_override("shadow_offset_x", 0)
 	l.add_theme_constant_override("shadow_offset_y", 0)
+	# 글씨 뒤로 번지는 부드러운 불빛 (더하기 섞기라 가죽이 그 자리만 밝아진다)
+	if _soul_glow_tex == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		g.colors = PackedColorArray([Color(0.62, 0.57, 1.0, 0.68), Color(0.5, 0.45, 1.0, 0.22), Color(0.45, 0.4, 1.0, 0.0)])
+		_soul_glow_tex = GradientTexture2D.new()
+		_soul_glow_tex.gradient = g
+		_soul_glow_tex.fill = GradientTexture2D.FILL_RADIAL
+		_soul_glow_tex.fill_from = Vector2(0.5, 0.5)
+		_soul_glow_tex.fill_to = Vector2(1.0, 0.5)
+		_soul_glow_tex.width = 128
+		_soul_glow_tex.height = 128
+	var glow := TextureRect.new()
+	glow.texture = _soul_glow_tex
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.stretch_mode = TextureRect.STRETCH_SCALE
+	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	glow.offset_left = -float(fsize) * 1.5
+	glow.offset_right = float(fsize) * 1.5
+	glow.offset_top = -float(fsize) * 0.75
+	glow.offset_bottom = float(fsize) * 0.75
+	glow.show_behind_parent = true
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gm := CanvasItemMaterial.new()
+	gm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow.material = gm
+	glow.modulate = Color(1, 1, 1, glow_k)
+	l.add_child(glow)
+	# 불빛이 숨 쉬듯 천천히 밝아졌다 잦아든다 (글자는 또렷한 채로)
+	var tw := glow.create_tween().set_loops()
+	tw.tween_property(glow, "modulate:a", glow_k * 0.5, 1.9).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(glow, "modulate:a", glow_k, 1.9).set_trans(Tween.TRANS_SINE)
+	if motes:
+		var ps := CPUParticles2D.new()
+		ps.amount = 9
+		ps.lifetime = 2.4
+		ps.preprocess = 2.4
+		ps.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		ps.direction = Vector2(0, -1)
+		ps.spread = 18.0
+		ps.gravity = Vector2(0, -6)
+		ps.initial_velocity_min = 5.0
+		ps.initial_velocity_max = 11.0
+		ps.scale_amount_min = 1.2
+		ps.scale_amount_max = 2.4
+		var pg := Gradient.new()
+		pg.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
+		pg.colors = PackedColorArray([Color(0.75, 0.72, 1.0, 0.0), Color(0.78, 0.75, 1.0, 0.75), Color(0.6, 0.55, 1.0, 0.0)])
+		ps.color_ramp = pg
+		ps.material = gm
+		l.add_child(ps)
+		(func() -> void:
+			if is_instance_valid(l) and is_instance_valid(ps):
+				ps.position = Vector2(l.size.x * 0.5, l.size.y * 0.45)
+				ps.emission_rect_extents = Vector2(l.size.x * 0.42, 3.0)).call_deferred()
 	return l
 
 func _show_inv_b() -> void:
@@ -3143,7 +3201,7 @@ func _show_inv_b() -> void:
 	soul.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	lv.add_child(soul)
 	var powv := int(Game.atk() * 10.0 + Game.defense() * 8.0 + Game.max_hp())
-	soul.add_child(_soul_text("전투력  %d" % powv, 26))
+	soul.add_child(_soul_text("전투력  %d" % powv, 26, 1.0, true))
 	var sline := ColorRect.new()
 	sline.color = Color(0.62, 0.6, 1.0, 0.45)
 	sline.custom_minimum_size = Vector2(250, 1)
@@ -3156,11 +3214,7 @@ func _show_inv_b() -> void:
 	sgrid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	soul.add_child(sgrid)
 	for sv2: Array in [["공격", str(int(Game.atk()))], ["생명", str(int(Game.max_hp()))], ["방어", str(int(Game.defense()))], ["공격 속도", "+%d%%" % int(Game.aspd_bonus())]]:
-		sgrid.add_child(_soul_text("%s  %s" % [String(sv2[0]), String(sv2[1])], 19))
-	# 글씨가 은은하게 일렁인다
-	var tw := soul.create_tween().set_loops()
-	tw.tween_property(soul, "modulate", Color(1, 1, 1, 0.78), 1.6).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(soul, "modulate", Color(1, 1, 1, 1.0), 1.6).set_trans(Tween.TRANS_SINE)
+		sgrid.add_child(_soul_text("%s  %s" % [String(sv2[0]), String(sv2[1])], 19, 0.45))
 	# 소울 랜턴: 가죽 판 옆에 세워 둔다
 	var lt := _tex_rect("ui/inv_lantern", Vector2(100, 214))
 	lt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
