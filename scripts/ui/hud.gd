@@ -3252,11 +3252,9 @@ func _show_inv_b() -> void:
 	else:
 		foot.custom_minimum_size = Vector2(BAG_FRAME_W, 0)
 	# 가방 그림이 커서, 단추는 가방 아래 끝(끈 자리)에 겹쳐 놓는다
-	foot.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	foot.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	foot.position = Vector2(0, BAG_U_SIZE.y - 52.0)
-	foot.size = Vector2(BAG_U_SIZE.x, 52)
 	hold.add_child(foot)
+	foot.position = Vector2(0, BAG_U_SIZE.y - 50.0)
+	foot.size = Vector2(BAG_U_SIZE.x, 50)
 	_open_modal(pc, "inventory")
 	# 어두운 막은 창 바로 뒤에, 화면 전체로. 창이 닫히면 함께 사라진다
 	add_child(shade)
