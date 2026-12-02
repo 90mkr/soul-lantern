@@ -1072,7 +1072,7 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	if randf() < minf(0.3, [0.03, 0.06, 0.15][tier] * sd * (1.0 + 0.01 * Game.perk_val("gold"))):
 		Game.fill_loot(items, ItemDB.random_valuable(Game.next_uid(), dm * (1.0 + float(tier))))
 	# 강화 핵심 재료는 정말 귀하게: 혼령의 재 4/7/12% · 정예의 핵 0/2/6% · 영혼 구슬(희귀 상자만) 4%
-	if randf() < minf(0.3, [0.04, 0.07, 0.12][tier] * sd):
+	if Game.depth() >= Game.ASH_FROM and randf() < minf(0.3, [0.04, 0.07, 0.12][tier] * sd):   # 상자의 재도 4층부터 (12-03 00:51)
 		Game.fill_loot(items, ItemDB.make_mat("spirit_ash", Game.next_uid()))
 	if randf() < minf(0.15, [0.0, 0.02, 0.06][tier] * sd):
 		Game.fill_loot(items, ItemDB.make_mat("elite_core", Game.next_uid()))
@@ -1530,10 +1530,10 @@ func on_monster_dead(m: Monster) -> void:
 	var fk := 0.25 if Game.depth() <= 1 else 1.0
 	if m.elite:
 		# 혼령의 재 3~5개 묶음 (12-02 23:17: 중형 영혼 재료가 50개로 늘어서)
-		if not m.no_soul and not m.respawn and Game.depth() >= 2:
-			# (12-03) 정예의 재 묶음: 1층 없음 · 2층 1~2개 · 3층부터 3~5개
+		if not m.no_soul and not m.respawn and Game.depth() >= Game.ASH_FROM:
+			# (12-03 00:51) 정예의 재 묶음: 1~3층 없음 · 4층 1~2개 · 5층부터 3~5개
 			var ash := ItemDB.make_mat("spirit_ash", Game.next_uid())
-			ash["n"] = randi_range(1, 2) if Game.depth() == 2 else randi_range(3, 5)
+			ash["n"] = randi_range(1, 2) if Game.depth() == Game.ASH_FROM else randi_range(3, 5)
 			spawn_drop("item", m.position, 0, ash)
 		# (12-01 대폭 하향) 장비 6% ×배율(상한 30%, 고급 30% · 희귀 1%) · 물약 15% · 귀중품 4% · 정예의 핵 8% · 잡동사니 15% (골드 없음)
 		if randf() < minf(0.3, 0.06 * Game.depth_mult()) * fk:
@@ -1579,7 +1579,7 @@ func on_monster_dead(m: Monster) -> void:
 		spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
 	if randf() < minf(0.02, 0.003 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))) * fk:
 		spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
-	if not m.no_soul and not m.respawn and randf() < Game.ash_chance():   # 혼령의 재: 층마다 (12-03) 1층 1% … 3층 3% … 6층부터 8%
+	if not m.no_soul and not m.respawn and randf() < Game.ash_chance():   # 혼령의 재: 1~3층 없음 · 4층 4.5% · 5층 6% · 6층부터 8% (12-03 00:51)
 		spawn_drop("item", m.position, 0, ItemDB.make_mat("spirit_ash", Game.next_uid()))
 	var item_chance := minf(0.03, 0.004 * Game.depth_mult()) * fk   # 장비는 주로 상자에서
 	if randf() < item_chance:

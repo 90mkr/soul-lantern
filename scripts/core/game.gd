@@ -747,8 +747,9 @@ func roll_mon_level() -> int:
 	var d := depth()
 	return 2 if randf() < float(LV2_CHANCE[clampi(d, 1, LV2_CHANCE.size()) - 1]) else 1
 
-## (12-03 팀장님) 일반 몬스터가 혼령의 재를 떨어뜨릴 확률: 1층 1% · 2층 2% · 3층 3% · 4층 4.5% · 5층 6% · 6층부터 8%
-const ASH_CHANCE := [0.01, 0.02, 0.03, 0.045, 0.06, 0.08]
+## (12-03 00:51 팀장님 「3층까지는 안 나오게」) 혼령의 재는 4층부터: 일반 몬스터 4층 4.5% · 5층 6% · 6층부터 8% (1~3층 0 — 상자·정예도 없음)
+const ASH_FROM := 4
+const ASH_CHANCE := [0.0, 0.0, 0.0, 0.045, 0.06, 0.08]
 func ash_chance() -> float:
 	return float(ASH_CHANCE[clampi(depth(), 1, ASH_CHANCE.size()) - 1])
 
