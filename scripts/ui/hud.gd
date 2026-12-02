@@ -2622,7 +2622,7 @@ func _show_inv() -> void:
 	if inv_mode == "char":
 		_show_inv_b()
 		return
-	if inv_mode == "loot" and Art.tex("ui/inv_loot_0") != null:
+	if inv_mode == "loot" and Art.tex("ui/inv_loot") != null:
 		_show_loot_b()
 		return
 	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
@@ -4784,13 +4784,9 @@ func _dbg_descend() -> void:
 # ───────── 상점·상자 창 개편 (12-02 팀장님: 가방 창과 같은 갈색 가죽·놋쇠 톤) ─────────
 const C_PRICE := Color(0.98, 0.8, 0.4)      # 값 (놋쇠빛)
 const C_PRICE_NO := Color(0.92, 0.48, 0.38) # 골드가 모자란 값
-## 상자 그림: 등급마다 다른 궤짝 (12-02 18:15 팀장님: 보물상자 그림 다시 뽑음). 그림은 2배 크기, 안쪽 창 폭 300 = 5칸 + 여백
-## size: 화면 크기 · in: 그림 속 어두운 안쪽 · plates: 아래 놋쇠 이름판 두 개
-const LOOT_FRAMES := [
-	{"tex": "ui/inv_loot_0", "size": Vector2(380.5, 384.0), "in": Rect2(39.5, 98.0, 300.0, 236.0), "plates": [Rect2(70, 342, 102, 27), Rect2(208, 343, 102, 27)], "rot": [0.0, -4.0]},   # 나무 상자: 해진 갈색 가죽·놋쇠 징 (오른쪽 이름판은 삐뚤게 달림)
-	{"tex": "ui/inv_loot_1", "size": Vector2(399.0, 413.0), "in": Rect2(49.5, 133.5, 300.0, 224.5), "plates": [Rect2(72, 366, 97, 25), Rect2(229, 366, 98, 25)], "rot": [0.0, 0.0]},   # 고급 상자: 초승달 문장·자물쇠, 썩은 나무·녹슨 사슬
-	{"tex": "ui/inv_loot_2", "size": Vector2(376.5, 379.5), "in": Rect2(38.0, 101.5, 300.0, 221.0), "plates": [Rect2(92, 335, 80, 23), Rect2(207, 335, 82, 23)], "rot": [0.0, 0.0]},   # 희귀 상자: 해진 벨벳·벗겨진 금 장식·쏟아진 금화
-]
+## 상자 그림: 등급과 상관없이 낡은 나무 상자 하나 (12-02 18:35 팀장님: 하나로 통일). 등급은 아래 이름판 글씨로만 구분
+## 그림은 2배 크기, 안쪽 창 폭 300 = 5칸 + 여백. size: 화면 크기 · in: 그림 속 어두운 안쪽 · plates: 아래 놋쇠 이름판 두 개 (오른쪽 판은 삐뚤게 달림)
+const LOOT_FRAME := {"tex": "ui/inv_loot", "size": Vector2(380.5, 384.0), "in": Rect2(39.5, 98.0, 300.0, 236.0), "plates": [Rect2(70, 342, 102, 27), Rect2(208, 343, 102, 27)], "rot": [0.0, -4.0]}
 
 ## 가죽 빛깔 단추 (상점·상자 공용)
 func _leather_btn(text: String, fn: Callable, w := 0.0, h := 42.0, strong := false) -> Button:
@@ -5132,7 +5128,7 @@ func _show_loot_b() -> void:
 	lc.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(lc)
 	var tier := clampi(loot_tier, 0, 2)
-	var lf: Dictionary = LOOT_FRAMES[tier]
+	var lf: Dictionary = LOOT_FRAME
 	var fsize: Vector2 = lf["size"]
 	var fin: Rect2 = lf["in"]
 	var hold := Control.new()
