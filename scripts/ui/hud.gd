@@ -4310,295 +4310,542 @@ func _pick_go() -> void:
 	main.start_raid(_pick_map)
 
 # ───────── 소울 랜턴 강화 (영혼 제련사 모르칸) ─────────
+## (12-02 개편) 검은 창 없이 그림이 곧 틀이다.
+## 왼쪽 영혼 제련대(LanternView · ui/soul_altar) + 오른쪽 가죽 장부(ui/soul_ledger) + 아래 나무 받침(ui/soul_bench · 모르칸의 제련).
+## 규칙·수치는 그대로이고 화면만 바뀐다. L 키 보기 전용은 받침 없이 같은 그림.
 var _lv_sel := "gloves"
 var _lv_view: LanternView
 const MORKAN_LINES := ["또 왔군. 영혼은 가져왔나? …골드는?", "랜턴은 거짓말을 하지 않지. 내 저울도 마찬가지고.", "깊이 내려갈수록 영혼은 짙어지고, 내 보수도 짙어지지.", "값을 깎을 생각은 마라. 영혼을 다루는 손은 귀하다.", "귀중품은 상인에게 팔아 오게. 그 돈이 결국 내 주머니로 오니까."]
 
 var _lv_only := false
-var _lv_ins := false   # 오른쪽 판: 각인 고르기
-var _lv_tab := false   # 왼쪽: 단계표
+var _lv_ins := false   # 장부: 각인 고르기
+var _lv_tab := false   # 장부: 단계표
+const LV_ALTAR := 540.0                    # 제련대 그림 한 변
+const LV_LEDGER := Vector2(366, 548)       # 가죽 장부
+const LV_GAP := 10.0
+const LV_BENCH_H := 104.0                  # 아래 나무 받침
+const LV_NEED := [["souls", "영혼", "icons/soul_raw"], ["mid", "중형 영혼", "icons/soul_mid"], ["big", "대형 영혼", "icons/soul_big"], ["orb", "영혼 구슬", "icons/soul_orb"]]
+const C_LV_OK := Color(0.68, 0.86, 0.56)
+const C_LV_BAD := Color(1.0, 0.58, 0.46)
+const C_LV_GOLD := Color(0.96, 0.8, 0.42)
+var lv_pos := Vector2.INF     # PC에서 끌어 옮긴 자리 (게임을 끌 때까지 기억)
+var _lv_soul_next := false    # 다음에 그릴 때 장부에 「혼 되살리기」 목록을 보여 준다 (한 번만)
+var _lv_grab := Vector2.INF
+
+func _lv_win_size() -> Vector2:
+	return Vector2(LV_ALTAR + LV_GAP + LV_LEDGER.x, LV_LEDGER.y + (0.0 if _lv_only else 6.0 + LV_BENCH_H))
+
+func _lv_win_pos() -> Vector2:
+	var ws := _lv_win_size()
+	if pc_mode and lv_pos.is_finite():
+		return Vector2(clampf(lv_pos.x, 60.0 - ws.x, size.x - 60.0), clampf(lv_pos.y, -8.0, size.y - 60.0)).round()
+	return ((size - ws) * 0.5).round()
+
 ## view_only: L 키로 어디서나 보기만 (영혼 넣기·제련은 은신처 모르칸에게서만)
 func show_lantern(flash_id := "", view_only := false) -> void:
 	_lv_only = view_only
-	var pv := _panel("소울 랜턴  ·  지금 상태" if view_only else "영혼 제련소  ·  소울 랜턴 강화", 1000)
-	var vb: VBoxContainer = pv[1]
-	var top := HBoxContainer.new()
-	vb.add_child(top)
-	var sub := Label.new()
-	sub.text = "가운데 랜턴 본체는 살아남는 힘, 다섯 부위 영혼은 낀 장비를 키우는 힘입니다. 죽어도 사라지지 않습니다.\n부위 영혼 5·10단계에서 각인을 하나씩 고릅니다. 6단계부터는 실패할 수 있습니다."
-	sub.add_theme_font_size_override("font_size", 14)
-	sub.add_theme_color_override("font_color", C_DIM)
-	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(sub)
-	var pill := Label.new()
-	pill.text = "  영혼 %s   중형 %d   대형 %d   구슬 %d  " % [_comma(Game.souls()), Game.soul_mid(), Game.soul_big(), Game.orbs()]
-	pill.add_theme_font_override("font", font_b)
-	pill.add_theme_font_size_override("font_size", 18)
-	pill.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0))
-	pill.add_theme_stylebox_override("normal", _box(Color(0.16, 0.12, 0.24, 0.95), 16, Color(0.55, 0.42, 0.8), 8))
-	top.add_child(pill)
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 18)
-	vb.add_child(hb)
-	var view := LanternView.new()
-	view.font = font
-	view.font_b = font_b
-	view.selected = _lv_sel
-	view.process_mode = Node.PROCESS_MODE_ALWAYS
-	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	view.picked.connect(func(id: String) -> void:
-		_lv_sel = id
-		_lv_ins = false
-		main.sfx.play("item", -8.0, 1.1)
-		show_lantern("", _lv_only))
-	hb.add_child(view)
-	_lv_view = view
-	if flash_id != "":
-		view.play_imprint(flash_id)
-	# 오른쪽: 고른 것 자세히 (랜턴 본체 또는 부위 영혼)
+	_lv_grab = Vector2.INF
+	var soul_page := _lv_soul_next and not view_only
+	_lv_soul_next = false
 	var is_core := _lv_sel == "core"
 	var id := _lv_sel
 	var lt: Dictionary = {} if is_core else Game.LANTERN[id]
-	var col: Color = Color(0.74, 0.6, 1.0) if is_core else Color(lt["color"])
 	var lv := Game.core_lv() if is_core else Game.lantern(id)
 	var mx := Game.CORE_MAX if is_core else Game.LANTERN_MAX
 	var nd: Dictionary = Game.core_need() if is_core else Game.lantern_need(id)
 	var enough := Game.has_need(nd)
-	var side := PanelContainer.new()
-	side.custom_minimum_size = Vector2(340, 0)
-	side.add_theme_stylebox_override("panel", _box(Color(0.07, 0.085, 0.12, 0.96), 10, C_LINE, 16))
-	hb.add_child(side)
-	var sv := VBoxContainer.new()
-	sv.add_theme_constant_override("separation", 8)
-	side.add_child(sv)
 	var nm := "랜턴 본체" if is_core else String(lt["name"])
-	sv.add_child(_lv_lab(("%s   %d → %d" % [nm, lv, lv + 1]) if lv < mx else ("%s   %d (최대)" % [nm, lv]), 20, col.lightened(0.15), true))
-	sv.add_child(_lv_lab("랜턴 기름 · 빛 · 죽음을 버티는 힘 (실패 없음)" if is_core else String(lt["on"]), 13, C_DIM))
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.set_meta("free_layout", true)
+	var ws := _lv_win_size()
+	var win := Control.new()
+	win.custom_minimum_size = ws
+	win.size = ws
+	win.position = _lv_win_pos()
+	root.add_child(win)
+	# ── 왼쪽: 영혼 제련대 (가운데 랜턴 본체 + 둘레 다섯 부위 영혼) ──
+	var view := LanternView.new()
+	view.font = font
+	view.font_b = font_b
+	view.selected = "" if soul_page else _lv_sel
+	view.process_mode = Node.PROCESS_MODE_ALWAYS
+	view.position = Vector2(0, roundf((LV_LEDGER.y - LV_ALTAR) * 0.5))
+	view.size = Vector2(LV_ALTAR, LV_ALTAR)
+	view.picked.connect(func(pid: String) -> void:
+		_lv_sel = pid
+		_lv_ins = false
+		main.sfx.play("item", -8.0, 1.1)
+		show_lantern("", _lv_only))
+	win.add_child(view)
+	_lv_view = view
+	if flash_id != "":
+		view.play_imprint(flash_id)
+	var tag := _leather_tag("", 148.0, "소울 랜턴" if view_only else "영혼 제련소")
+	tag.position = Vector2(-78, 112)
+	tag.rotation = deg_to_rad(-9.0)
+	win.add_child(tag)
+	# ── 오른쪽: 가죽 장부 (고른 것 자세히 · 재료 · 넣기) ──
+	var led := Control.new()
+	led.position = Vector2(LV_ALTAR + LV_GAP, 0)
+	led.size = LV_LEDGER
+	win.add_child(led)
+	led.add_child(_tex_rect("ui/soul_ledger", LV_LEDGER))
+	var sv := VBoxContainer.new()
+	sv.position = Vector2(22, 68)
+	sv.size = Vector2(LV_LEDGER.x - 44.0, 432)
+	sv.add_theme_constant_override("separation", 7)
+	led.add_child(sv)
+	sv.add_child(_lv_wallet())
+	if soul_page:
+		_lv_soul_page(sv)
+	else:
+		_lv_part_page(sv, id, is_core, lv, mx, nd, enough, nm, lt)
+	# 창 윗부분(장부 쇠 막대 · 꼬리표)을 잡고 끌면 창이 움직인다 (PC만)
+	if pc_mode:
+		for gr2: Rect2 in [Rect2(LV_ALTAR + LV_GAP, 0, LV_LEDGER.x - 36.0, 60), Rect2(-78, 86, 150, 70)]:
+			var g := Control.new()
+			g.position = gr2.position
+			g.size = gr2.size
+			g.mouse_default_cursor_shape = Control.CURSOR_MOVE
+			g.gui_input.connect(_lv_grip_input.bind(win))
+			win.add_child(g)
+	var xb := _btn("✕", close_modal, 40)
+	xb.custom_minimum_size = Vector2(40, 40)
+	xb.size = Vector2(40, 40)
+	xb.position = Vector2(ws.x - 30.0, 12)
+	xb.add_theme_font_size_override("font_size", 18)
+	for stn2: String in ["normal", "hover", "pressed"]:
+		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 20, Color(0.62, 0.45, 0.28), 0))
+	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
+	win.add_child(xb)
+	# ── 아래: 나무 받침 = 모르칸의 제련 (중형·대형 영혼 만들기 · 혼 되살리기) + 한마디 ──
+	if not _lv_only:
+		var mk := ""
+		if soul_page:
+			mk = "붙잡아 온 혼이 없군. 랜턴이 약해서야." if Game.soul_items().is_empty() else "되살릴 혼을 고르게. 골드만 있으면 실패는 없네."
+		elif not is_core and Game.lantern(id) >= 5 and Game.ins_pending(id):
+			mk = "각인을 새길 때가 됐군. 「각인」을 눌러 하나만 골라."
+		elif Game.souls() < 30 and lv < 3:
+			mk = "영혼이 모자라군. 더 깊이 다녀오게."
+		elif lv < mx and not enough and (int(nd.get("mid", 0)) > 0 or int(nd.get("big", 0)) > 0):
+			mk = "여기서부턴 생영혼으론 안 돼. 재료를 가져오면 내가 제련해 주지. …물론 수수료는 받는다."
+		elif lv < mx and Game.orbs() < int(nd.get("orb", 0)):
+			mk = "영혼 구슬이 있어야 해. 무덤지기나 희귀 상자에나 잠들어 있는 귀한 것이지."
+		else:
+			mk = String(MORKAN_LINES[randi() % MORKAN_LINES.size()])
+		var bench := _lv_bench(ws.x, mk)
+		bench.position = Vector2(0, LV_LEDGER.y + 6.0)
+		win.add_child(bench)
+	_open_modal(root, "lantern_view" if _lv_only else "lantern")
+	if not pc_mode:
+		# 터치 화면: 뒤 화면을 어둡게 (창은 고정)
+		var shade := ColorRect.new()
+		shade.color = Color(0.03, 0.025, 0.07, 0.62)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(shade)
+		move_child(shade, root.get_index())
+		root.tree_exited.connect(shade.queue_free)
+
+## 장부 한 쪽: 고른 것(랜턴 본체 또는 부위 영혼) 자세히 / 각인 고르기 / 단계표
+func _lv_part_page(sv: VBoxContainer, id: String, is_core: bool, lv: int, mx: int, nd: Dictionary, enough: bool, nm: String, lt: Dictionary) -> void:
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	sv.add_child(head)
+	var worn: Variant = {} if is_core else (Game.p.get("equip", {}) as Dictionary).get(id, {})
+	var has_worn := typeof(worn) == TYPE_DICTIONARY and not (worn as Dictionary).is_empty()
+	var hic := _lv_icon("ui/inv_lantern" if is_core else ("icons/" + (ItemDB.icon(worn as Dictionary) if has_worn else String(LanternView.EMPTY_ICON[id]))), 46)
+	if not is_core and not has_worn:
+		hic.modulate = Color(0.5, 0.46, 0.5, 0.6)
+	elif has_worn:
+		hic.material = Art.soul_mat(worn as Dictionary)
+	head.add_child(hic)
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 0)
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(hv)
+	hv.add_child(_lv_lab(nm, 19, Color(0.99, 0.91, 0.75), true, false))
+	hv.add_child(_lv_lab("기름 · 빛 · 죽음을 버티는 힘" if is_core else String(lt["on"]), 11, C_LEATHER_DIM, false, false))
+	var h2 := _lv_lab(("%d → %d" % [lv, lv + 1]) if lv < mx else "최대", 17, C_LEATHER_TXT if lv < mx else C_LV_GOLD, true, false)
+	h2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(h2)
 	sv.add_child(_lv_line())
 	if _lv_ins and not is_core:
 		# 각인 고르기 (5·10단계 둘 중 하나)
 		for tier: int in [5, 10]:
 			var opts: Array = Game.INSCRIBE[id][tier]
 			var cur := Game.inscribed(id, tier)
-			var head := "%d단계 각인" % tier
+			var ihead := "◆ %d단계 각인" % tier
 			if lv < tier:
-				head += "  ·  %d단계에 열림" % tier
+				ihead += "  ·  %d단계에 열림" % tier
 			elif cur < 0:
-				head += "  ·  하나를 고르세요 (무료)"
+				ihead += "  ·  하나를 고르세요 (무료)"
 			else:
-				head += "  ·  바꾸기 %d골드" % Game.INSCRIBE_SWAP_GOLD
-			sv.add_child(_lv_lab(head, 13, Color(0.95, 0.78, 0.4), true))
+				ihead += "  ·  바꾸기 %d골드" % Game.INSCRIBE_SWAP_GOLD
+			sv.add_child(_lv_lab(ihead, 12, C_LV_GOLD if lv >= tier else C_LEATHER_DIM, true, false))
 			for i in opts.size():
 				var o: Array = opts[i]
-				var b := Button.new()
-				b.focus_mode = Control.FOCUS_NONE
-				b.text = "%s   %s" % [String(o[1]), String(o[2])]
-				b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-				b.custom_minimum_size = Vector2(0, 50)
-				b.add_theme_font_size_override("font_size", 13)
 				var picked := cur == i and lv >= tier
-				var sb := _box(Color(0.17, 0.14, 0.08) if picked else Color(0.1, 0.12, 0.17), 6, Color(0.95, 0.78, 0.4) if picked else C_LINE, 8)
-				for stn: String in ["normal", "hover", "pressed", "disabled"]:
-					b.add_theme_stylebox_override(stn, sb)
-				b.add_theme_color_override("font_color", Color(1.0, 0.92, 0.7) if picked else C_TEXT)
-				b.add_theme_color_override("font_disabled_color", Color(1.0, 0.92, 0.7) if picked else Color(0.55, 0.58, 0.64))
-				b.disabled = _lv_only or lv < tier or picked or Game.in_raid() or int(Game.p["gold"]) < Game.ins_cost(id, tier)
-				b.pressed.connect(_inscribe.bind(id, tier, i))
-				sv.add_child(b)
-		var back := _btn("← 돌아가기", func() -> void:
+				var ob := _lv_leather_btn("%s   %s" % [String(o[1]), String(o[2])], _inscribe.bind(id, tier, i), 46.0, picked)
+				ob.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				ob.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				ob.add_theme_font_size_override("font_size", 12)
+				ob.disabled = _lv_only or lv < tier or picked or Game.in_raid() or int(Game.p["gold"]) < Game.ins_cost(id, tier)
+				sv.add_child(ob)
+		var isp := Control.new()
+		isp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sv.add_child(isp)
+		var iback := _lv_leather_btn("← 돌아가기", func() -> void:
 			_lv_ins = false
-			show_lantern("", _lv_only), 0)
-		back.custom_minimum_size = Vector2(0, 38)
-		sv.add_child(back)
+			show_lantern("", _lv_only), 34.0)
+		sv.add_child(iback)
+	elif _lv_tab:
+		# 단계표 (1~10단계 확률 · 재료 · 효과)
+		var gr := GridContainer.new()
+		gr.columns = 4
+		gr.add_theme_constant_override("h_separation", 8)
+		gr.add_theme_constant_override("v_separation", 3)
+		sv.add_child(gr)
+		for hd: String in ["단계", "확률", "재료", "효과 (합계)"]:
+			gr.add_child(_lv_lab(hd, 11, C_LEATHER_DIM, true, false))
+		for n in range(1, mx + 1):
+			var rc := Color(1.0, 0.93, 0.74) if n == lv else (C_LEATHER_TXT if n > lv else Color(0.6, 0.5, 0.39))
+			var mark := Game.CORE_UNLOCK.has(n) if is_core else (n == 5 or n == 10)
+			gr.add_child(_lv_lab(str(n), 12, rc, n == lv, false))
+			gr.add_child(_lv_lab("100%" if is_core else "%d%%" % int(Game.LANTERN_CHANCE[n - 1]), 12, rc, n == lv, false))
+			gr.add_child(_lv_lab(_need_text(Game.CORE_NEED[n] if is_core else Game.LANTERN_NEED[n]), 12, rc, n == lv, false))
+			gr.add_child(_lv_lab((Game.core_text(n) if is_core else Game.lantern_text(id, n)) + (" ◆" if mark else ""), 12, rc, n == lv, false))
+		sv.add_child(_lv_lab("◆ 새 힘이 열리는 단계 (3 · 6 · 10)" if is_core else "◆ 각인을 하나 고르는 단계 (5 · 10)", 11, C_LV_GOLD))
+		if not is_core:
+			sv.add_child(_lv_lab("6단계부터는 실패할 수 있습니다. 실패하면 단계는 그대로이고, 영혼 구슬은 돌려받으며, 다음 확률이 5%p 오릅니다.", 11, C_LEATHER_DIM))
+		if _lv_only:
+			sv.add_child(_lv_lab("중형 영혼 = 영혼 100 + 혼령의 재 3 + 50골드\n대형 영혼 = 중형 3 + 정예의 핵 2 + 200골드", 11, C_LEATHER_DIM))
+		var tsp := Control.new()
+		tsp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sv.add_child(tsp)
+		var tback := _lv_leather_btn("← 돌아가기", func() -> void:
+			_lv_tab = false
+			show_lantern("", _lv_only), 34.0)
+		sv.add_child(tback)
 	else:
-		var st := RichTextLabel.new()
-		st.bbcode_enabled = true
-		st.fit_content = true
-		st.scroll_active = false
-		st.add_theme_font_size_override("normal_font_size", 15)
 		var now_v := Game.core_text(lv) if is_core else Game.lantern_text(id, lv)
 		var nxt_v := Game.core_text(lv + 1) if is_core else Game.lantern_text(id, lv + 1)
-		st.text = ("지금  [color=#e6e9f2]%s[/color]\n다음  [color=#8fe0a4]%s[/color]" % [now_v, nxt_v]) if lv < mx else ("[color=#8fe0a4]%s[/color]" % now_v)
-		sv.add_child(st)
+		var pct_on := not is_core and lv + 1 >= Game.LANTERN_PCT_FROM
+		var eg := GridContainer.new()
+		eg.columns = 2
+		eg.add_theme_constant_override("h_separation", 12)
+		eg.add_theme_constant_override("v_separation", 5)
+		sv.add_child(eg)
+		var erows: Array = [["지금", now_v, C_LEATHER_TXT if lv < mx else C_LV_OK, lv]]
+		if lv < mx:
+			erows.append(["다음", nxt_v, C_LV_OK, lv + 1])
+		for er: Array in erows:
+			var ek := _lv_lab(String(er[0]), 12, C_LEATHER_DIM, false, false)
+			ek.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			eg.add_child(ek)
+			var ev := VBoxContainer.new()
+			ev.add_theme_constant_override("separation", -1)
+			eg.add_child(ev)
+			ev.add_child(_lv_lab(String(er[1]), 15, er[2], true, false))
+			if pct_on and int(er[3]) >= Game.LANTERN_PCT_FROM:
+				# 지금 낀 장비로 얻는 실제 수치
+				ev.add_child(_lv_lab("낀 %s  %s" % [String(lt["stat"]), _soul_effect_text(id, int(er[3]))], 11, C_LEATHER_DIM, false, false))
 		if is_core:
 			for ul: int in [3, 6, 10]:
 				var u: Array = Game.CORE_UNLOCK[ul]
-				sv.add_child(_lv_lab("%s %d단계  %s\n%s" % ["●" if lv >= ul else "○", ul, String(u[0]), String(u[1])], 12, Color(0.86, 0.78, 1.0) if lv >= ul else C_DIM))
-		else:
-			if lv + 1 >= Game.LANTERN_PCT_FROM:
-				sv.add_child(_lv_lab("낀 %s 기준  %s" % [String(lt["stat"]), _soul_effect_text(id, lv) + (("  →  " + _soul_effect_text(id, lv + 1)) if lv < mx else "")], 12, Color(0.85, 0.87, 0.92)))
-			sv.add_child(_lv_lab("1~3단계는 %s, 4단계부터 낀 %s 능력 %%도 오릅니다." % [String(lt["flat_label"]), String(lt["stat"])], 12, C_DIM))
+				sv.add_child(_lv_lab("%s %d단계  %s\n%s" % ["◆" if lv >= ul else "◇", ul, String(u[0]), String(u[1])], 11, C_LV_GOLD if lv >= ul else C_LEATHER_DIM))
+		elif not pct_on:
+			sv.add_child(_lv_lab("1~3단계는 %s만, 4단계부터 낀 %s 능력 %%도 오릅니다." % [String(lt["flat_label"]), String(lt["stat"])], 12, C_LEATHER_DIM))
 		var tools := HBoxContainer.new()
 		tools.add_theme_constant_override("separation", 8)
 		sv.add_child(tools)
 		if not is_core:
-			var ib := _btn("각인%s" % ("  ●" if Game.ins_pending(id) else ""), func() -> void:
+			var ib := _lv_leather_btn("각인%s" % ("  ●" if Game.ins_pending(id) else ""), func() -> void:
 				_lv_ins = true
-				show_lantern("", _lv_only), 0)
-			ib.custom_minimum_size = Vector2(0, 36)
+				_lv_tab = false
+				show_lantern("", _lv_only), 32.0)
 			ib.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			ib.add_theme_color_override("font_color", Color(0.95, 0.78, 0.4))
+			ib.add_theme_color_override("font_color", C_LV_GOLD)
 			tools.add_child(ib)
-		var tb := _btn("단계표", func() -> void:
-			_lv_tab = not _lv_tab
-			show_lantern("", _lv_only), 0)
-		tb.custom_minimum_size = Vector2(0, 36)
+		var tb := _lv_leather_btn("단계표", func() -> void:
+			_lv_tab = true
+			show_lantern("", _lv_only), 32.0)
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tools.add_child(tb)
-	var sp := Control.new()
-	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sv.add_child(sp)
-	if not _lv_ins or is_core:
-		var cost := Label.new()
+		var sp := Control.new()
+		sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sv.add_child(sp)
 		if lv >= mx:
-			cost.text = "더 넣을 수 없습니다."
-			cost.add_theme_color_override("font_color", C_DIM)
+			sv.add_child(_lv_lab("끝까지 키웠습니다. 더 넣을 수 없습니다.", 13, C_LV_GOLD, false, false))
 		else:
-			var lines: Array[String] = []
-			var short := Game.need_short(nd)
-			for nk: Array in [["souls", "영혼", Game.souls()], ["mid", "중형 영혼", Game.soul_mid()], ["big", "대형 영혼", Game.soul_big()], ["orb", "영혼 구슬", Game.orbs()]]:
+			sv.add_child(_lv_lab("필요한 재료", 11, C_LEATHER_DIM, false, false))
+			var chips := HBoxContainer.new()
+			chips.add_theme_constant_override("separation", 14)
+			sv.add_child(chips)
+			var have := {"souls": Game.souls(), "mid": Game.soul_mid(), "big": Game.soul_big(), "orb": Game.orbs()}
+			for nk: Array in LV_NEED:
 				var need_n := int(nd.get(String(nk[0]), 0))
 				if need_n > 0:
-					lines.append("필요한 %s %s  (가진 것 %s)%s" % [String(nk[1]), _comma(need_n), _comma(int(nk[2])), ("  ✕ %s개 더" % _comma(int(short[String(nk[0])]))) if short.has(String(nk[0])) else ""])
-			if not is_core:
+					chips.add_child(_lv_need_chip(String(nk[2]), String(nk[1]), need_n, int(have[String(nk[0])])))
+			if is_core:
+				sv.add_child(_lv_lab("실패 없음", 12, C_LV_OK, false, false))
+			else:
 				var ch := Game.lantern_chance(id)
 				var fl := Game.lantern_fails(id)
-				lines.append("성공 확률 %d%%%s" % [ch, ("  (실패 보정 +%d%%)" % (Game.LANTERN_PITY * fl)) if fl > 0 and ch < 100 else ""])
+				var crow := HBoxContainer.new()
+				crow.add_theme_constant_override("separation", 6)
+				sv.add_child(crow)
+				crow.add_child(_lv_lab("성공 확률", 12, C_LEATHER_DIM, false, false))
+				crow.add_child(_lv_lab("%d%%" % ch, 15, C_LV_OK if ch >= 100 else C_LV_GOLD, true, false))
+				if fl > 0 and ch < 100:
+					crow.add_child(_lv_lab("(실패 보정 +%d%%)" % (Game.LANTERN_PITY * fl), 11, C_LEATHER_DIM, false, false))
 				if ch < 100:
-					lines.append("실패해도 단계는 그대로 · 영혼 구슬은 돌려받음")
-			cost.text = "\n".join(lines)
-			cost.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0) if enough else Color(1.0, 0.55, 0.48))
-		cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		cost.add_theme_font_size_override("font_size", 13)
-		sv.add_child(cost)
+					sv.add_child(_lv_lab("실패해도 단계는 그대로 · 영혼 구슬은 돌려받음", 11, C_LEATHER_DIM, false, false))
 		if _lv_only:
-			sv.add_child(_lv_lab("영혼 넣기와 제련은 은신처의 영혼 제련사 모르칸에게서만 할 수 있습니다.", 12, C_DIM))
-		else:
-			var go_t := "랜턴 키우기" if is_core else ("영혼 넣기  (%d%%)" % Game.lantern_chance(id) if lv < mx else "영혼 넣기")
-			var go := _btn(go_t, _core_up if is_core else _lantern_up.bind(id), 0)
-			go.add_theme_font_override("font", font_b)
-			go.add_theme_font_size_override("font_size", 19)
-			go.custom_minimum_size = Vector2(0, 46)
-			go.disabled = lv >= mx or not enough or Game.in_raid()
+			sv.add_child(_lv_lab("영혼 넣기와 제련은 은신처의 영혼 제련사 모르칸에게서만 할 수 있습니다.  (L · Esc: 닫기)", 11, C_LEATHER_DIM))
+		elif lv < mx:
+			var go := _lv_brass_btn("랜턴 키우기" if is_core else "영혼 넣기", _core_up if is_core else _lantern_up.bind(id))
+			go.disabled = not enough or Game.in_raid()
 			sv.add_child(go)
-	# 단계표: 왼쪽 그림 자리에 표를 띄운다
-	if _lv_tab:
-		view.visible = false
-		var tw := PanelContainer.new()
-		tw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tw.custom_minimum_size = Vector2(560, 500)
-		tw.add_theme_stylebox_override("panel", _box(Color(0.07, 0.085, 0.12, 0.96), 10, C_LINE, 14))
-		hb.add_child(tw)
-		hb.move_child(tw, 0)
+
+## 장부 한 쪽: 혼 되살리기 (낀 자리에 남은 혼을 원래 물건으로)
+func _lv_soul_page(sv: VBoxContainer) -> void:
+	var souls := Game.soul_items()
+	var head := HBoxContainer.new()
+	sv.add_child(head)
+	var h1 := _lv_lab("혼 되살리기", 19, Color(0.99, 0.91, 0.75), true, false)
+	h1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(h1)
+	var h2 := _lv_lab("혼 %d개" % souls.size(), 14, ItemDB.SOUL_COLOR.lightened(0.3) if not souls.is_empty() else C_LEATHER_DIM, true, false)
+	h2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(h2)
+	sv.add_child(_lv_lab("죽을 때 랜턴에 붙잡힌 혼은 낀 자리에 남지만 능력이 꺼져 있습니다. 되살리면 원래 물건과 수치가 그대로 돌아옵니다.", 11, C_LEATHER_DIM))
+	sv.add_child(_lv_lab("일반 30 · 고급 80 · 희귀 200골드  ·  100% 성공", 11, C_LV_GOLD, false, false))
+	sv.add_child(_lv_line())
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sv.add_child(sc)
+	var lst := VBoxContainer.new()
+	lst.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lst.add_theme_constant_override("separation", 5)
+	sc.add_child(lst)
+	if souls.is_empty():
+		lst.add_child(_lv_lab("가진 혼이 없습니다.\n교관에게서 메인 능력 「떠나지 않는 혼」을 올리면, 죽을 때 낀 장비·룬이 확률로 혼이 되어 그 자리에 남습니다.", 12, C_LEATHER_DIM))
+	var gold := int(Game.p["gold"])
+	for s2: Dictionary in souls:
+		var si: Dictionary = s2["item"]
+		var cost := ItemDB.soul_cost(si)
+		var orig: Dictionary = ItemDB.soul_of(si)
+		var rb := _lv_leather_btn("", _sb_bind.bind(int(si["uid"])), 50.0)
+		rb.disabled = gold < cost
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 8)
+		h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rb.add_child(h)
+		var ic := _lv_icon("icons/" + ItemDB.icon(si), 38)
+		ic.material = Art.soul_mat(si)
+		h.add_child(ic)
 		var tv := VBoxContainer.new()
-		tv.add_theme_constant_override("separation", 6)
-		tw.add_child(tv)
-		var th := HBoxContainer.new()
-		tv.add_child(th)
-		var ttl := _lv_lab("%s 단계표" % nm, 17, col.lightened(0.15), true)
-		ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		th.add_child(ttl)
-		var cb2 := _btn("그림으로", func() -> void:
-			_lv_tab = false
-			show_lantern("", _lv_only), 110)
-		cb2.custom_minimum_size = Vector2(110, 34)
-		th.add_child(cb2)
-		var gr := GridContainer.new()
-		gr.columns = 4
-		gr.add_theme_constant_override("h_separation", 18)
-		gr.add_theme_constant_override("v_separation", 5)
-		tv.add_child(gr)
-		for hd: String in ["단계", "확률", "재료", "효과 (합계)"]:
-			gr.add_child(_lv_lab(hd, 12, C_DIM, true, false))
-		for n in range(1, mx + 1):
-			var cur_row := n == lv
-			var rc := Color(1.0, 0.92, 0.7) if cur_row else (C_TEXT if n > lv else Color(0.6, 0.64, 0.72))
-			var mark := ""
-			if is_core and Game.CORE_UNLOCK.has(n):
-				mark = "  · " + String(Game.CORE_UNLOCK[n][0])
-			elif not is_core and (n == 5 or n == 10):
-				mark = "  · 각인"
-			gr.add_child(_lv_lab(("▶ %d" if cur_row else "%d") % n, 14, rc, cur_row, false))
-			gr.add_child(_lv_lab("100%" if is_core else "%d%%" % int(Game.LANTERN_CHANCE[n - 1]), 14, rc, false, false))
-			gr.add_child(_lv_lab(_need_text(Game.CORE_NEED[n] if is_core else Game.LANTERN_NEED[n]), 14, rc, false, false))
-			gr.add_child(_lv_lab((Game.core_text(n) if is_core else Game.lantern_text(id, n)) + mark, 14, rc, false, false))
-		tv.add_child(_lv_lab("중형 영혼 = 영혼 100 + 혼령의 재 3 + 50골드  ·  대형 영혼 = 중형 3 + 정예의 핵 2 + 200골드", 12, C_DIM))
-		if not is_core:
-			tv.add_child(_lv_lab("6단계부터 실패할 수 있습니다. 실패하면 단계는 그대로, 영혼류만 사라지고 영혼 구슬은 돌려받습니다. 실패할 때마다 다음 확률 +5%p.", 12, C_DIM))
-	# 아래: 모르칸 제련 (중형·대형 영혼 만들기) + 한마디 + 닫기
-	if not _lv_only:
-		var cr := HBoxContainer.new()
-		cr.add_theme_constant_override("separation", 10)
-		vb.add_child(cr)
-		var cl0 := Label.new()
-		cl0.text = "모르칸의 제련"
-		cl0.add_theme_font_override("font", font_b)
-		cl0.add_theme_font_size_override("font_size", 15)
-		cl0.add_theme_color_override("font_color", Color(0.86, 0.72, 0.4))
-		cr.add_child(cl0)
-		for kind: String in ["mid", "big"]:
-			var c: Dictionary = Game.CRAFT[kind]
-			var parts2: Array[String] = []
-			if int(c.get("souls", 0)) > 0:
-				parts2.append("영혼 %d" % int(c["souls"]))
-			if int(c.get("mid", 0)) > 0:
-				parts2.append("중형 %d" % int(c["mid"]))
-			parts2.append("%s %d/%d" % [String(ItemDB.MATERIALS[String(c["mat"])]["name"]), Game.count_base(String(c["mat"])), int(c["mat_n"])])
-			parts2.append("%d골드" % int(c["gold"]))
-			var cb := _btn("%s 만들기  (%s)" % [String(c["name"]), " · ".join(parts2)], _craft.bind(kind), 0)
-			cb.add_theme_font_size_override("font_size", 13)
-			cb.custom_minimum_size = Vector2(0, 38)
-			cb.disabled = not Game.can_craft(kind)
-			cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cr.add_child(cb)
-		var n_soul := Game.soul_items().size()
-		var sbn := _btn("혼 되살리기  (혼 %d개)" % n_soul, show_soul_bind, 0)
-		sbn.add_theme_font_size_override("font_size", 13)
-		sbn.custom_minimum_size = Vector2(0, 38)
-		sbn.add_theme_color_override("font_color", ItemDB.SOUL_COLOR.lightened(0.25))
-		cr.add_child(sbn)
-		var gl2 := Label.new()
-		gl2.text = "골드 %s" % _comma(int(Game.p["gold"]))
-		gl2.add_theme_font_size_override("font_size", 14)
-		gl2.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-		cr.add_child(gl2)
-	var bot := HBoxContainer.new()
-	bot.add_theme_constant_override("separation", 14)
-	vb.add_child(bot)
-	var mk := Label.new()
-	if _lv_only:
-		mk.text = "L: 닫기"
-	elif not is_core and Game.lantern(id) >= 5 and Game.ins_pending(id):
-		mk.text = "모르칸: 각인을 새길 때가 됐군. 「각인」을 눌러 하나만 골라."
-	elif Game.souls() < 30 and lv < 3:
-		mk.text = "모르칸: 영혼이 모자라군. 더 깊이 다녀오게."
-	elif lv < mx and not enough and (int(nd.get("mid", 0)) > 0 or int(nd.get("big", 0)) > 0):
-		mk.text = "모르칸: 여기서부턴 생영혼으론 안 돼. 재료를 가져오면 내가 제련해 주지. …물론 수수료는 받는다."
-	elif lv < mx and Game.orbs() < int(nd.get("orb", 0)):
-		mk.text = "모르칸: 영혼 구슬이 있어야 해. 무덤지기나 희귀 상자에나 잠들어 있는 귀한 것이지."
-	else:
-		mk.text = "모르칸: " + String(MORKAN_LINES[randi() % MORKAN_LINES.size()])
-	mk.add_theme_font_size_override("font_size", 14)
-	mk.add_theme_color_override("font_color", Color(0.85, 0.8, 0.95))
-	mk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bot.add_child(mk)
-	var tot := Label.new()
-	var parts: Array[String] = []
-	for k: String in Game.LANTERN_ORDER:
-		if Game.lantern(k) > 0:
-			parts.append(Game.lantern_text(k, Game.lantern(k)))
-	tot.text = ""   # 총 각인은 오른쪽 판에 보인다
-	tot.add_theme_font_size_override("font_size", 14)
-	tot.add_theme_color_override("font_color", C_TEXT)
-	bot.add_child(tot)
-	var cl := _btn("닫기", close_modal, 120)
-	bot.add_child(cl)
-	_open_modal(pv[0], "lantern_view" if _lv_only else "lantern")
+		tv.add_theme_constant_override("separation", 0)
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(tv)
+		var a := _lv_lab("%s  ·  %s" % [String(orig.get("name", si["name"])), String(SRC_NAMES[String(s2["src"])])], 13, ItemDB.color(orig).lightened(0.15), true, false)
+		a.clip_text = true
+		tv.add_child(a)
+		var d := _lv_lab(_soul_stats(orig), 11, C_LEATHER_DIM, false, false)
+		d.clip_text = true
+		tv.add_child(d)
+		var cl := _lv_lab("%d골드" % cost, 12, Color(1.0, 0.85, 0.42) if gold >= cost else C_LV_BAD, true, false)
+		cl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(cl)
+		lst.add_child(rb)
+	var back := _lv_leather_btn("← 돌아가기", func() -> void: show_lantern(), 34.0)
+	sv.add_child(back)
+
+func _lv_grip_input(ev: InputEvent, win: Control) -> void:
+	if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_lv_grab = (win.position - (ev as InputEventMouseButton).global_position) if (ev as InputEventMouseButton).pressed else Vector2.INF
+	elif ev is InputEventMouseMotion and _lv_grab.is_finite():
+		lv_pos = (ev as InputEventMouseMotion).global_position + _lv_grab
+		win.position = _lv_win_pos()
+		lv_pos = win.position
+
+## 아래 나무 받침: 쇠 이름판 단추 셋(중형 영혼 제련 · 대형 영혼 제련 · 혼 되살리기) + 재료 + 골드 + 모르칸 한마디
+func _lv_bench(w: float, mk_text: String) -> Control:
+	var b := Control.new()
+	b.size = Vector2(w, LV_BENCH_H)
+	var np := NinePatchRect.new()
+	np.texture = Art.tex("ui/soul_bench")
+	np.patch_margin_left = 150
+	np.patch_margin_right = 150
+	np.patch_margin_top = 34
+	np.patch_margin_bottom = 34
+	np.size = Vector2(w, LV_BENCH_H) * 2.0   # 그림이 2배 크기라 반으로 줄여 놓는다
+	np.scale = Vector2(0.5, 0.5)
+	np.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(np)
+	var x0 := 68.0
+	var col_w := 262.0
+	var gold := int(Game.p["gold"])
+	for i in 2:
+		var kind: String = ["mid", "big"][i]
+		var c: Dictionary = Game.CRAFT[kind]
+		var pb := _lv_plate_btn("%s 제련" % String(c["name"]), _craft.bind(kind))
+		pb.position = Vector2(x0 + col_w * float(i), 11)
+		pb.disabled = not Game.can_craft(kind)
+		b.add_child(pb)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 9)
+		row.position = Vector2(x0 + col_w * float(i) + 4.0, 51)
+		b.add_child(row)
+		if int(c.get("souls", 0)) > 0:
+			row.add_child(_lv_mini("icons/soul_raw", str(int(c["souls"])), Game.souls() >= int(c["souls"]), "영혼"))
+		if int(c.get("mid", 0)) > 0:
+			row.add_child(_lv_mini("icons/soul_mid", str(int(c["mid"])), Game.soul_mid() >= int(c["mid"]), "중형 영혼"))
+		var mat := String(c["mat"])
+		var mat_have: int = Game.count_base(mat)
+		row.add_child(_lv_mini("icons/" + String(ItemDB.ICONS.get(mat, mat)), "%d/%d" % [mat_have, int(c["mat_n"])], mat_have >= int(c["mat_n"]), String(ItemDB.MATERIALS[mat]["name"])))
+		row.add_child(_lv_mini("", "%d골드" % int(c["gold"]), gold >= int(c["gold"]), "모르칸의 수수료"))
+	var x3 := x0 + col_w * 2.0
+	b.add_child(_lv_at(_lv_plate_btn("혼 되살리기", show_soul_bind), Vector2(x3, 11)))
+	var srow := HBoxContainer.new()
+	srow.position = Vector2(x3 + 4.0, 51)
+	b.add_child(srow)
+	var n_soul := Game.soul_items().size()
+	srow.add_child(_lv_lab("가진 혼 %d개" % n_soul, 12, ItemDB.SOUL_COLOR.lightened(0.3) if n_soul > 0 else Color(0.66, 0.58, 0.5), false, false))
+	var gl := _lv_lab("골드 %s" % _comma(gold), 14, Color(1.0, 0.85, 0.42), true, false)
+	gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	gl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	gl.position = Vector2(w - 68.0 - 130.0, 11)
+	gl.size = Vector2(130, 37)
+	b.add_child(gl)
+	var ml := _lv_lab("모르칸 —  " + mk_text, 12, Color(0.84, 0.74, 0.6), false, false)
+	ml.position = Vector2(x0 + 4.0, 76)
+	ml.size = Vector2(w - (x0 + 4.0) * 2.0, 18)
+	ml.clip_text = true
+	ml.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.add_child(ml)
+	return b
+
+func _lv_at(c: Control, p: Vector2) -> Control:
+	c.position = p
+	return c
+
+func _lv_icon(key: String, px: float) -> TextureRect:
+	var ic := TextureRect.new()
+	ic.texture = Art.tex(key)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.custom_minimum_size = Vector2(px, px)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return ic
+
+## 가진 것 한 줄: 영혼 · 중형 · 대형 · 구슬 (그림 + 수)
+func _lv_wallet() -> Control:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	var have := {"souls": Game.souls(), "mid": Game.soul_mid(), "big": Game.soul_big(), "orb": Game.orbs()}
+	for nk: Array in LV_NEED:
+		var one := HBoxContainer.new()
+		one.add_theme_constant_override("separation", 3)
+		one.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		one.tooltip_text = "가진 %s" % String(nk[1])
+		one.mouse_filter = Control.MOUSE_FILTER_PASS
+		one.add_child(_lv_icon(String(nk[2]), 22))
+		one.add_child(_lv_lab(_comma(int(have[String(nk[0])])), 13, C_LEATHER_TXT, true, false))
+		hb.add_child(one)
+	return hb
+
+## 필요한 재료 하나: 그림 + 이름·개수 + 가진 것 (모자라면 붉게)
+func _lv_need_chip(icon_key: String, mat_name: String, need_n: int, have_n: int) -> Control:
+	var ok := have_n >= need_n
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	hb.add_child(_lv_icon(icon_key, 30))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", -2)
+	hb.add_child(vb)
+	vb.add_child(_lv_lab("%s %s" % [mat_name, _comma(need_n)], 13, C_LEATHER_TXT if ok else C_LV_BAD, true, false))
+	vb.add_child(_lv_lab(("가진 것 %s" % _comma(have_n)) if ok else ("%s개 모자람" % _comma(need_n - have_n)), 11, C_LEATHER_DIM if ok else C_LV_BAD, false, false))
+	return hb
+
+## 받침 위 작은 재료 표시 (그림 + 수)
+func _lv_mini(icon_key: String, text: String, ok: bool, tip := "") -> Control:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 3)
+	hb.tooltip_text = tip
+	if icon_key != "":
+		hb.add_child(_lv_icon(icon_key, 18))
+	hb.add_child(_lv_lab(text, 12, Color(0.9, 0.82, 0.7) if ok else C_LV_BAD, false, false))
+	return hb
+
+## 가죽에 눌러 찍은 단추 (장부 안). on = 고른 것(금색 테두리)
+func _lv_leather_btn(text: String, fn: Callable, h := 32.0, on := false) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(0, h)
+	b.add_theme_font_size_override("font_size", 13)
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		var bg := Color(0.13, 0.08, 0.055, 0.78)
+		if on:
+			bg = Color(0.27, 0.18, 0.07, 0.92)
+		elif stn == "hover":
+			bg = Color(0.21, 0.13, 0.085, 0.92)
+		elif stn == "pressed":
+			bg = Color(0.09, 0.055, 0.04, 0.92)
+		var edge := C_LV_GOLD if on else Color(0.52, 0.38, 0.24, 0.45 if stn == "disabled" else 0.9)
+		b.add_theme_stylebox_override(stn, _box(bg, 6, edge, 8))
+	b.add_theme_color_override("font_color", C_LEATHER_TXT)
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.93, 0.76))
+	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.93, 0.76))
+	b.add_theme_color_override("font_disabled_color", Color(1.0, 0.92, 0.7) if on else Color(0.5, 0.42, 0.33))
+	b.pressed.connect(fn)
+	return b
+
+## 그림 한 장을 통째로 쓰는 단추 (놋쇠 판 · 쇠 이름판). 누를 수 없으면 어둡게
+func _lv_tex_btn(key: String, text: String, fn: Callable, fsize: int, col: Color, col_off: Color) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", font_b)
+	b.add_theme_font_size_override("font_size", fsize)
+	var mods := {"normal": Color(1, 1, 1), "hover": Color(1.13, 1.1, 1.05), "pressed": Color(0.84, 0.82, 0.78), "disabled": Color(0.52, 0.49, 0.46, 0.92)}
+	for stn: String in mods:
+		var sb := StyleBoxTexture.new()
+		sb.texture = Art.tex(key)
+		sb.modulate_color = mods[stn]
+		b.add_theme_stylebox_override(stn, sb)
+	b.add_theme_color_override("font_color", col)
+	b.add_theme_color_override("font_hover_color", col)
+	b.add_theme_color_override("font_pressed_color", col)
+	b.add_theme_color_override("font_disabled_color", col_off)
+	b.pressed.connect(fn)
+	return b
+
+## 큰 놋쇠 판 단추 (영혼 넣기 · 랜턴 키우기)
+func _lv_brass_btn(text: String, fn: Callable) -> Button:
+	var b := _lv_tex_btn("ui/soul_brass", text, fn, 17, C_BRASS_TXT, Color(0.17, 0.13, 0.1, 0.8))
+	b.custom_minimum_size = Vector2(0, 44)
+	return b
+
+## 쇠 이름판 단추 (받침 위)
+func _lv_plate_btn(text: String, fn: Callable) -> Button:
+	var b := _lv_tex_btn("ui/soul_plate", text, fn, 13, Color(0.94, 0.89, 0.8), Color(0.62, 0.58, 0.54))
+	b.custom_minimum_size = Vector2(162, 37)
+	b.size = Vector2(162, 37)
+	return b
 
 func _lv_lab(text: String, fsize: int, c: Color, bold := false, wrap := true) -> Label:
 	var l := Label.new()
-	l.text = text
+	l.text = _keep_words(text) if wrap else text   # 줄이 바뀌어도 낱말 가운데서 끊기지 않게
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
 	l.add_theme_font_size_override("font_size", fsize)
 	l.add_theme_color_override("font_color", c)
@@ -4608,7 +4855,7 @@ func _lv_lab(text: String, fsize: int, c: Color, bold := false, wrap := true) ->
 
 func _lv_line() -> ColorRect:
 	var ln := ColorRect.new()
-	ln.color = Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.5)
+	ln.color = Color(0.09, 0.055, 0.035, 0.7)   # 가죽에 눌린 줄
 	ln.custom_minimum_size = Vector2(0, 1)
 	return ln
 
@@ -4713,59 +4960,9 @@ func _soul_stats(it: Dictionary) -> String:
 	return " · ".join(out)
 
 func show_soul_bind() -> void:
-	var souls := Game.soul_items()
-	var pv := _panel("혼 되살리기  ·  영혼 제련사 모르칸", 640)
-	var vb: VBoxContainer = pv[1]
-	var sub := Label.new()
-	sub.text = "죽을 때 랜턴에 붙잡힌 혼은 낀 자리에 그대로 남지만 능력이 꺼져 있습니다.\n되살리면 원래 물건과 수치가 그대로 돌아옵니다. (일반 30 · 고급 80 · 희귀 200골드, 100% 성공)"
-	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", C_DIM)
-	vb.add_child(sub)
-	var hd := Label.new()
-	hd.text = "가진 혼  %d개" % souls.size()
-	hd.add_theme_font_override("font", font_b)
-	hd.add_theme_font_size_override("font_size", 15)
-	hd.add_theme_color_override("font_color", ItemDB.SOUL_COLOR.lightened(0.2))
-	vb.add_child(hd)
-	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(0, 340)
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vb.add_child(sc)
-	var lv := VBoxContainer.new()
-	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lv.add_theme_constant_override("separation", 6)
-	sc.add_child(lv)
-	if souls.is_empty():
-		var e := Label.new()
-		e.text = "가진 혼이 없습니다.\n교관에게서 메인 능력 「떠나지 않는 혼」을 올리면,\n죽을 때 낀 장비·룬이 확률로 혼이 되어 그 자리에 남습니다."
-		e.add_theme_font_size_override("font_size", 13)
-		e.add_theme_color_override("font_color", C_DIM)
-		lv.add_child(e)
-	for s2: Dictionary in souls:
-		var si: Dictionary = s2["item"]
-		var cost := ItemDB.soul_cost(si)
-		var rb := _soul_row(si, "%s  ·  %s  ·  %d골드" % [String(ItemDB.soul_of(si).get("name", si["name"])), String(SRC_NAMES[String(s2["src"])]), cost], "되살리면  " + _soul_stats(ItemDB.soul_of(si)), false, _sb_bind.bind(int(si["uid"])), true)
-		rb.disabled = int(Game.p["gold"]) < cost
-		lv.add_child(rb)
-	var bot := HBoxContainer.new()
-	bot.add_theme_constant_override("separation", 14)
-	vb.add_child(bot)
-	var mk := Label.new()
-	if souls.is_empty():
-		mk.text = "모르칸: 붙잡아 온 혼이 없군. 랜턴이 약해서야."
-	else:
-		mk.text = "모르칸: 되살릴 혼을 고르게. 골드만 있으면 실패는 없네."
-	mk.add_theme_font_size_override("font_size", 14)
-	mk.add_theme_color_override("font_color", Color(0.85, 0.8, 0.95))
-	mk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bot.add_child(mk)
-	var gl := Label.new()
-	gl.text = "골드 %s" % _comma(int(Game.p["gold"]))
-	gl.add_theme_font_size_override("font_size", 14)
-	gl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-	bot.add_child(gl)
-	bot.add_child(_btn("돌아가기", show_lantern, 120))
-	_open_modal(pv[0], "soul_bind")
+	# (12-02 개편) 따로 뜨던 검은 창 대신, 소울 랜턴 창의 가죽 장부에 목록을 보여 준다
+	_lv_soul_next = true
+	show_lantern()
 
 func _sb_bind(soul_uid: int) -> void:
 	var nm := ""
