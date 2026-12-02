@@ -3040,7 +3040,20 @@ func _discardtest() -> void:
 	await _wait(0.3)
 	print("T rare out dragged=", ok2, " ask_box=", is_instance_valid(hud._discard_box), " bag=", (Game.p["bag"] as Array).size())
 	await _shot("d1_ask")
-	hud._do_discard(int(rare["uid"]), "bag")
+	# 「버린다」 단추를 실제로 눌러 본다 (12-02: 창이 다시 그려지며 상자가 밑에 깔려 안 눌리던 것)
+	var yes_btn: Button = hud._discard_box.find_children("*", "Button", true, false)[0]
+	var yc := yes_btn.get_global_rect().get_center()
+	for prs in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = prs
+		ev.position = yc
+		ev.global_position = yc
+		await _mouse(ev)
+	await _wait(0.2)
+	print("T rare button click box_gone=", not is_instance_valid(hud._discard_box))
+	if is_instance_valid(hud._discard_box):
+		hud._do_discard(int(rare["uid"]), "bag")
 	print("T rare confirmed bag=", (Game.p["bag"] as Array).size(), " drops=", drops.size())
 	# 착용 갑옷 버리기
 	var eq: Dictionary = Game.p["equip"]

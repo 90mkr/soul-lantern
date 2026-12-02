@@ -1095,6 +1095,9 @@ func _open_modal(panel: Control, kind := "") -> void:
 	_release_all()
 	modal = panel
 	add_child(panel)
+	# 버리기 확인 상자는 새로 그린 창보다 항상 위 (창이 다시 그려지면 상자가 밑에 깔려 단추가 안 눌리던 것)
+	if is_instance_valid(_discard_box):
+		move_child(_discard_box, -1)
 	# 가방·상자를 보는 동안에는 시간이 멈추지 않는다 (다른 창은 멈춤)
 	get_tree().paused = kind != "inventory"
 	_center.call_deferred(panel)
