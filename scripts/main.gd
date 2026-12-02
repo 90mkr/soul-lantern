@@ -85,6 +85,8 @@ func _ready() -> void:
 		_geartest()
 	elif OS.get_cmdline_user_args().has("--terraintest"):
 		_terraintest()
+	elif OS.get_cmdline_user_args().has("--soultest"):
+		_soultest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -1244,6 +1246,10 @@ func on_player_dead() -> void:
 	if hud.modal_kind == "inventory":
 		hud.close_modal()
 	Game.message.emit("랜턴 불빛이 꺼져 갑니다…", Color(1.0, 0.5, 0.45))
+	if Game.in_raid() and Game.skill("soul") > 0 and player:
+		# 떠나지 않는 혼: 몸에서 푸른 빛이 번져 랜턴으로 모인다
+		fx_ring(player.position, 2.2, Color(0.47, 0.71, 0.88, 0.55), 0.9)
+		fx_ring(player.position, 1.1, Color(0.75, 0.9, 1.0, 0.6), 1.4)
 	get_tree().create_timer(2.4, false).timeout.connect(_revive)
 
 ## 포기하고 탈출 (메뉴): 들고 간 것을 모두 잃고 보상 없이 은신처로
@@ -1255,7 +1261,13 @@ func give_up() -> void:
 	goto_zone("village")
 	player.rebuild_visual()
 	Game.changed.emit()
-	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
+	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n" + _souls_kept_text(r.get("souls_kept", [])) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
+
+## 죽거나 포기했을 때 랜턴에 남은 혼 안내 (없으면 빈 글)
+func _souls_kept_text(kept: Array) -> String:
+	if kept.is_empty():
+		return ""
+	return "랜턴에 남은 혼 %d개 (창고로 들어감)\n· %s\n→ 모르칸의 「혼 깃들이기」로 같은 장비에 옮겨 담으세요.\n\n" % [kept.size(), "\n· ".join(kept)]
 
 func _revive() -> void:
 	var r := {}
@@ -1267,7 +1279,10 @@ func _revive() -> void:
 	player.rebuild_visual()
 	Game.changed.emit()
 	if was_raid:
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 금고 골드 · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
+		var kept: Array = r.get("souls_kept", [])
+		for kn: String in kept:
+			Game.message.emit("%s이 랜턴에 남았습니다." % kn, ItemDB.SOUL_COLOR.lightened(0.2))
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n" + _souls_kept_text(kept) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 금고 골드 · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -3772,4 +3787,101 @@ func _terraintest() -> void:
 			hn += 1
 	print("T time stage at8m=", st1, " at4m=", st2, " at2m=", Game.time_stage(), " creep_on=", Game.creep_on(), " hunters=", hn)
 	await _shot("n10_time")
+	get_tree().quit()
+
+
+## 점검: 떠나지 않는 혼 (이슈 #18) — 확률 · 혼 만들기 · 깃들이기 조건 · 화면
+func _soultest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	Game.p["level"] = 80
+	print("T skill order=", Game.SKILL_ORDER, " soul vals=", Game.SKILLS["soul"]["vals"], " pts0=", Game.skill_points())
+	for i in 5:
+		Game.skill_up("soul")
+	print("T soul rank=", Game.skill("soul"), " val=", Game.skill_val("soul"), " spent=", Game.skill_spent("soul", 5))
+	# 확률: 장비 5 + 룬 8칸을 끼고 2000번 죽기 → 평균 남는 수 (30%면 3.9)
+	var tot := 0
+	var runs := 2000
+	var eq0 := {}
+	for sl: String in ItemDB.GEAR_SLOTS:
+		eq0[sl] = ItemDB.make_gear(sl, 2, 5, Game.next_uid())
+	eq0["ring"] = ItemDB.make_ring("ring_beast", 2, Game.next_uid())
+	eq0["bag"] = ItemDB.make("bag_pouch", 0, 1, Game.next_uid())
+	var runes0: Array = []
+	for i in 8:
+		runes0.append(ItemDB.make_rune("rune_myeol", 0, Game.next_uid()))
+	for i in runs:
+		Game.p["equip"] = eq0.duplicate(true)
+		Game.p["runes"] = runes0.duplicate(true)
+		tot += Game._roll_souls().size()
+	print("T avg kept (13 worn, 30%)=", snappedf(float(tot) / runs, 0.01))
+	# 초심자 장비·가방은 혼이 안 된다
+	Game.soul_sure = true
+	Game.p["equip"] = {"helm": ItemDB.make_starter("starter_helm", Game.next_uid()), "bag": eq0["bag"].duplicate(true), "armor": eq0["armor"].duplicate(true)}
+	Game.p["runes"] = []
+	print("T starter/bag excluded: kept=", Game._roll_souls().map(func(x: Dictionary) -> String: return String(x["name"])))
+	# 실제로 죽기: 창고로 들어가나
+	Game.p["equip"] = eq0.duplicate(true)
+	Game.p["runes"] = [ItemDB.make_rune("rune_deung", 1, Game.next_uid()), ItemDB.make_rune("rune_yeong", 2, Game.next_uid())]
+	Game.p["stash"] = []
+	Game.p["bag"] = [ItemDB.random_junk(Game.next_uid())]
+	Game.start_raid("dungeon", 600.0)
+	var r := Game.die_in_raid()
+	Game.soul_sure = false
+	var st: Array = Game.p["stash"]
+	print("T died: kept=", r["souls_kept"], " stash=", st.size(), " bag=", (Game.p["bag"] as Array).size(), " equip=", (Game.p["equip"] as Dictionary).size(), " in_raid=", Game.in_raid())
+	print("T dialog text:\n", _souls_kept_text(r["souls_kept"]))
+	var s0: Dictionary = st[0]
+	print("T soul item=", s0["name"], " size=", ItemDB.size(s0), " sell=", ItemDB.sell_price(s0), " title=", ItemDB.title(s0), " icon=", ItemDB.icon(s0), " text=", ItemDB.stat_text(s0))
+	print("T equip soul blocked=", not Game.equip(int(s0["uid"]), "stash"))
+	# 깃들이기 조건
+	var helm_soul := {}
+	var rune_soul := {}
+	var ring_soul := {}
+	for it: Dictionary in st:
+		var of: Dictionary = ItemDB.soul_of(it)
+		if String(of["slot"]) == "helm": helm_soul = it
+		if String(of["base"]) == "rune_yeong": rune_soul = it
+		if String(of["slot"]) == "ring": ring_soul = it
+	var same := ItemDB.make_gear("helm", 2, 1, Game.next_uid())
+	var fits := [ItemDB.soul_fits(helm_soul, same), ItemDB.soul_fits(helm_soul, ItemDB.make_gear("helm", 1, 1, 1)), ItemDB.soul_fits(helm_soul, ItemDB.make_gear("armor", 2, 1, 1)),
+		ItemDB.soul_fits(helm_soul, ItemDB.make_starter("starter_helm", 1)), ItemDB.soul_fits(rune_soul, ItemDB.make_rune("rune_yeong", 2, 1)), ItemDB.soul_fits(rune_soul, ItemDB.make_rune("rune_myeol", 2, 1)),
+		ItemDB.soul_fits(rune_soul, ItemDB.make_rune("rune_yeong", 1, 1)), ItemDB.soul_fits(ring_soul, ItemDB.make_ring("ring_beast", 2, 1)), ItemDB.soul_fits(ring_soul, ItemDB.make_ring("ring_wind", 2, 1))]
+	print("T fits [같은 철 투구 T, 가죽 투구 F, 철 갑옷 F, 초심자 F, 같은 룬 T, 다른 종류 룬 F, 다른 등급 룬 F, 같은 반지 T, 다른 반지 F]=", fits)
+	# 깃들이기: 골드 모자람 → 실패 / 넉넉 → 성공, 수치 옮겨짐, 혼 없어짐, 골드 200 빠짐
+	Game.p["equip"]["helm"] = same
+	var before := "%s/%s" % [same["def"], same["hp"]]
+	Game.p["gold"] = 50
+	var poor := Game.soul_bind(int(helm_soul["uid"]), int(same["uid"]))
+	Game.p["gold"] = 500
+	var tg := Game.soul_targets(helm_soul)
+	var ok := Game.soul_bind(int(helm_soul["uid"]), int(same["uid"]))
+	var now: Dictionary = Game.p["equip"]["helm"]
+	var want: Dictionary = ItemDB.soul_of(helm_soul)
+	print("T bind poor=", poor, " targets=", tg.size(), " ok=", ok, " helm ", before, " → ", now["def"], "/", now["hp"], " (혼 ", want["def"], "/", want["hp"], ") ilvl=", now["ilvl"], " uid kept=", int(now["uid"]) == int(same["uid"]), " gold=", Game.p["gold"], " souls left=", Game.soul_items().size())
+	# 룬: 가방의 같은 룬에 → 능력 묶음째
+	var r2 := ItemDB.make_rune("rune_yeong", 2, Game.next_uid())
+	Game._place("bag", r2)
+	var ok2 := Game.soul_bind(int(rune_soul["uid"]), int(r2["uid"]))
+	var r2n: Dictionary = (Game.p["bag"] as Array)[Game.find_bag(int(r2["uid"]))]
+	print("T rune bind ok=", ok2, " opts=", r2n["opts"], " == ", ItemDB.soul_of(rune_soul)["opts"], " pos kept=", r2n.has("gx"), " gold=", Game.p["gold"])
+	# 화면
+	Game._place("stash", ItemDB.make_gear("armor", 2, 1, Game.next_uid()))
+	Game._place("stash", ItemDB.make_gear("gloves", 2, 1, Game.next_uid()))
+	hud.show_skills()
+	await _wait(0.3)
+	await _shot("soul_1_skills")
+	hud.show_lantern()
+	await _wait(0.3)
+	await _shot("soul_2_morkan")
+	hud.show_soul_bind()
+	await _wait(0.6)
+	await _shot("soul_3_bind")
+	hud.show_inventory(true)
+	await _wait(0.6)
+	await _shot("soul_4_stash")
 	get_tree().quit()

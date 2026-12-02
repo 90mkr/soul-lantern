@@ -336,6 +336,55 @@ static func random_ring(rarity: int, uid: int) -> Dictionary:
 			return make_ring(k, rarity, uid)
 	return make_ring("ring_beast", rarity, uid)
 
+# ───────── 혼 (12-02): 죽을 때 낀 장비·룬이 확률로 남긴 것. 낄 수 없고, 모르칸이 같은 장비에 깃들인다 ─────────
+## 원래 물건은 "of"에 통째로 들어 있다. 가방·창고에서는 1×1칸
+const SOUL_COLOR := Color(0.47, 0.71, 0.88)
+const SOUL_COST := [30, 80, 200]   # 혼 깃들이기 비용 (일반·고급·희귀, 골드)
+
+static func is_soul(it: Variant) -> bool:
+	return typeof(it) == TYPE_DICTIONARY and String((it as Dictionary).get("base", "")) == "soul"
+
+## 혼으로 남을 수 있는 물건: 투구·갑옷·장갑·신발·반지·룬 (가방·초심자 장비 제외)
+static func can_soul(it: Variant) -> bool:
+	if typeof(it) != TYPE_DICTIONARY or (it as Dictionary).is_empty() or is_soul(it) or is_starter(it):
+		return false
+	var d: Dictionary = it
+	return is_gear(d) or is_ring(d) or is_rune(d)
+
+static func make_soul(src: Dictionary, uid: int) -> Dictionary:
+	var of := src.duplicate(true)
+	for k: String in ["gx", "gy", "rot"]:
+		of.erase(k)
+	return {"uid": uid, "base": "soul", "name": "%s의 혼" % String(src["name"]), "slot": "material", "rarity": int(src.get("rarity", 0)), "ilvl": 1,
+		"atk": 0.0, "def": 0.0, "hp": 0.0, "of": of}
+
+static func soul_of(it: Dictionary) -> Dictionary:
+	return it.get("of", {})
+
+static func soul_cost(it: Dictionary) -> int:
+	return int(SOUL_COST[clampi(int(it.get("rarity", 0)), 0, 2)])
+
+## 이 혼을 그 물건에 깃들일 수 있나: 장비는 같은 부위 + 같은 재질 / 반지·룬은 같은 종류 + 같은 등급. 초심자 장비 불가
+static func soul_fits(soul: Dictionary, target: Variant) -> bool:
+	if not is_soul(soul) or not can_soul(target):
+		return false
+	var a: Dictionary = soul_of(soul)
+	var b: Dictionary = target
+	if String(a.get("slot", "")) != String(b.get("slot", "")) or int(a.get("rarity", 0)) != int(b.get("rarity", 0)):
+		return false
+	if is_ring(a) or is_rune(a):
+		return String(a.get("base", "")) == String(b.get("base", ""))
+	return true
+
+## 깃들인 뒤의 물건: 혼의 수치를 통째로 받고, 자리(uid·칸·돌림)만 받는 물건 것을 지킨다
+static func soul_apply(soul: Dictionary, target: Dictionary) -> Dictionary:
+	var n: Dictionary = soul_of(soul).duplicate(true)
+	n["uid"] = target["uid"]
+	for k: String in ["gx", "gy", "rot"]:
+		if target.has(k):
+			n[k] = target[k]
+	return n
+
 # ───────── 재료: 낄 수 없고, 은신처에서 쓰는 물건 ─────────
 ## 영혼 구슬: 소울 랜턴 4단계부터 각인에 들어가는 재료. 미궁에서만 나오고, 가지고 탈출해야 쓸 수 있다
 const ORB_COLOR := Color(0.78, 0.6, 1.0)
@@ -394,6 +443,8 @@ static func random_valuable(uid: int, good := 1.0) -> Dictionary:
 ## 돌리지 않았을 때의 크기
 static func base_size(it: Dictionary) -> Vector2i:
 	var b := String(it.get("base", ""))
+	if b == "soul":
+		return Vector2i(1, 1)
 	if RUNES.has(b):
 		return RUNE_SHAPES[clampi(int(it.get("rarity", 0)), 0, 2)]
 	if BASE_SIZE.has(b):
@@ -422,6 +473,8 @@ const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shiel
 	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
 
 static func icon(it: Dictionary) -> String:
+	if is_soul(it):
+		return icon(soul_of(it))
 	var rb := String(it.get("base", ""))
 	if RUNES.has(rb):
 		return "%s_%d" % [String(RUNES[rb]["icon"]), clampi(int(it.get("rarity", 0)), 0, 2)]
@@ -467,6 +520,11 @@ static func random_drop(ilvl: int, uncommon_chance: float, uid: int, rare_chance
 
 static func stat_text(it: Dictionary) -> String:
 	var parts: Array[String] = []
+	if is_soul(it):
+		for sp: String in stat_text(soul_of(it)).split("  ", false):
+			if not sp.begins_with("크기") and not sp.begins_with("같은 룬"):
+				parts.append(sp)
+		return "%s  ·  같은 %s에 깃들이면 이 수치를 그대로 받습니다 (모르칸 · %d골드)" % ["  ".join(parts), soul_target_text(it), soul_cost(it)]
 	if is_orb(it):
 		return "희귀 재료 · 소울 랜턴 7단계부터 필요  (가방·창고에 있으면 모르칸이 씀)"
 	if MATERIALS.has(String(it.get("base", ""))):
@@ -511,7 +569,16 @@ static func stat_text(it: Dictionary) -> String:
 	parts.append("크기 %d×%d" % [sz.x, sz.y])
 	return "  ".join(parts)
 
+## 깃들일 수 있는 물건을 글로 (예: 철 투구 / 고급 멸의 룬)
+static func soul_target_text(it: Dictionary) -> String:
+	var a: Dictionary = soul_of(it)
+	if is_gear(a):
+		return String(GEAR[String(a["slot"])]["names"][clampi(int(a.get("rarity", 0)), 0, 2)])
+	return "%s %s" % [RARITY_NAMES[clampi(int(a.get("rarity", 0)), 0, 2)], String(a.get("name", ""))]
+
 static func title(it: Dictionary) -> String:
+	if is_soul(it):
+		return "[혼] %s" % it["name"]
 	if is_material(it):
 		return "[재료] %s" % it["name"]
 	if is_junk(it):
@@ -521,6 +588,8 @@ static func title(it: Dictionary) -> String:
 	return "[%s] %s" % [RARITY_NAMES[clampi(int(it["rarity"]), 0, 2)], it["name"]]
 
 static func color(it: Dictionary) -> Color:
+	if is_soul(it):
+		return SOUL_COLOR
 	if is_orb(it):
 		return ORB_COLOR
 	return RARITY_COLORS[clampi(int(it["rarity"]), 0, 2)]
@@ -539,12 +608,14 @@ static func sell_price(it: Dictionary) -> int:
 	var ml := Engine.get_main_loop() as SceneTree
 	var g: Node = ml.root.get_node_or_null("Game") if ml else null
 	var k: float = g.call("sell_mult") if g else 1.0
-	if is_starter(it):
+	if is_starter(it) or is_soul(it):
 		return 1
 	return int(roundf(float(base_price(it)) * k))
 
 ## 물건 자체의 값 (흥정꾼 전). 상점에서 사는 값은 이것을 기준으로 한다
 static func base_price(it: Dictionary) -> int:
+	if is_soul(it):
+		return 1   # 혼: 팔면 1골드
 	if MATERIALS.has(String(it.get("base", ""))):
 		return int(MATERIALS[String(it["base"])]["price"]) * count(it)
 	if is_material(it):

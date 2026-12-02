@@ -154,6 +154,16 @@ static func tex(path: String) -> Texture2D:
 	_tex[path] = t
 	return t
 
+## 혼이 된 물건 그림용 재질 (푸른빛 + 비침 + 둘레 빛). 물건이 혼이 아니면 null
+static var _soul_mat: ShaderMaterial
+static func soul_mat(it: Dictionary) -> ShaderMaterial:
+	if not ItemDB.is_soul(it):
+		return null
+	if _soul_mat == null:
+		_soul_mat = ShaderMaterial.new()
+		_soul_mat.shader = load("res://scripts/ui/soul_icon.gdshader")
+	return _soul_mat
+
 ## 바닥·벽용 질감 재질. 세계 좌표 기준으로 반복해서 깐다.
 static func tex_mat(name: String, tint: Color, tile_m := 2.0, vcol := false) -> StandardMaterial3D:
 	var t := tex("tex/" + name)

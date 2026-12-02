@@ -260,6 +260,14 @@ func _diff(it: Dictionary, other: Dictionary) -> Array:
 ## 재료·잡동사니·영혼 구슬·귀중품: 줄을 나눠 보여 준다 (판매가는 맨 아래 한 번만)
 func _loot_lines(v: VBoxContainer, it: Dictionary) -> void:
 	var base := String(it.get("base", ""))
+	if ItemDB.is_soul(it):
+		# 혼: 간직한 수치 + 어디에 깃들일 수 있는지
+		for part: String in ItemDB.stat_text(ItemDB.soul_of(it)).split("  ", false):
+			if not part.begins_with("크기") and not part.begins_with("같은 룬"):
+				v.add_child(_para(part, C_TEXT))
+		v.add_child(_row("깃들일 곳", ItemDB.soul_target_text(it), ItemDB.SOUL_COLOR))
+		v.add_child(_para("은신처 모르칸의 「혼 깃들이기」 · %d골드. 받는 물건의 원래 수치는 사라집니다." % ItemDB.soul_cost(it), C_DIM))
+		return
 	if ItemDB.is_orb(it):
 		v.add_child(_row("쓰임", "소울 랜턴 7단계부터", C_TEXT))
 		v.add_child(_para("가방·창고에 있으면 모르칸이 강화 때 씁니다.", C_DIM))
@@ -299,6 +307,7 @@ func _icon_box(it: Dictionary) -> PanelContainer:
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		ic.custom_minimum_size = Vector2(44, 44)
+		ic.material = Art.soul_mat(it)
 		pc.add_child(ic)
 	return pc
 

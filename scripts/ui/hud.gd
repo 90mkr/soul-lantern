@@ -1652,6 +1652,8 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 	var edge := Color(0.3, 0.29, 0.27)
 	if has:
 		edge = ItemDB.color(it).darkened(0.25) if int(it.get("rarity", 0)) > 0 else Color(0.4, 0.38, 0.35)
+		if ItemDB.is_soul(it):
+			edge = ItemDB.SOUL_COLOR   # 혼은 푸른 테두리 (등급 색과 구분)
 	if on:
 		edge = Color(1.0, 0.92, 0.7)
 	var sb := _box(C_SLOT if has else C_SLOT_EMPTY, 9, edge, 0)
@@ -1674,6 +1676,7 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 				ic.pivot_offset = ic.size * 0.5
 				ic.rotation = float(int(it.get("rot", 0))) * PI * 0.5
 			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ic.material = Art.soul_mat(it)
 			b.add_child(ic)
 		else:
 			b.text = String(it["name"]).substr(0, 4)
@@ -2041,6 +2044,8 @@ func _quick(uid: int, src: String) -> void:
 				Game.to_stash(uid)
 			elif not ItemDB.is_loot_only(_find_any(uid, "bag")):
 				Game.equip(uid)
+			elif ItemDB.is_soul(_find_any(uid, "bag")):
+				add_log("혼은 낄 수 없습니다. 은신처 모르칸의 「혼 깃들이기」로 같은 장비에 옮겨 담으세요.", ItemDB.SOUL_COLOR)
 			elif ItemDB.is_material(_find_any(uid, "bag")):
 				add_log("영혼 구슬은 낄 수 없습니다. 은신처 모르칸이 각인 재료로 씁니다.", ItemDB.ORB_COLOR)
 			else:
@@ -2081,6 +2086,7 @@ func _drag_fill(it: Dictionary, off: Vector2) -> void:
 		ic.pivot_offset = ic.size * 0.5
 		ic.rotation = float(int(it.get("rot", 0))) * PI * 0.5
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.material = Art.soul_mat(it)
 		pn.add_child(ic)
 
 func _drag_get(at: Vector2, b: Button, it: Dictionary, src: String) -> Variant:
@@ -2501,7 +2507,9 @@ func _show_inv() -> void:
 		detail.add_theme_color_override("font_color", C_DIM)
 	else:
 		var line2 := "빈 칸을 누르면 그 자리로 옮깁니다."
-		if ItemDB.is_material(sel):
+		if ItemDB.is_soul(sel):
+			line2 = "모르칸의 「혼 깃들이기」로 같은 %s에 옮겨 담습니다. (%d골드)" % [ItemDB.soul_target_text(sel), ItemDB.soul_cost(sel)]
+		elif ItemDB.is_material(sel):
 			line2 = "모르칸에게 가져가는 재료입니다. 창고·가방에 있으면 바로 씁니다."
 		elif ItemDB.is_valuable(sel):
 			line2 = "상인에게 팔아 골드로 바꾸는 물건입니다."
@@ -3399,6 +3407,12 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 			cb.disabled = not Game.can_craft(kind)
 			cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cr.add_child(cb)
+		var n_soul := Game.soul_items().size()
+		var sbn := _btn("혼 깃들이기  (혼 %d개)" % n_soul, show_soul_bind, 0)
+		sbn.add_theme_font_size_override("font_size", 13)
+		sbn.custom_minimum_size = Vector2(0, 38)
+		sbn.add_theme_color_override("font_color", ItemDB.SOUL_COLOR.lightened(0.25))
+		cr.add_child(sbn)
 		var gl2 := Label.new()
 		gl2.text = "골드 %s" % _comma(int(Game.p["gold"]))
 		gl2.add_theme_font_size_override("font_size", 14)
@@ -3453,6 +3467,164 @@ func _soul_effect_text(id: String, n: int) -> String:
 		var gv := float(d[gk]) * k
 		gp.append("%s %s" % [String(gi["label"]), (String(gi["fmt"]) % int(roundf(gv))) if gk == "hp" else (String(gi["fmt"]) % gv)])
 	return " · ".join(gp) if not gp.is_empty() else "-"
+
+# ───────── 혼 깃들이기 (12-02, 이슈 #18): 죽을 때 남은 혼의 수치를 같은 장비·룬에 옮겨 담는다 ─────────
+var _sb_soul := -1
+const SRC_NAMES := {"equip": "착용 중", "rune": "룬 판", "bag": "가방", "stash": "창고"}
+
+func _soul_row(it: Dictionary, title: String, sub: String, on: bool, fn: Callable, soul_look: bool) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(0, 64)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var edge := Color(1.0, 0.92, 0.7) if on else (ItemDB.SOUL_COLOR.darkened(0.3) if soul_look else Color(0.3, 0.29, 0.27))
+	var sb := _box(Color(0.13, 0.15, 0.19) if on else C_SLOT, 6, edge, 8)
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(stn, sb)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	var ic := TextureRect.new()
+	ic.texture = Art.tex("icons/" + ItemDB.icon(it))
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.custom_minimum_size = Vector2(46, 46)
+	ic.material = Art.soul_mat(it)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(ic)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 1)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(tv)
+	var a := Label.new()
+	a.text = title
+	a.add_theme_font_override("font", font_b)
+	a.add_theme_font_size_override("font_size", 15)
+	a.add_theme_color_override("font_color", ItemDB.color(it))
+	tv.add_child(a)
+	var d := Label.new()
+	d.text = sub
+	d.add_theme_font_size_override("font_size", 12)
+	d.add_theme_color_override("font_color", C_DIM)
+	d.clip_text = true
+	tv.add_child(d)
+	b.pressed.connect(fn)
+	return b
+
+## 수치만 한 줄로 (크기·안내 글은 뺀다)
+func _soul_stats(it: Dictionary) -> String:
+	var out: Array[String] = []
+	for part: String in ItemDB.stat_text(it).split("  ", false):
+		if not part.begins_with("크기") and not part.begins_with("같은 룬") and not part.begins_with("초심자"):
+			out.append(part.get_slice(":", 0) if it.has("sp") and part == String(ItemDB.RING_SPECIALS.get(String(it["sp"]), "")) else part)
+	return " · ".join(out)
+
+func show_soul_bind() -> void:
+	var souls := Game.soul_items()
+	var sel := {}
+	for s: Dictionary in souls:
+		if int(s["uid"]) == _sb_soul:
+			sel = s
+	if sel.is_empty() and not souls.is_empty():
+		sel = souls[0]
+		_sb_soul = int(sel["uid"])
+	var pv := _panel("혼 깃들이기  ·  영혼 제련사 모르칸", 900)
+	var vb: VBoxContainer = pv[1]
+	var sub := Label.new()
+	sub.text = "죽을 때 랜턴에 남은 혼을 같은 장비에 깃들이면, 혼이 간직한 수치를 그대로 받습니다.\n장비는 같은 부위 + 같은 재질, 반지·룬은 같은 종류 + 같은 등급 · 초심자 장비에는 안 됩니다 · 받는 물건의 원래 수치는 사라집니다."
+	sub.add_theme_font_size_override("font_size", 13)
+	sub.add_theme_color_override("font_color", C_DIM)
+	vb.add_child(sub)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	vb.add_child(hb)
+	for side in 2:
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 6)
+		hb.add_child(col)
+		var hd := Label.new()
+		hd.add_theme_font_override("font", font_b)
+		hd.add_theme_font_size_override("font_size", 15)
+		hd.add_theme_color_override("font_color", ItemDB.SOUL_COLOR.lightened(0.2) if side == 0 else Color(0.86, 0.72, 0.4))
+		col.add_child(hd)
+		var sc := ScrollContainer.new()
+		sc.custom_minimum_size = Vector2(0, 340)
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		col.add_child(sc)
+		var lv := VBoxContainer.new()
+		lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lv.add_theme_constant_override("separation", 6)
+		sc.add_child(lv)
+		if side == 0:
+			hd.text = "가진 혼  %d개" % souls.size()
+			if souls.is_empty():
+				var e := Label.new()
+				e.text = "가진 혼이 없습니다.\n교관에게서 메인 능력 「떠나지 않는 혼」을 올리면,\n죽을 때 낀 장비·룬이 확률로 혼이 되어 창고에 남습니다."
+				e.add_theme_font_size_override("font_size", 13)
+				e.add_theme_color_override("font_color", C_DIM)
+				lv.add_child(e)
+			for s2: Dictionary in souls:
+				lv.add_child(_soul_row(s2, String(s2["name"]), _soul_stats(ItemDB.soul_of(s2)), int(s2["uid"]) == _sb_soul, _sb_pick.bind(int(s2["uid"])), true))
+		else:
+			var tg: Array = Game.soul_targets(sel) if not sel.is_empty() else []
+			hd.text = "깃들일 물건" if sel.is_empty() else "깃들일 물건  ·  %s  (%d골드)" % [ItemDB.soul_target_text(sel), ItemDB.soul_cost(sel)]
+			if not sel.is_empty() and tg.is_empty():
+				var e2 := Label.new()
+				e2.text = "깃들일 수 있는 %s이(가) 없습니다.\n미궁에서 같은 물건을 구해 오세요. (낀 것·가방·창고에서 찾습니다)" % ItemDB.soul_target_text(sel)
+				e2.add_theme_font_size_override("font_size", 13)
+				e2.add_theme_color_override("font_color", C_DIM)
+				lv.add_child(e2)
+			var poor := not sel.is_empty() and int(Game.p["gold"]) < ItemDB.soul_cost(sel)
+			for t: Dictionary in tg:
+				var ti: Dictionary = t["item"]
+				var rb := _soul_row(ti, "%s  ·  %s" % [String(ti["name"]), String(SRC_NAMES[String(t["src"])])], "지금  " + _soul_stats(ti), false, _sb_bind.bind(int(sel["uid"]), int(ti["uid"])), false)
+				rb.disabled = poor
+				lv.add_child(rb)
+	var bot := HBoxContainer.new()
+	bot.add_theme_constant_override("separation", 14)
+	vb.add_child(bot)
+	var mk := Label.new()
+	if souls.is_empty():
+		mk.text = "모르칸: 붙잡아 온 혼이 없군. 랜턴이 약해서야."
+	elif not sel.is_empty() and int(Game.p["gold"]) < ItemDB.soul_cost(sel):
+		mk.text = "모르칸: 혼은 공짜로 옮겨 가지 않아. 골드를 더 가져오게."
+	else:
+		mk.text = "모르칸: 깃들일 물건을 고르게. 한번 옮긴 혼은 되돌릴 수 없네."
+	mk.add_theme_font_size_override("font_size", 14)
+	mk.add_theme_color_override("font_color", Color(0.85, 0.8, 0.95))
+	mk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot.add_child(mk)
+	var gl := Label.new()
+	gl.text = "골드 %s" % _comma(int(Game.p["gold"]))
+	gl.add_theme_font_size_override("font_size", 14)
+	gl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	bot.add_child(gl)
+	bot.add_child(_btn("돌아가기", show_lantern, 120))
+	_open_modal(pv[0], "soul_bind")
+
+func _sb_pick(uid: int) -> void:
+	_sb_soul = uid
+	main.sfx.play("item", -8.0, 1.1)
+	show_soul_bind()
+
+func _sb_bind(soul_uid: int, target_uid: int) -> void:
+	var nm := ""
+	var cost := 0
+	for s: Dictionary in Game.soul_items():
+		if int(s["uid"]) == soul_uid:
+			nm = String(ItemDB.soul_of(s).get("name", ""))
+			cost = ItemDB.soul_cost(s)
+	if Game.soul_bind(soul_uid, target_uid):
+		main.sfx.play("levelup", -4.0, 1.3)
+		Game.message.emit("혼이 새 %s에 깃들었습니다. (%d골드)" % [nm, cost], ItemDB.SOUL_COLOR.lightened(0.2))
+		if main.player:
+			main.player.rebuild_visual()
+	show_soul_bind()
 
 func _craft(kind: String) -> void:
 	if Game.craft(kind):

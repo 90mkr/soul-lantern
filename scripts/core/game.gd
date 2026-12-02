@@ -29,13 +29,14 @@ func bag_rows() -> int:
 ## vals: 단계별 「누적」 효과 / cost: 그 단계를 찍는 데 드는 포인트
 ## (예전 넉넉한 가방·비상 물약·빠른 손·행운·배움은 없앰 — 옛 저장은 포인트를 전부 돌려준다)
 const SKILLS_VERSION := 2
-const SKILL_ORDER := ["oil", "herb", "bargain", "light", "swift", "reroll"]
+const SKILL_ORDER := ["oil", "herb", "bargain", "light", "swift", "reroll", "soul"]
 const SKILLS := {
 	"oil": {"name": "기름통", "desc": "랜턴 기름", "fmt": "+%s초", "vals": [15, 45, 90, 150, 240], "cost": [1, 2, 3, 3, 3]},
 	"herb": {"name": "약초 지식", "desc": "물약 회복량 (기본 45%)", "fmt": "+%s%%", "vals": [3, 8, 15, 24, 35], "cost": [1, 2, 3, 3, 3]},
 	"bargain": {"name": "흥정꾼", "desc": "상인에게 파는 값", "fmt": "+%s%%", "vals": [2, 5, 9, 14, 20], "cost": [1, 2, 3, 3, 3]},
 	"light": {"name": "밝은 랜턴", "desc": "내 둘레 빛 거리 (기본 7m)", "fmt": "+%sm", "vals": [0.2, 0.5, 1.0, 1.6, 2.4], "cost": [1, 2, 3, 3, 3]},
 	"swift": {"name": "날랜 걸음", "desc": "이동 속도", "fmt": "+%s%%", "vals": [2, 4, 7, 11, 15], "cost": [1, 2, 3, 3, 3]},
+	"soul": {"name": "떠나지 않는 혼", "desc": "죽을 때 낀 장비·룬이 혼으로 남을 확률 (하나마다 따로)", "fmt": "%s%%", "vals": [5, 10, 16, 23, 30], "cost": [1, 2, 3, 3, 3]},   # (12-02) 이슈 #18
 	"reroll": {"name": "다시 뽑기", "desc": "미궁 능력 다시 뽑기 (기본 판마다 1회)", "fmt": "+%s회", "vals": [1, 2, 4], "cost": [1, 2, 3]},
 }
 ## (12-02) 안전 주머니는 없앴다. 옛 저장의 칸 이름 (옮기기용)
@@ -1482,16 +1483,107 @@ func die_in_raid(exp_penalty := true) -> Dictionary:
 	var loss := exp_need() * 0.1 if exp_penalty else 0.0   # 이번 출격 경험치는 못 얻고, 다음 레벨까지의 10%를 더 잃는다 (포기는 빼 줌)
 	p["exp"] = maxf(0.0, before - loss)
 	r["lost_exp"] = roundf(before - float(p["exp"]))
+	var kept := _roll_souls()   # (12-02) 떠나지 않는 혼: 낀 장비·룬마다 따로 확률
 	p["bag"] = []
 	p["equip"] = {}
 	p["runes"] = []
 	p["potions"] = 0
+	# 혼은 창고로 바로. 창고가 꽉 차면 (방금 비운) 가방에 둔다
+	var names: Array = []
+	for sl: Dictionary in kept:
+		if not _place("stash", sl):
+			_place("bag", sl)
+		names.append(String(sl["name"]))
+	r["souls_kept"] = names
 	_give_basic_gear()
 	p["hp"] = max_hp()
 	raid = {"active": false}
 	save()
 	changed.emit()
 	return r
+
+## 죽는 순간 낀 장비(가방·초심자 장비 제외)와 룬 판의 룬마다 따로 굴려, 남은 것을 혼으로 만든다
+var soul_sure := false   # 점검용: 켜면 전부 남는다
+func _roll_souls() -> Array:
+	var out: Array = []
+	var ch := skill_val("soul") * 0.01
+	if ch <= 0.0 and not soul_sure:
+		return out
+	var worn: Array = (p["equip"] as Dictionary).values() + (p.get("runes", []) as Array)
+	for it: Variant in worn:
+		if ItemDB.can_soul(it) and (soul_sure or randf() < ch):
+			out.append(ItemDB.make_soul(it, next_uid()))
+	return out
+
+## 가진 혼 전부 (창고 → 가방 순서)
+func soul_items() -> Array:
+	var out: Array = []
+	for src: String in ["stash", "bag"]:
+		for it: Dictionary in _list(src):
+			if ItemDB.is_soul(it):
+				out.append(it)
+	return out
+
+## 이 혼을 깃들일 수 있는 물건들 [{item, src}] — 낀 것 · 룬 판 · 가방 · 창고
+func soul_targets(soul: Dictionary) -> Array:
+	var out: Array = []
+	for k: String in (p["equip"] as Dictionary):
+		var e: Variant = p["equip"][k]
+		if ItemDB.soul_fits(soul, e):
+			out.append({"item": e, "src": "equip"})
+	for src: String in ["rune", "bag", "stash"]:
+		for it: Dictionary in _list(src):
+			if ItemDB.soul_fits(soul, it):
+				out.append({"item": it, "src": src})
+	return out
+
+func _find_soul(uid: int) -> Array:
+	for src: String in ["stash", "bag"]:
+		var l := _list(src)
+		for i in l.size():
+			if int(l[i]["uid"]) == uid and ItemDB.is_soul(l[i]):
+				return [l, i]
+	return []
+
+## 혼 깃들이기 (모르칸): 100% 성공. 받는 물건의 원래 수치는 사라지고, 혼은 없어진다
+func soul_bind(soul_uid: int, target_uid: int) -> bool:
+	if in_raid():
+		return false
+	var f := _find_soul(soul_uid)
+	if f.is_empty():
+		return false
+	var soul: Dictionary = (f[0] as Array)[int(f[1])]
+	var cost := ItemDB.soul_cost(soul)
+	if int(p["gold"]) < cost:
+		message.emit("골드가 모자랍니다. (혼 깃들이기 %d골드)" % cost, Color(1, 0.6, 0.5))
+		return false
+	var done := false
+	var eq: Dictionary = p["equip"]
+	for k: String in eq:
+		var e: Variant = eq[k]
+		if typeof(e) == TYPE_DICTIONARY and int((e as Dictionary).get("uid", -1)) == target_uid and ItemDB.soul_fits(soul, e):
+			eq[k] = ItemDB.soul_apply(soul, e)
+			done = true
+			break
+	if not done:
+		for src: String in ["rune", "bag", "stash"]:
+			var l := _list(src)
+			for i in l.size():
+				if int(l[i]["uid"]) == target_uid and ItemDB.soul_fits(soul, l[i]):
+					l[i] = ItemDB.soul_apply(soul, l[i])
+					done = true
+					break
+			if done:
+				break
+	if not done:
+		return false
+	f = _find_soul(soul_uid)   # 같은 칸판에서 자리가 바뀌지는 않지만 안전하게 다시 찾는다
+	(f[0] as Array).remove_at(int(f[1]))
+	p["gold"] = int(p["gold"]) - cost
+	p["hp"] = minf(float(p["hp"]), max_hp())
+	save()
+	changed.emit()
+	return true
 
 ## (12-02) 죽으면 맨몸 — 잡화점에서 초심자 장비를 사 입는다 (예전 이름 유지)
 func _give_basic_gear() -> void:
@@ -1843,7 +1935,9 @@ func equip(uid: int, src := "bag", _target_slot := "") -> bool:
 	var eq: Dictionary = p["equip"]
 	var slot: String = it["slot"]
 	if not ItemDB.SLOTS.has(slot):
-		if ItemDB.is_material(it):
+		if ItemDB.is_soul(it):
+			message.emit("%s은 낄 수 없습니다. 은신처 모르칸에게 가져가 같은 %s에 깃들이세요." % [String(it["name"]), ItemDB.soul_target_text(it)], ItemDB.SOUL_COLOR)
+		elif ItemDB.is_material(it):
 			message.emit("%s은(는) 낄 수 없습니다. 은신처 모르칸에게 가져가면 각인 재료로 씁니다." % String(it["name"]), ItemDB.ORB_COLOR)
 		else:
 			message.emit("%s은(는) 낄 수 없습니다. 상인에게 팔면 골드가 됩니다." % String(it["name"]), Color(1.0, 0.85, 0.4))
