@@ -141,7 +141,7 @@ func basic() -> void:
 		pl.vis.play_combo(step, t_hit, chain)
 	else:
 		pl.vis.play_attack(t_hit)
-	pl.main.sfx.play("mage_bolt", -5.0 if step < 2 else -2.0, 0.92 if step == 2 else 1.0)
+	pl.main.sfx.play("wave", -9.0, 1.5 + 0.12 * step)
 	pl._after(t_hit, _fire_basic.bind(dir, tgt, step))
 
 func _fire_basic(dir: Vector3, tgt: Variant, step: int) -> void:
@@ -192,7 +192,7 @@ func _cast_q(em: float, emp: bool) -> void:
 	pl.facing = dir
 	pl.lock_t = 0.32
 	pl.vis.play_attack(0.18)
-	pl.main.sfx.play("mage_shard", -1.0)
+	pl.main.sfx.play("wave", -4.0, 1.25)
 	var n := 5 if emp else 3
 	var order := [1, 0, 2] if n == 3 else [2, 1, 3, 0, 4]
 	var hand := _hand(dir)
@@ -224,7 +224,7 @@ func _cast_w(em: float, emp: bool) -> void:
 	pl.facing = dir
 	pl.lock_t = 0.24
 	pl.vis.play_attack(0.12)
-	pl.main.sfx.play("mage_orb", -2.0)
+	pl.main.sfx.play("charge", -6.0, 1.6)
 	var hand := _hand(dir)
 	fx.glow(hand, VIO, 1.1, 0.24)
 	fx.star(hand, 1.0, 0.16, PALE, false)
@@ -252,7 +252,7 @@ func _cast_e(em: float, emp: bool) -> void:
 	pl.lock_t = 0.18
 	pl.lunge = Vector3.ZERO
 	pl.main.move_path.clear()
-	pl.main.sfx.play("mage_blink", -2.0)
+	pl.main.sfx.play("dash", -2.0, 1.35)
 	# 떠나는 자리: 틈이 벌어지고 먹 자국·인장이 남는다
 	fx.rift(origin, 2.5, 0.46)
 	fx.seal(origin, 1.1, 0.8, 2)
@@ -314,7 +314,7 @@ func _cast_r(em: float, emp: bool) -> void:
 		pl.facing = to.normalized()
 	pl.lock_t = 0.6
 	pl.vis.play_attack(0.3)
-	pl.main.sfx.play("mage_circle", -4.0)
+	pl.main.sfx.play("charge", -2.0, 0.8)
 	fx.glow(pl.position + Vector3(0, 2.0, 0), VIO, 1.8, 0.45)
 	fx.star(pl.position + Vector3(0, 1.9, 0), 1.3, 0.2, PALE, false)
 	var nodes: Array = []
@@ -363,7 +363,8 @@ func _cast_r(em: float, emp: bool) -> void:
 func _r_boom(pt: Vector3, r: float, em: float, nodes: Array) -> void:
 	if pl.zone == null:
 		return
-	pl.main.sfx.play("mage_boom", -1.0)
+	pl.main.sfx.play("explosion", -1.0, 0.85)
+	pl.main.sfx.play("awaken", -6.0, 1.3)
 	pl.main.add_shake(0.55)
 	pl.main.hitstop(0.09)
 	fx.pillar(pt, r * 0.5, 12.0, 0.5)
@@ -412,7 +413,7 @@ func mark(m: Monster) -> void:
 	marks[m] = {"t": MARK_SEC, "node": node}
 	fx.stamp(_head(m), 1.0, 0.3, 0)
 	fx.seal(m.position, 0.8, 0.5, 0, 0.8)
-	pl.main.sfx.play("rune_set", -12.0, 1.5)
+	pl.main.sfx.play("rune_set", -10.0, 1.5)
 
 func _unmark(m: Variant) -> void:
 	if not marks.has(m):
@@ -560,7 +561,6 @@ func _impact(b: Dictionary, m: Monster) -> void:
 	elif kind == "orb":
 		var at: Vector3 = _flat(m.position) if m else _flat(b["pos"])
 		fx.burst(at, 2.6, 1.5)
-		pl.main.sfx.play("mage_mark", -1.0)
 		fx.seal(at, 1.6, 1.0, 0)
 		fx.stamp(at + Vector3(0, 1.0, 0), 1.3, 0.3, 0, false)
 		fx.glyph_bits(at + Vector3(0, 0.9, 0), 4, 1.3)
@@ -633,7 +633,7 @@ func _update_orbit(delta: float) -> void:
 		var pp := _orbit_pos(n - 1)
 		fx.stamp(pp, 1.3, 0.36, n - 1)
 		fx.star(pp, 1.3, 0.2, CORE, false)
-		pl.main.sfx.play("mage_rune", -3.0)
+		pl.main.sfx.play("rune_set", -8.0, 1.3)
 	orbit_n = n
 	# 해방 중: 발밑에 마법진이 돈다
 	if awk:

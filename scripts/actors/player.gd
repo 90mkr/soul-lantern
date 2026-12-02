@@ -395,7 +395,7 @@ func _try_awaken() -> void:
 		orbs = 0.0
 		awaken_t = 10.0
 		invuln = 0.6
-		main.sfx.play("mage_unleash" if is_mage() else "awaken")
+		main.sfx.play("awaken")
 		main.hitstop(0.12)
 		main.fx_ring(position, 5.0, Color(0.67, 0.46, 1.0, 0.7) if is_mage() else Color(0.5, 0.8, 1.0, 0.7), 0.5)
 		main.add_shake(0.3)
@@ -410,7 +410,7 @@ func _try_awaken() -> void:
 	elif orbs >= 1.0 and not empower:
 		orbs -= 1.0
 		empower = true
-		main.sfx.play("mage_empower" if is_mage() else "empower")
+		main.sfx.play("empower")
 		main.add_floater(position + Vector3(0, 1.9, 0), "다음 기술 강화", Color(0.78, 0.66, 1.0) if is_mage() else Color(0.55, 0.85, 1.0), false)
 		if is_mage() and kit:
 			kit.on_empower()
@@ -420,10 +420,7 @@ func _awaken_finish() -> void:
 		kit.on_awaken_end()
 	main.fx_ring(position, 4.8, Color(0.72, 0.55, 1.0, 0.8) if is_mage() else Color(0.6, 0.85, 1.0, 0.8), 0.45)
 	main.add_shake(0.4)
-	if is_mage():
-		main.sfx.play("mage_mark", 0.0, 0.8)
-	else:
-		main.sfx.play("slam", -2.0, 1.3)
+	main.sfx.play("slam", -2.0, 1.3)
 	main.hit_circle(position, 4.8, 3.0, 0.5, 8.0)
 	refresh_light()
 
