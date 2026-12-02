@@ -106,10 +106,10 @@ static func draw_status(h: Hud, hpk: float) -> void:
 		_icon(h, "ui/hud_ic_gold", Vector2(20, 104), 22)
 		h._txt(Vector2(46, 122), h._comma(int(Game.p["gold"])), 17, Color(1.0, 0.85, 0.4), 0, true, 4)
 
-## 위 가운데: 미궁 시간 (= 랜턴 기름). (12-02 19:44 팀장님 아이디어) 원래의 푸른빛 + 혼 아이콘이 점점 떨어지는 식
-## 가안 1(기본): 푸른 막대 끝을 혼이 타고 점점 물러난다 / 가안 2(--oilb): 혼 하나 = 2분, 하나씩 꺼지며 떨어진다
-## 두 가안 모두 2분 남으면(달라붙는 혼령) 보랏빛. 팀장님이 고르면 안 쓰는 쪽은 지운다
-static var _oil_b := -1
+## 위 가운데: 미궁 시간 (= 랜턴 기름). (12-02 19:44 팀장님 아이디어 → 19:54 가안 2로 결정)
+## 원래의 푸른빛 + 혼 아이콘이 점점 떨어지는 식: 혼 하나 = 2분, 오른쪽부터 하나씩 작아지고 흐려지다 떨어진다.
+## 마지막 하나(남은 2분 = 달라붙는 혼령)는 보랏빛. 남은 시간 글자는 오른쪽에.
+const HON_STEP := 120.0   # 혼 하나가 버티는 시간(초) — TIME_STAGES 의 2분 기믹과 같은 값
 static func draw_oil(h: Hud) -> void:
 	var cx := h.size.x * 0.5
 	var oil := float(Game.raid.get("oil", 0.0))
@@ -117,49 +117,13 @@ static func draw_oil(h: Hud) -> void:
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
 		h._txt(Vector2(cx, 74), "랜턴이 꺼졌다 · 어서 탈출하라", 17, Color(1.0, 0.4, 0.35, 0.6 + 0.4 * pulse), 1, true, 4)
 		return
-	if _oil_b < 0:
-		_oil_b = 1 if OS.get_cmdline_user_args().has("--oilb") else 0
 	var om := maxf(1.0, float(Game.raid.get("oil_max", 1.0)))
 	var low: bool = Game.time_stage() > 0
 	var tms := float(Time.get_ticks_msec())
 	var oc := C_TIME
 	if low:
 		oc = SOUL.lerp(Color(0.92, 0.82, 1.0), (0.5 + 0.5 * sin(tms * 0.006)) * 0.35)
-	if _oil_b == 1:
-		_oil_hons(h, cx, oil, om, low, oc, tms)
-	else:
-		_oil_bar(h, cx, oil, om, low, oc, tms)
-
-static func _time_text(h: Hud, pos: Vector2, oil: float, c: Color) -> void:
-	h._txt(pos, "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, c, 0, true, 3)
-
-## 가안 1: 푸른 막대 240×10 + 막대 끝을 타고 물러나는 혼 (높이 30, 살짝 떠다님)
-static func _oil_bar(h: Hud, cx: float, oil: float, om: float, low: bool, oc: Color, tms: float) -> void:
-	var k := clampf(oil / om, 0.0, 1.0)
-	var bw := 240.0
-	var bx := cx - bw * 0.5 - 22.0
-	var by := 64.0
-	bar(h, Rect2(bx, by, bw, 10), k, oc)
-	# 랜턴 시간 기믹 눈금 (2분): 지난 것은 보랏빛
-	for ti in Game.TIME_STAGES.size():
-		var at := float(Game.TIME_STAGES[ti]["at"])
-		if at < om:
-			var tx := bx + bw * at / om
-			h.draw_line(Vector2(tx, by - 4), Vector2(tx, by + 14), Color(SOUL, 0.95) if Game.time_stage() > ti else Color(TXT, 0.7), 2.0)
-	# 혼: 막대가 줄어드는 끝에 얹혀 점점 물러난다
-	var ex := bx + bw * k
-	var hs := 30.0
-	var bob := sin(tms * 0.004) * 1.5
-	h.draw_circle(Vector2(ex, by + 2.0), 14.0, Color(oc, 0.13))
-	var ht: Texture2D = Art.tex("ui/hud_ic_soul" if low else "ui/hud_ic_hon")
-	if ht != null:
-		h.draw_texture_rect(ht, Rect2(ex - hs * 0.5, by + 13.0 - hs + bob, hs, hs), false)
-	_time_text(h, Vector2(bx + bw + 22.0, by + 11.0), oil, oc)
-
-## 가안 2: 혼 하나 = 2분. 오른쪽부터 하나씩 작아지고 흐려지다 떨어진다. 마지막 하나(2분)는 보랏빛
-const HON_STEP := 120.0
-static func _oil_hons(h: Hud, cx: float, oil: float, om: float, low: bool, oc: Color, tms: float) -> void:
-	var n := clampi(int(ceil(om / HON_STEP)), 1, 12)
+	var n := clampi(int(ceil(maxf(om, oil) / HON_STEP)), 1, 12)
 	var step := 27.0
 	var hs := 26.0
 	var total := n * step
@@ -195,7 +159,7 @@ static func _oil_hons(h: Hud, cx: float, oil: float, om: float, low: bool, oc: C
 		if t != null:
 			var sz := hs * sc
 			h.draw_texture_rect(t, Rect2(c.x - sz * 0.5, c.y + 8.0 - sz + drop + bob, sz, sz), false, Color(1, 1, 1, al))
-	_time_text(h, Vector2(x0 + total + 10.0, yc + 10.0), oil, oc)
+	h._txt(Vector2(x0 + total + 10.0, yc + 10.0), "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, oc, 0, true, 3)
 
 ## 조작 안내: 가죽 쪽지 (폭 260 · 글자 13)
 static func leather_box() -> StyleBox:
@@ -300,8 +264,8 @@ static func leather_style(h: Hud, b: Button, fsize: int) -> void:
 	b.add_theme_color_override("font_hover_color", Color(1.0, 0.92, 0.75))
 	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.92, 0.75))
 
-## 놋쇠 이름판 꾸밈 (「능력 고르기」 단추)
-static func brass_style(h: Hud, b: Button, fsize: int) -> void:
+## 놋쇠 판 단추 꾸밈 (「능력 고르기」 이름판 · 창의 주 단추)
+static func brass_style(h: Hud, b: Button, fsize: int, padx := 10, pad_top := 3, pad_bottom := 3) -> void:
 	b.add_theme_font_override("font", h.font_b)
 	b.add_theme_font_size_override("font_size", fsize)
 	for stn: String in ["normal", "hover", "pressed"]:
@@ -309,11 +273,127 @@ static func brass_style(h: Hud, b: Button, fsize: int) -> void:
 		sb.bg_color = BRASS if stn == "normal" else BRASS_HI
 		sb.border_color = BRASS_DK
 		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(4)
-		sb.content_margin_left = 10
-		sb.content_margin_right = 10
-		sb.content_margin_top = 3
-		sb.content_margin_bottom = 3
+		sb.set_corner_radius_all(4 if padx <= 10 else 8)
+		sb.content_margin_left = padx
+		sb.content_margin_right = padx
+		sb.content_margin_top = pad_top
+		sb.content_margin_bottom = pad_bottom
 		b.add_theme_stylebox_override(stn, sb)
-	for cn: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+	for cn: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(cn, INK)
+
+# ───────── 글 창: 가죽 판 (화면 개편 2단계) ─────────
+const TITLE := Color(0.97, 0.87, 0.66)        # 가죽 창 제목 (밝은 갈색)
+static var _ltheme: Theme
+
+## 가죽 창 안에서 쓰는 꾸밈 묶음: 창 바탕 = 늘어나는 가죽 판, 단추 = 가죽 단추(상점과 같은 색), 글자 = 따뜻한 흰색
+static func leather_theme(_h: Hud) -> Theme:
+	if _ltheme != null:
+		return _ltheme
+	var th := Theme.new()
+	var t: Texture2D = Art.tex("ui/ui_leather")
+	if t != null:
+		var sbt := StyleBoxTexture.new()
+		sbt.texture = t
+		sbt.set_texture_margin_all(30.0)
+		sbt.content_margin_left = 36
+		sbt.content_margin_right = 36
+		sbt.content_margin_top = 28
+		sbt.content_margin_bottom = 34
+		th.set_stylebox("panel", "PanelContainer", sbt)
+	else:
+		var fb := StyleBoxFlat.new()
+		fb.bg_color = Color(0.2, 0.13, 0.09, 0.98)
+		fb.border_color = BRASS_LINE
+		fb.set_border_width_all(1)
+		fb.set_corner_radius_all(8)
+		fb.set_content_margin_all(26)
+		th.set_stylebox("panel", "PanelContainer", fb)
+	for st: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.22, 0.14, 0.09, 0.96)
+		sb.border_color = BRASS_LINE
+		if st == "hover":
+			sb.bg_color = Color(0.32, 0.21, 0.13, 0.98)
+		elif st == "pressed":
+			sb.bg_color = Color(0.38, 0.26, 0.15, 0.98)
+		elif st == "disabled":
+			sb.bg_color = Color(0.16, 0.11, 0.08, 0.8)
+			sb.border_color = Color(0.35, 0.26, 0.18)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(8)
+		sb.content_margin_left = 18
+		sb.content_margin_right = 18
+		sb.content_margin_top = 9
+		sb.content_margin_bottom = 9
+		if st == "focus":
+			sb.draw_center = false
+			sb.border_color = Color(BRASS_HI, 0.75)
+		th.set_stylebox(st, "Button", sb)
+	th.set_color("font_color", "Button", Color(0.92, 0.80, 0.60))
+	th.set_color("font_hover_color", "Button", Color(1.0, 0.92, 0.75))
+	th.set_color("font_pressed_color", "Button", Color(1.0, 0.92, 0.75))
+	th.set_color("font_focus_color", "Button", Color(1.0, 0.92, 0.75))
+	th.set_color("font_disabled_color", "Button", Color(0.5, 0.42, 0.32))
+	th.set_color("font_color", "Label", Color(0.93, 0.86, 0.74))
+	# 밀대(설정): 어두운 홈 + 놋쇠 채움 + 놋쇠 손잡이
+	var groove := StyleBoxFlat.new()
+	groove.bg_color = Color(SHADE, 0.9)
+	groove.border_color = Color(BRASS_LINE, 0.7)
+	groove.set_border_width_all(1)
+	groove.set_corner_radius_all(4)
+	groove.content_margin_top = 4
+	groove.content_margin_bottom = 4
+	th.set_stylebox("slider", "HSlider", groove)
+	for gn: String in ["grabber_area", "grabber_area_highlight"]:
+		var ga := StyleBoxFlat.new()
+		ga.bg_color = BRASS if gn == "grabber_area" else BRASS_HI
+		ga.set_corner_radius_all(4)
+		th.set_stylebox(gn, "HSlider", ga)
+	var knob := _knob(BRASS)
+	th.set_icon("grabber", "HSlider", knob)
+	th.set_icon("grabber_highlight", "HSlider", _knob(BRASS_HI))
+	th.set_icon("grabber_disabled", "HSlider", knob)
+	_ltheme = th
+	return th
+
+## 밀대 손잡이: 놋쇠 동그라미 (지름 18)
+static func _knob(c: Color) -> ImageTexture:
+	var d := 36
+	var img := Image.create(d, d, false, Image.FORMAT_RGBA8)
+	var ctr := Vector2(d * 0.5, d * 0.5)
+	for y in d:
+		for x in d:
+			var dist := Vector2(x + 0.5, y + 0.5).distance_to(ctr)
+			var a := clampf(d * 0.5 - dist, 0.0, 1.0)
+			var col := BRASS_DK if dist > d * 0.5 - 3.0 else c
+			img.set_pixel(x, y, Color(col.r, col.g, col.b, a))
+	img.resize(18, 18, Image.INTERPOLATE_LANCZOS)
+	return ImageTexture.create_from_image(img)
+
+## 가죽 창의 단추 높이: 50 → 46 (창을 열 때 한 번 훑는다)
+static func fit_buttons(n: Node) -> void:
+	for c: Node in n.get_children():
+		if c is Button and is_equal_approx((c as Button).custom_minimum_size.y, 50.0):
+			(c as Button).custom_minimum_size.y = 46.0
+		fit_buttons(c)
+
+## 설정의 켜짐/꺼짐 단추: 켜짐 = 놋쇠 판, 꺼짐 = 어두운 가죽 (둥글기는 가죽 단추와 같은 8)
+static func toggle_style(h: Hud, b: Button, on: bool) -> void:
+	for stn: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		if on:
+			sb.bg_color = BRASS if stn == "normal" else BRASS_HI
+			sb.border_color = BRASS_DK
+		else:
+			sb.bg_color = Color(0.13, 0.085, 0.06, 0.96) if stn == "normal" else Color(0.24, 0.16, 0.10, 0.98)
+			sb.border_color = Color(0.45, 0.33, 0.21)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(8)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		b.add_theme_stylebox_override(stn, sb)
+	if on:
+		b.add_theme_font_override("font", h.font_b)
+	for cn: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(cn, INK if on else Color(0.66, 0.55, 0.42))

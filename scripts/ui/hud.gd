@@ -507,7 +507,7 @@ func _draw_minimap_view() -> void:
 	cv.draw_colored_polygon(PackedVector2Array([me + fd * 9.0, me + sd * 4.0 - fd * 2.0, me - sd * 4.0 - fd * 2.0]), Color(0.6, 0.9, 1.0, 0.95))
 	cv.draw_circle(me, 3.2, Color(0.6, 0.9, 1.0))
 	cv.draw_arc(me, 3.2, 0, TAU, 12, Color(0, 0, 0, 0.7), 1.0)
-	cv.draw_rect(Rect2(Vector2(1, 1), sz - Vector2(2, 2)), Color(HudSkin.BRASS_LINE, 0.95), false, 2.0)   # (12-02 화면 개편 1단계) 놋쇠 테 2px
+	# (12-02 19:54 팀장님) 미니맵 테두리 없음 — 놋쇠 2px 테도, 예전 1px 선도 그리지 않는다
 
 # ───────── 전투 단추 배치 ─────────
 func _buttons() -> Dictionary:
@@ -1052,6 +1052,8 @@ func _open_modal(panel: Control, kind := "") -> void:
 	modal_kind = kind
 	_release_all()
 	modal = panel
+	if panel.has_meta("leather"):
+		HudSkin.fit_buttons(panel)   # 가죽 창의 단추는 높이 46
 	add_child(panel)
 	# 버리기 확인 상자는 새로 그린 창보다 항상 위 (창이 다시 그려지면 상자가 밑에 깔려 단추가 안 눌리던 것)
 	if is_instance_valid(_discard_box):
@@ -1089,20 +1091,24 @@ func _drop_modal() -> void:
 	modal_kind = ""
 	get_tree().paused = false
 
-func _panel(title: String, min_w: float) -> Array:
+## leather = true: (12-02 화면 개편 2단계, 이슈 #28) 남색 창 대신 가죽 판 · 제목 밝은 갈색 24 · 안의 단추는 가죽 단추(높이 46)
+func _panel(title: String, min_w: float, leather := false) -> Array:
 	var pc := PanelContainer.new()
 	pc.custom_minimum_size = Vector2(min_w, 0)
+	if leather:
+		pc.theme = HudSkin.leather_theme(self)
+		pc.set_meta("leather", true)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 12 if leather else 14)
 	pc.add_child(vb)
 	var t := Label.new()
 	t.text = title
 	t.add_theme_font_override("font", font_b)
-	t.add_theme_font_size_override("font_size", 26)
-	t.add_theme_color_override("font_color", C_BLUE)
+	t.add_theme_font_size_override("font_size", 24 if leather else 26)
+	t.add_theme_color_override("font_color", HudSkin.TITLE if leather else C_BLUE)
 	vb.add_child(t)
 	var line := ColorRect.new()
-	line.color = Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7)
+	line.color = Color(HudSkin.BRASS_LINE, 0.6) if leather else Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7)
 	line.custom_minimum_size = Vector2(0, 1)
 	vb.add_child(line)
 	return [pc, vb]
@@ -1146,7 +1152,7 @@ func _with_portrait(pv: Array, who: String) -> void:
 	hb.add_child(vb)
 
 func show_dialog(title: String, text: String, options: Array) -> void:
-	var pv := _panel(title, 560)
+	var pv := _panel(title, 560, true)
 	var vb: VBoxContainer = pv[1]
 	var l := Label.new()
 	l.text = text
@@ -1521,7 +1527,7 @@ func _deep_buy(sz: SpecialZone, i: int) -> void:
 
 ## 창고지기: 창고·가방 넓히기
 func show_keeper() -> void:
-	var pv := _panel("창고지기", 560)
+	var pv := _panel("창고지기", 560, true)
 	var vb: VBoxContainer = pv[1]
 	var l := Label.new()
 	l.text = "자리가 모자라면 말하게. 값만 치르면 넓혀 주지.\n넓힌 자리는 쓰러져도 사라지지 않네."
@@ -2580,7 +2586,7 @@ func _ask_discard(uid: int, src: String, it: Dictionary) -> void:
 func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: String, yes_cb: Callable) -> void:
 	_close_discard_box()
 	var pc := PanelContainer.new()
-	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.08, 0.97), 10, Color(0.75, 0.62, 0.4), 18))
+	pc.theme = HudSkin.leather_theme(self)   # (12-02 화면 개편 2단계) 가죽 쪽지
 	pc.z_index = 80
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
@@ -2593,7 +2599,7 @@ func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: Str
 	var sub := Label.new()
 	sub.text = sub_text
 	sub.add_theme_font_size_override("font_size", 14)
-	sub.add_theme_color_override("font_color", Color(0.75, 0.75, 0.72))
+	sub.add_theme_color_override("font_color", C_LEATHER_DIM.lightened(0.15))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
 	var hb := HBoxContainer.new()
@@ -2602,6 +2608,7 @@ func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: Str
 	vb.add_child(hb)
 	hb.add_child(_btn(yes_text, yes_cb, 120))
 	hb.add_child(_btn("그만둔다", _close_discard_box, 120))
+	HudSkin.fit_buttons(pc)
 	add_child(pc)
 	_discard_box = pc
 	pc.reset_size()
@@ -3658,9 +3665,11 @@ func _ask_give_up() -> void:
 func show_menu() -> void:
 	if main.player == null or main.player.dead:
 		return
-	var pv := _panel("메뉴", 380)
+	var pv := _panel("메뉴", 380, true)
 	var vb: VBoxContainer = pv[1]
-	vb.add_child(_btn("계속하기", close_modal))
+	var go_on := _btn("계속하기", close_modal)
+	HudSkin.brass_style(self, go_on, 19, 18, 9, 8)   # 창마다 가장 중요한 단추 하나만 놋쇠
+	vb.add_child(go_on)
 	vb.add_child(_btn("가방 · 장비%s" % ("   I" if pc_mode else ""), show_inventory))
 	vb.add_child(_btn("능력 (포인트 %d)" % Game.skill_points(), show_skills))
 	vb.add_child(_btn("직업 기술 설명%s" % ("   K" if pc_mode else ""), show_job_skills))
@@ -3669,7 +3678,7 @@ func show_menu() -> void:
 		show_menu.call_deferred()))
 	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
 	var dbb := _btn("디버그 패널 열기  (F2)" if Game.debug_on else "디버그 모드", open_debug_panel if Game.debug_on else show_debug_pw)
-	dbb.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45) if Game.debug_on else C_DIM)
+	dbb.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45) if Game.debug_on else C_LEATHER_DIM)
 	vb.add_child(dbb)
 	if Game.in_raid():
 		var gb := _btn("포기하고 탈출", _ask_give_up)
@@ -3678,8 +3687,8 @@ func show_menu() -> void:
 	vb.add_child(_btn("타이틀 화면으로", _to_title))
 	var info := Label.new()
 	info.text = "진행 상황은 자동으로 저장됩니다."
-	info.add_theme_font_size_override("font_size", 14)
-	info.add_theme_color_override("font_color", C_DIM)
+	info.add_theme_font_size_override("font_size", 13)
+	info.add_theme_color_override("font_color", C_LEATHER_DIM)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(info)
 	_open_modal(pv[0], "menu")
@@ -3695,13 +3704,13 @@ func show_job_skills() -> void:
 		return
 	var p: Player = main.player
 	var hero := String(Game.p.get("hero", "knight"))
-	var pv := _panel("직업 기술  ·  %s" % String(ModelActor.HERO_NAMES.get(hero, "영웅")), 1000)
+	var pv := _panel("직업 기술  ·  %s" % String(ModelActor.HERO_NAMES.get(hero, "영웅")), 1000, true)
 	var vb: VBoxContainer = pv[1]
 	vb.add_theme_constant_override("separation", 8)
 	var sub := Label.new()
 	sub.text = "칼과 방패의 검사 기술 (지금은 모든 영웅이 같은 기술을 씁니다)"
 	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", C_DIM)
+	sub.add_theme_color_override("font_color", C_LEATHER_DIM)
 	vb.add_child(sub)
 	var haste := Game.cd_mult()
 	var rows: Array = [
@@ -3727,7 +3736,7 @@ func show_job_skills() -> void:
 	for r: Array in rows:
 		var pc := PanelContainer.new()
 		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.09, 0.11), 6, Color(0.24, 0.27, 0.32), 10))
+		pc.add_theme_stylebox_override("panel", _box(Color(0.05, 0.03, 0.02, 0.42), 7, Color(0, 0, 0, 0), 10))   # 가죽이 눌린 어두운 자리 (상점 물건 칸과 같음)
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 12)
 		pc.add_child(hb)
@@ -3743,7 +3752,7 @@ func show_job_skills() -> void:
 		kl.custom_minimum_size = Vector2(64, 0)
 		kl.add_theme_font_override("font", font_b)
 		kl.add_theme_font_size_override("font_size", 15)
-		kl.add_theme_color_override("font_color", C_BLUE)
+		kl.add_theme_color_override("font_color", C_PRICE)
 		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		hb.add_child(kl)
 		var tv := VBoxContainer.new()
@@ -3761,7 +3770,7 @@ func show_job_skills() -> void:
 		dl.custom_minimum_size = Vector2(330, 0)
 		dl.add_theme_font_size_override("font_size", 13)
 		dl.add_theme_constant_override("line_spacing", 2)
-		dl.add_theme_color_override("font_color", Color(0.78, 0.82, 0.9))
+		dl.add_theme_color_override("font_color", Color(0.82, 0.74, 0.62))
 		tv.add_child(dl)
 		grid.add_child(pc)
 	var cl := _btn("닫기%s" % ("   K" if pc_mode else ""), close_modal)
@@ -3782,8 +3791,8 @@ func _toggle_row(parent: Control, label: String, key: String) -> void:
 	hb.add_child(l)
 	var on := bool(Game.settings.get(key, false))
 	var b := _btn("켜짐" if on else "꺼짐", _toggle_setting.bind(key), 110)
-	b.custom_minimum_size = Vector2(110, 42)
-	_pill(b, on, 21)
+	b.custom_minimum_size = Vector2(110, 40)
+	HudSkin.toggle_style(self, b, on)   # 켜짐 = 놋쇠 판, 꺼짐 = 어두운 가죽
 	hb.add_child(b)
 	parent.add_child(hb)
 
@@ -3798,7 +3807,7 @@ func _toggle_setting(key: String) -> void:
 
 func show_settings(back := Callable()) -> void:
 	_settings_back = back
-	var pv := _panel("설정", 460)
+	var pv := _panel("설정", 460, true)
 	var vb: VBoxContainer = pv[1]
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 14)
