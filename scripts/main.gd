@@ -75,6 +75,8 @@ func _ready() -> void:
 		_discardtest()
 	elif OS.get_cmdline_user_args().has("--perftest"):
 		_perftest()
+	elif OS.get_cmdline_user_args().has("--casttest"):
+		_casttest()
 	elif OS.get_cmdline_user_args().has("--gatetest"):
 		_gatetest()
 	elif OS.get_cmdline_user_args().has("--depthtest"):
@@ -1309,7 +1311,10 @@ func fighting_now() -> bool:
 func in_combat() -> bool:
 	if Time.get_ticks_msec() - last_fight_ms < 1800:
 		return true
-	if hud.attack_held or Input.is_physical_key_pressed(KEY_SPACE) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+	if hud.attack_held or Input.is_physical_key_pressed(KEY_SPACE):
+		return true
+	# (12-03 팀장님) 마우스를 누르고 걷는 중은 싸움이 아니다 — 몬스터를 찍어 치러 가는 중일 때만 싸움으로 본다
+	if (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and _valid_target():
 		return true
 	for m: Monster in zone.monsters:
 		if m.dead or m.state == "idle" or m.state == "lurk" or m.state == "stalk":
@@ -2227,6 +2232,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if hud.point_on_button(mb.position):
 		return
+	if pending_cast >= 0:
+		# 일반 시전: 왼쪽 클릭 = 시전 · 오른쪽 클릭 = 취소
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			player.intent["skill"] = pending_cast
+		pending_cast = -1
+		world_hold = false
+		get_viewport().set_input_as_handled()
+		return
 	world_hold = true
 	last_hold_ms = Time.get_ticks_msec()
 	_world_click(mb.position, true)
@@ -2353,15 +2366,36 @@ func _update_intent() -> void:
 	it["attack"] = attack
 	it["block"] = block
 
+# ───────── 기술 시전 방식 (12-03 팀장님): 즉시 시전(기본) · 일반 시전(범위를 보고 클릭) ─────────
+## 일반 시전에서 범위를 보여 주는 중인 기술 칸 (-1 = 없음)
+var pending_cast := -1
+
+## 조준이 필요한 기술인가: 마법사는 넷 다, 검사는 강타·방패 돌진만
+func cast_aimed(i: int) -> bool:
+	return true if player.is_mage() else i <= 1
+
+func normal_cast_on() -> bool:
+	return hud.pc_mode and bool(Game.settings.get("normal_cast", false))
+
+func _skill_key(i: int) -> void:
+	if not normal_cast_on() or not cast_aimed(i) or player.dead:
+		player.intent["skill"] = i
+		return
+	if pending_cast == i or float(player.skill_cd[i]) > 0.0:
+		pending_cast = -1
+		player.intent["skill"] = i   # 같은 키 한 번 더 = 시전 (대기 중이면 평소처럼 「아직」 안내)
+		return
+	pending_cast = i
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo or player == null or hud.has_modal():
 		return
 	match k.physical_keycode:
-		KEY_Q: player.intent["skill"] = 0
-		KEY_W: player.intent["skill"] = 1
-		KEY_E: player.intent["skill"] = 2
-		KEY_R: player.intent["skill"] = 3
+		KEY_Q: _skill_key(0)
+		KEY_W: _skill_key(1)
+		KEY_E: _skill_key(2)
+		KEY_R: _skill_key(3)
 		KEY_D: player.intent["awaken"] = true
 		KEY_1: player.intent["potion"] = true
 		KEY_F: hud.do_interact()
@@ -2377,7 +2411,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_M: hud.toggle_map()
 		KEY_C: hud.open_perk_choice()
 		KEY_ESCAPE:
-			if hud.map_open:
+			if pending_cast >= 0:
+				pending_cast = -1   # 일반 시전: 범위 표시 취소
+			elif hud.map_open:
 				hud.toggle_map()
 			else:
 				hud.show_menu()
@@ -6418,3 +6454,50 @@ func _count_chests() -> int:
 		if it.has("tier"):
 			n += 1
 	return n
+
+
+# ───────── 점검: 일반 시전 범위 표시 · 능력 고르기 자동 창 (12-03) ─────────
+func _casttest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.debug_test = true
+	Game.new_character("모험가", "mage", 0)
+	start_game()
+	await _wait(0.5)
+	hud.close_modal()
+	start_raid("dungeon")
+	await _wait(0.6)
+	hud.close_modal()
+	for m0: Monster in zone.monsters.duplicate():
+		m0.dead = true
+	zone.monsters.clear()
+	Game.settings["normal_cast"] = true
+	test_look = Vector3(1, 0, 0.4)
+	for i in 4:
+		_skill_key(i)
+		await _wait(0.25)
+		print("T mage key ", i, " pending=", pending_cast, " cd=", player.skill_cd[i])
+		await _shot("cast_mage_%d" % i)
+	var cd0: float = player.skill_cd[3]
+	_skill_key(3)
+	await _wait(0.4)
+	print("T same key casts: pending=", pending_cast, " cd_before=", cd0, " cd_after=", snappedf(player.skill_cd[3], 0.1))
+	_skill_key(0)
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_ESCAPE
+	ev.pressed = true
+	_unhandled_key_input(ev)
+	print("T esc cancels pending=", pending_cast, " modal=", hud.modal_kind)
+	Game.settings["normal_cast"] = false
+	await _wait(1.5)
+	_skill_key(1)
+	await _wait(0.3)
+	print("T quick mode pending=", pending_cast, " W cd=", snappedf(player.skill_cd[1], 0.1))
+	# 능력 고르기: 마우스로 걷는 중에도 뜨는가
+	Game.raid["pending"] = 1
+	world_hold = true
+	await _wait(1.2)
+	print("T perk while walking modal=", hud.modal_kind, " in_combat=", in_combat())
+	hud.close_modal()
+	print("CASTTEST DONE")
+	get_tree().quit()

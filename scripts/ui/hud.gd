@@ -929,6 +929,7 @@ func _draw_body() -> void:
 			var by := 68.0 if Game.in_raid() else 0.0   # 층·특성 안내 줄을 가리지 않게
 			_txt(Vector2(w * 0.5, 74 + by), m.display_name(), 20, Color(1.0, 0.8, 0.7), 1, true, 5)
 			_bar(Rect2(w * 0.5 - 230, 84 + by, 460, 14), m.hp / m.max_hp, Color(0.75, 0.2, 0.3))
+	_draw_cast(p)
 	if p.awaken_t > 0.0:
 		_txt(Vector2(w * 0.5, h - 196), "황혼의 룬 해방" if p.is_mage() else "검신 각성", 20, Color(0.78, 0.66, 1.0) if p.is_mage() else C_BLUE, 1, true, 5)
 		_bar(Rect2(w * 0.5 - 120, h - 186, 240, 8), p.awaken_t / 10.0, C_BLUE)
@@ -3971,6 +3972,7 @@ func show_settings(back := Callable()) -> void:
 	_toggle_row(vb, "초당 화면 수 표시", "fps")
 	if pc_mode:
 		_toggle_row(vb, "조작 안내 표시", "guide")
+		_toggle_row(vb, "일반 시전 (범위 보고 클릭)", "normal_cast")
 	if not (OS.has_feature("web") or OS.has_feature("mobile")):
 		_toggle_row(vb, "전체 화면", "fullscreen")
 	var sp := Control.new()
@@ -6071,3 +6073,88 @@ func _sell_frame() -> Control:
 	sbtn.tooltip_text = "판매대에 올린 물건을 모두 팝니다."
 	hb.add_child(sbtn)
 	return box
+
+
+# ───────── 일반 시전: 바닥 범위 표시 (12-03 팀장님) ─────────
+## 마법사 = 보라 · 검사 = 놋쇠빛. 얇은 선 + 옅은 채움. 바닥 모양을 화면에 비춰 그린다
+func _draw_cast(p: Player) -> void:
+	var i: int = main.pending_cast
+	if i < 0:
+		return
+	if modal != null or p.dead or not main.normal_cast_on():
+		main.pending_cast = -1
+		return
+	var col := Color(0.8, 0.62, 1.0) if p.is_mage() else Color(0.96, 0.8, 0.46)
+	var o := p.position
+	var mg: Vector3 = main.mouse_ground()
+	var to := mg - o
+	to.y = 0
+	var dir := to.normalized() if to.length() > 0.2 else p.facing
+	if p.is_mage():
+		match i:
+			0: _cast_rect(o, dir, MageKit.Q_RANGE, 0.8, col)
+			1:
+				_cast_circle(o, MageKit.W_RANGE, Color(col, 0.35), false)
+				_cast_circle(o + dir * minf(to.length(), MageKit.W_RANGE), MageKit.SPREAD_R, col, true)
+			2:
+				var maxd := MageKit.E_RANGE * (1.3 if p.empower else 1.0)
+				var dest := o
+				var d := 0.25
+				while d <= maxd + 0.001:
+					var q := o + dir * d
+					if not main.zone.can_stand(q, Player.RADIUS) or not main.zone.line_clear(o, q, 0.05):
+						break
+					dest = q
+					d += 0.25
+				_cast_rect(o, dir, maxf(0.3, (dest - o).length()), MageKit.E_WIDTH, col)
+				_cast_circle(dest, 0.7, col, true)
+			3:
+				_cast_circle(o, MageKit.R_RANGE, Color(col, 0.35), false)
+				_cast_circle(o + dir * minf(to.length(), MageKit.R_RANGE), MageKit.R_RADIUS, col, true)
+	else:
+		match i:
+			0: _cast_cone(o, dir, 3.0, 130.0, col)
+			1: _cast_rect(o, dir, 4.4, 1.0, col)
+	_txt(main.world_to_screen(o) + Vector2(0, 40), "클릭: 시전 · 오른쪽 클릭: 취소", 12, Color(col, 0.9), 1, false, 3)
+
+func _cast_ground(pts: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for q: Vector3 in pts:
+		out.append(main.world_to_screen(Vector3(q.x, 0.05, q.z)))
+	return out
+
+func _cast_fill(pts: PackedVector2Array, col: Color) -> void:
+	if pts.size() >= 3:
+		draw_colored_polygon(pts, Color(col, 0.13))
+	var closed := pts.duplicate()
+	closed.append(pts[0])
+	draw_polyline(closed, Color(col, 0.85), 1.0, true)
+
+func _cast_circle(c: Vector3, r: float, col: Color, fill: bool) -> void:
+	var pts: Array = []
+	for k in 48:
+		var a := TAU * float(k) / 48.0
+		pts.append(c + Vector3(cos(a) * r, 0, sin(a) * r))
+	var sp := _cast_ground(pts)
+	if fill:
+		_cast_fill(sp, col)
+	else:
+		var closed := sp.duplicate()
+		closed.append(sp[0])
+		draw_polyline(closed, Color(col, col.a), 1.0, true)
+
+func _cast_rect(o: Vector3, dir: Vector3, length: float, width: float, col: Color) -> void:
+	var side := Vector3(-dir.z, 0, dir.x) * width * 0.5
+	var head := minf(1.0, length * 0.3)
+	var body := length - head
+	var pts: Array = [o + side, o + dir * body + side, o + dir * body + side * 1.7, o + dir * length, o + dir * body - side * 1.7, o + dir * body - side, o - side]
+	_cast_fill(_cast_ground(pts), col)
+
+func _cast_cone(o: Vector3, dir: Vector3, r: float, ang_deg: float, col: Color) -> void:
+	var base := atan2(dir.z, dir.x)
+	var half := deg_to_rad(ang_deg) * 0.5
+	var pts: Array = [o]
+	for k in 21:
+		var a := base - half + (half * 2.0) * float(k) / 20.0
+		pts.append(o + Vector3(cos(a) * r, 0, sin(a) * r))
+	_cast_fill(_cast_ground(pts), col)
