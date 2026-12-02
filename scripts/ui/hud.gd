@@ -1986,10 +1986,10 @@ var _bag_sc: ScrollContainer = null
 var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
 
 ## (12-02 16:15 팀장님) 가방 그림 통일: 낀 가방에 따라 겉 그림이 바뀌지 않는다. 틀 크기도 고정
-## — 줄이 적으면 아래를 비워 두고, 4줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (889×1114, 절반 크기로 그림)
-const BAG_U_SIZE := Vector2(444.5, 557.0)
-const BAG_U_IN := Rect2(81.0, 147.5, 280.0, 254.0)   # 그림 속 어두운 안쪽
-const BAG_U_ROWS := 4
+## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (951×1172, 절반 크기로 그림 · 알비온풍)
+const BAG_U_SIZE := Vector2(475.5, 586.0)
+const BAG_U_IN := Rect2(95.5, 149.5, 284.0, 276.5)   # 그림 속 어두운 안쪽
+const BAG_U_ROWS := 5
 func _bag_frame(dims: Vector2i) -> Control:
 	var utex := Art.tex("ui/inv_bag")
 	if utex == null:
@@ -2843,7 +2843,7 @@ func _tex_rect(key: String, sz: Vector2) -> TextureRect:
 
 ## 가죽 꼬리표 (가방 칸 수 · 골드 등)
 func _leather_tag(text: String, w := 150.0, strong := "") -> Control:
-	var h := w * 184.0 / 512.0
+	var h := w * 219.0 / 512.0
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(w, h)
 	c.add_child(_tex_rect("ui/inv_tag", Vector2(w, h)))
@@ -3081,7 +3081,7 @@ func _show_inv_b() -> void:
 	rc.add_child(hold)
 	hold.add_child(_bag_frame(dims))
 	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, dims.x * dims.y])
-	tg1.position = Vector2(-26, 96)
+	tg1.position = Vector2(-30, 92)
 	tg1.rotation = deg_to_rad(-7.0)
 	hold.add_child(tg1)
 	var xb := _btn("✕", close_modal, 40)
@@ -3094,10 +3094,10 @@ func _show_inv_b() -> void:
 	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
 	hold.add_child(xb)
 	var tg2 := _leather_tag("골드", 132.0, str(int(Game.p["gold"])))
-	tg2.position = Vector2(70, BAG_U_SIZE.y - 30.0)
+	tg2.position = Vector2(86, BAG_U_SIZE.y - 34.0)
 	hold.add_child(tg2)
 	var tg3 := _leather_tag("물약", 132.0, str(int(Game.p["potions"])))
-	tg3.position = Vector2(244, BAG_U_SIZE.y - 30.0)
+	tg3.position = Vector2(258, BAG_U_SIZE.y - 34.0)
 	hold.add_child(tg3)
 	var foot := _inv_foot(eq, in_home)
 	if pc_mode:
