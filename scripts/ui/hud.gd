@@ -1087,7 +1087,13 @@ func _center(p0) -> void:
 	if modal_kind == "create" or modal_kind == "title":
 		return
 	panel.reset_size()
-	panel.position = ((size - panel.size) * 0.5).max(Vector2(8, 8))
+	# 창이 화면보다 크면 잘리지 않게 줄여서 보여 준다 (12-02: 아이템 창 아래가 잘리던 것)
+	panel.scale = Vector2.ONE
+	var fit := minf(1.0, minf((size.x - 16.0) / maxf(1.0, panel.size.x), (size.y - 16.0) / maxf(1.0, panel.size.y)))
+	if fit < 0.999:
+		panel.pivot_offset = Vector2.ZERO
+		panel.scale = Vector2(fit, fit)
+	panel.position = ((size - panel.size * panel.scale) * 0.5).max(Vector2(8, 8))
 
 func close_modal() -> void:
 	if modal_kind == "inventory" and inv_mode == "sell":
@@ -1737,63 +1743,90 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 		b.add_theme_color_override("font_disabled_color", Color(0.42, 0.4, 0.37))
 	return b
 
-## 룬 조합식 목록 (이슈 #19): 룬 판 왼쪽에 반투명으로 작게. 글자 = 룬 종류, 색 = 등급. 켜진 것은 금색
+## 룬 조합식 목록 (이슈 #19): 룬 판 왼쪽에 반투명으로 작게, 룬 그림으로 보여 준다 (안쪽 스크롤)
+## 그림 테두리 색 = 등급. 판에 이미 낀 룬은 밝게, 모자란 룬은 흐리게. 켜진 조합식 → 가까운 조합식 순서로 위에 온다
 func _recipe_list() -> Control:
 	var runes: Array = Game._list("rune")
+	var have := ItemDB.rune_counts(runes)
 	var on := Game.rune_recipe()
 	var pc := PanelContainer.new()
-	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.13, 0.55), 6, Color(0.36, 0.3, 0.48, 0.5), 7))
+	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.13, 0.55), 6, Color(0.36, 0.3, 0.48, 0.5), 6))
 	pc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 0)
+	v.add_theme_constant_override("separation", 3)
 	pc.add_child(v)
 	var hd := Label.new()
-	hd.text = "조합식  ·  판을 딱 채우면 보너스"
+	hd.text = "조합식 · 판을 딱 채우면 보너스"
 	hd.add_theme_font_size_override("font_size", 11)
 	hd.add_theme_color_override("font_color", Color(0.8, 0.74, 0.95, 0.75))
 	v.add_child(hd)
-	# 가장 가까운 조합식 (켜진 게 없을 때 모자란 룬을 알려 준다)
-	var near_id := ""
-	var near_n := 99
-	if on.is_empty() and not runes.is_empty():
-		for r0: Dictionary in ItemDB.RECIPES:
-			var g0: Array = ItemDB.recipe_gap(r0, runes)
-			var n0 := int(g0[1]) * 2
-			for mk: String in (g0[0] as Dictionary):
-				n0 += int(g0[0][mk])
-			if n0 < near_n:
-				near_n = n0
-				near_id = String(r0["id"])
-	var hexes := ["b8b8b0", "6bdb80", "73adff"]
-	for r: Dictionary in ItemDB.RECIPES:
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(214, 104)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 5)
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(lv)
+	# 가까운 순서로 줄 세우기 (모자란 룬 수 + 빼야 할 룬 수 × 2)
+	var order: Array = []
+	for r0: Dictionary in ItemDB.RECIPES:
+		var g0: Array = ItemDB.recipe_gap(r0, runes)
+		var n0 := int(g0[1]) * 2
+		for mk: String in (g0[0] as Dictionary):
+			n0 += int(g0[0][mk])
+		order.append([n0, r0, g0])
+	if not runes.is_empty():
+		order.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]))
+	var cols := [Color(0.72, 0.72, 0.69), Color(0.42, 0.86, 0.5), Color(0.45, 0.68, 1.0)]
+	for idx in order.size():
+		var r: Dictionary = order[idx][1]
+		var g: Array = order[idx][2]
 		var is_on := not on.is_empty() and String(on["id"]) == String(r["id"])
-		var is_near := String(r["id"]) == near_id
-		var chips: Array[String] = []
+		var is_near := on.is_empty() and not runes.is_empty() and idx == 0
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 1)
+		box.mouse_filter = Control.MOUSE_FILTER_STOP
+		var nm := Label.new()
+		nm.text = ("▶ %s  켜짐" if is_on else "%s") % String(r["name"])
+		nm.add_theme_font_size_override("font_size", 12)
+		if is_on:
+			nm.add_theme_font_override("font", font_b)
+		nm.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4) if is_on else (Color(0.86, 0.83, 0.92) if is_near else Color(0.66, 0.63, 0.72)))
+		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(nm)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 3)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(row)
 		for gr in [2, 1, 0]:
 			for b: String in ItemDB.RUNE_ORDER:
 				var k := "%s:%d" % [b, gr]
-				for i in int((r["need"] as Dictionary).get(k, 0)):
-					chips.append("[color=#%s]%s[/color]" % [hexes[gr], String(ItemDB.RUNE_CHAR[b])])
-		var row := RichTextLabel.new()
-		row.bbcode_enabled = true
-		row.fit_content = true
-		row.scroll_active = false
-		row.autowrap_mode = TextServer.AUTOWRAP_OFF
-		row.custom_minimum_size = Vector2(196, 0)
-		row.add_theme_font_size_override("normal_font_size", 12)
-		row.add_theme_font_size_override("bold_font_size", 12)
-		row.add_theme_font_override("bold_font", font_b)
-		row.add_theme_constant_override("line_separation", 0)
-		var nm := String(r["name"])
-		row.text = ("[b][color=#ffd966]▶ %s[/color][/b]  %s" if is_on else ("[color=#d9d4e8]%s[/color]  %s" if is_near else "[color=#a39fb3]%s[/color]  %s")) % [nm, " ".join(chips)]
-		row.modulate.a = 1.0 if is_on else (0.85 if is_near else 0.5)
-		var tip := "「%s」\n%s" % [nm, ItemDB.recipe_bonus_text(r, "\n")]
+				var need_n := int((r["need"] as Dictionary).get(k, 0))
+				var lit := mini(need_n, int(have.get(k, 0)))
+				for i in need_n:
+					var got := i < lit
+					var cell := PanelContainer.new()
+					var c: Color = cols[gr]
+					cell.add_theme_stylebox_override("panel", _box(Color(c.r * 0.22, c.g * 0.22, c.b * 0.22, 0.9), 4, Color(c.r, c.g, c.b, 0.95 if got else 0.5), 1))
+					cell.custom_minimum_size = Vector2(23, 23)
+					cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					var ic := TextureRect.new()
+					ic.texture = Art.tex("icons/%s_%d" % [String(ItemDB.RUNES[b]["icon"]), gr])
+					ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+					ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					ic.custom_minimum_size = Vector2(21, 21)
+					ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					cell.add_child(ic)
+					cell.modulate.a = 1.0 if (got or is_on) else 0.42
+					row.add_child(cell)
+		box.modulate.a = 1.0 if (is_on or is_near) else 0.72
+		var tip := "「%s」\n%s" % [String(r["name"]), ItemDB.recipe_bonus_text(r, "\n")]
 		var need_t: Array[String] = []
 		for nk: String in (r["need"] as Dictionary):
 			need_t.append("%s %d개" % [ItemDB.rune_key_text(nk), int(r["need"][nk])])
 		tip += "\n\n구성: " + ", ".join(need_t)
-		if is_near:
-			var g: Array = ItemDB.recipe_gap(r, runes)
+		if not is_on and not runes.is_empty():
 			var ms: Array[String] = []
 			for mk2: String in (g[0] as Dictionary):
 				ms.append("%s %d개" % [ItemDB.rune_key_text(mk2), int(g[0][mk2])])
@@ -1801,18 +1834,12 @@ func _recipe_list() -> Control:
 				tip += "\n모자란 룬: " + ", ".join(ms)
 			if int(g[1]) > 0:
 				tip += "\n빼야 할 룬: %d개" % int(g[1])
-		row.tooltip_text = tip
-		row.mouse_filter = Control.MOUSE_FILTER_STOP
-		v.add_child(row)
-	var lg := RichTextLabel.new()
-	lg.bbcode_enabled = true
-	lg.fit_content = true
-	lg.scroll_active = false
-	lg.autowrap_mode = TextServer.AUTOWRAP_OFF
-	lg.add_theme_font_size_override("normal_font_size", 10)
-	lg.text = "[color=#8a8696]색: [/color][color=#%s]일반[/color] [color=#%s]고급[/color] [color=#%s]희귀[/color][color=#8a8696] · 올리면 보너스[/color]" % [hexes[0], hexes[1], hexes[2]]
-	lg.modulate.a = 0.7
-	lg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.tooltip_text = tip
+		lv.add_child(box)
+	var lg := Label.new()
+	lg.text = "테두리 색 = 등급 · 밝은 룬 = 낀 것 · 올리면 보너스"
+	lg.add_theme_font_size_override("font_size", 10)
+	lg.add_theme_color_override("font_color", Color(0.54, 0.52, 0.6, 0.8))
 	v.add_child(lg)
 	return pc
 
