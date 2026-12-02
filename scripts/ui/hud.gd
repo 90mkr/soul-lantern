@@ -2622,7 +2622,7 @@ func _show_inv() -> void:
 	if inv_mode == "char":
 		_show_inv_b()
 		return
-	if inv_mode == "loot" and Art.tex("ui/inv_chest") != null:
+	if inv_mode == "loot" and Art.tex("ui/inv_loot_0") != null:
 		_show_loot_b()
 		return
 	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
@@ -4784,10 +4784,13 @@ func _dbg_descend() -> void:
 # ───────── 상점·상자 창 개편 (12-02 팀장님: 가방 창과 같은 갈색 가죽·놋쇠 톤) ─────────
 const C_PRICE := Color(0.98, 0.8, 0.4)      # 값 (놋쇠빛)
 const C_PRICE_NO := Color(0.92, 0.48, 0.38) # 골드가 모자란 값
-const CHEST_U_SIZE := Vector2(539.0, 433.0) # 상자 그림 ui/inv_chest (1172×941) × 0.46
-const CHEST_U_IN := Rect2(73.6, 121.4, 391.0, 245.0)   # 그림 속 어두운 안쪽
-const CHEST_PLATES := [Rect2(119, 384, 106, 27), Rect2(317, 384, 104, 27)]   # 아래 놋쇠 판 두 개
-const CHEST_GLOW := [Color(0, 0, 0, 0), Color(0.45, 0.62, 1.0, 0.55), Color(0.78, 0.5, 1.0, 0.7)]
+## 상자 그림: 등급마다 다른 궤짝 (12-02 18:15 팀장님: 보물상자 그림 다시 뽑음). 그림은 2배 크기, 안쪽 창 폭 300 = 5칸 + 여백
+## size: 화면 크기 · in: 그림 속 어두운 안쪽 · plates: 아래 놋쇠 이름판 두 개
+const LOOT_FRAMES := [
+	{"tex": "ui/inv_loot_0", "size": Vector2(366.5, 384.0), "in": Rect2(32.5, 98.5, 300.0, 238.5), "plates": [Rect2(82, 345, 74, 22), Rect2(207, 345, 74, 22)]},      # 나무 상자: 갈색 가죽·놋쇠 징
+	{"tex": "ui/inv_loot_1", "size": Vector2(398.5, 413.5), "in": Rect2(49.5, 136.0, 300.0, 225.5), "plates": [Rect2(81, 369, 80, 21), Rect2(238, 369, 80, 21)]},   # 고급 상자: 초승달 문장·자물쇠
+	{"tex": "ui/inv_loot_2", "size": Vector2(372.0, 381.0), "in": Rect2(36.0, 100.0, 300.0, 226.0), "plates": [Rect2(93, 340, 70, 20), Rect2(209, 340, 69, 20)]},   # 희귀 상자: 금 장식·보석 더미
+]
 
 ## 가죽 빛깔 단추 (상점·상자 공용)
 func _leather_btn(text: String, fn: Callable, w := 0.0, h := 42.0, strong := false) -> Button:
@@ -5128,40 +5131,30 @@ func _show_loot_b() -> void:
 	lc.add_theme_constant_override("separation", 10)
 	lc.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(lc)
-	var hold := Control.new()
-	hold.custom_minimum_size = CHEST_U_SIZE
-	lc.add_child(hold)
 	var tier := clampi(loot_tier, 0, 2)
-	var glow_c: Color = CHEST_GLOW[tier]
-	if glow_c.a > 0.0:
-		# 고급·희귀 상자: 뒤에서 은은한 빛 (등급 색)
-		var gp := Panel.new()
-		var gs := StyleBoxFlat.new()
-		gs.bg_color = Color(glow_c.r, glow_c.g, glow_c.b, 0.0)
-		gs.shadow_color = glow_c
-		gs.shadow_size = 34
-		gs.set_corner_radius_all(40)
-		gp.add_theme_stylebox_override("panel", gs)
-		gp.position = Vector2(60, 40)
-		gp.size = CHEST_U_SIZE - Vector2(120, 70)
-		gp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hold.add_child(gp)
-	hold.add_child(_tex_rect("ui/inv_chest", CHEST_U_SIZE))
+	var lf: Dictionary = LOOT_FRAMES[tier]
+	var fsize: Vector2 = lf["size"]
+	var fin: Rect2 = lf["in"]
+	var hold := Control.new()
+	hold.custom_minimum_size = fsize
+	hold.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lc.add_child(hold)
+	hold.add_child(_tex_rect(String(lf["tex"]), fsize))
 	var dims: Vector2i = Game._dims("loot")
 	var gc := _grid_canvas("loot")
-	gc.position = CHEST_U_IN.position + (CHEST_U_IN.size - Vector2(dims.x * CELL, dims.y * CELL)) * 0.5
+	gc.position = (fin.position + (fin.size - Vector2(dims.x * CELL, dims.y * CELL)) * 0.5).round()
 	hold.add_child(gc)
 	# 아래 놋쇠 판 두 개: 상자 이름 · 칸 수
 	var used: int = Game.cells_used("loot")
 	var ptxt := [String(Zone.CHEST_NAMES[tier]), "%d / %d칸" % [used, dims.x * dims.y]]
 	for pi in 2:
-		var r: Rect2 = CHEST_PLATES[pi]
+		var r: Rect2 = (lf["plates"] as Array)[pi]
 		var pl := Label.new()
 		pl.text = String(ptxt[pi])
 		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pl.add_theme_font_override("font", font_b)
-		pl.add_theme_font_size_override("font_size", 12)
+		pl.add_theme_font_size_override("font_size", 11)
 		pl.add_theme_color_override("font_color", C_BRASS_TXT)
 		pl.position = r.position
 		pl.size = r.size
@@ -5174,8 +5167,8 @@ func _show_loot_b() -> void:
 		em.add_theme_color_override("font_color", C_LEATHER_DIM)
 		em.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		em.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		em.position = CHEST_U_IN.position
-		em.size = CHEST_U_IN.size
+		em.position = fin.position
+		em.size = fin.size
 		em.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hold.add_child(em)
 	var tb := _leather_btn("모두 담기  [F]" if pc_mode else "모두 담기", _take_all, 230.0, 44.0, true)
