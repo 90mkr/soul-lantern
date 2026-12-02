@@ -474,11 +474,11 @@ static func make_orb(uid: int) -> Dictionary:
 
 ## 미궁 파밍 재료 (모르칸 제련용, 1칸): 혼령의 재(일반 몬스터) · 정예의 핵(정예·무덤지기)
 const MATERIALS := {
-	"spirit_ash": {"name": "혼령의 재", "rarity": 0, "price": 4, "desc": "중형 영혼 제련 재료 (영혼 100 + 재 3)"},
-	"elite_core": {"name": "정예의 핵", "rarity": 1, "price": 12, "desc": "대형 영혼 제련 재료 (중형 영혼 3 + 핵 2)"},
+	"spirit_ash": {"name": "혼령의 재", "rarity": 0, "price": 4, "desc": "중형 영혼 제련 재료 (영혼 100 + 재 50)"},
+	"elite_core": {"name": "정예의 핵", "rarity": 1, "price": 12, "desc": "대형 영혼 제련 재료 (중형 영혼 3 + 핵 15)"},
 }
-## 한 칸에 겹쳐 쌓을 수 있는 수 (제련 재료 5개 · 잡동사니 10개까지)
-const STACK_MAX := {"spirit_ash": 5, "elite_core": 5, "junk_nail": 10, "junk_bone": 10, "junk_cloth": 10, "junk_shard": 10}
+## 한 칸에 겹쳐 쌓을 수 있는 수 (제련 재료 20개 · 잡동사니 10개까지) — 12-02 23:17: 재료 5 → 20
+const STACK_MAX := {"spirit_ash": 20, "elite_core": 20, "junk_nail": 10, "junk_bone": 10, "junk_cloth": 10, "junk_shard": 10}
 static func stack_max(it: Dictionary) -> int:
 	return int(STACK_MAX.get(String(it.get("base", "")), 1))
 

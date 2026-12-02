@@ -172,12 +172,14 @@ func _build_rooms() -> void:
 		if not exit_rooms.has(i) and i != boss_room and i != far:
 			cand2.append(i)
 	cand2.shuffle()
-	for ti: int in cand2.slice(0, 6 if Game.has_mod("bounty") else 4):   # 보물 방은 4곳(미궁이 넓어진 만큼), 방마다 상자 1~2개
+	# (12-02 23:17 팀장님 「1층에는 템이 거의 안 나오게」) 1층은 보물 방 1곳 · 상자 1개
+	var first := Game.depth() <= 1
+	for ti: int in cand2.slice(0, 1 if first else (6 if Game.has_mod("bounty") else 4)):   # 보물 방은 4곳(미궁이 넓어진 만큼), 방마다 상자 1~2개
 		var r2: Rect2i = rooms[ti]
 		# (12-02 버그) 방 모서리 한 칸 안쪽은 기둥 자리라 상자가 기둥과 겹쳤다 → 상자는 기둥 옆 칸에 놓는다
 		# (12-02 18시) 기둥 바로 옆 칸이면 붙어 보여서 한 칸 더 띄운다 (기둥에서 2칸)
 		var spots := [Vector3(r2.position.x + 3.5, 0, r2.position.y + 1.5), Vector3(r2.end.x - 3.5, 0, r2.position.y + 1.5), Vector3(r2.position.x + r2.size.x * 0.5, 0, r2.position.y + 1.5)]
-		var n_ch := randi_range(1, 2)
+		var n_ch := 1 if first else randi_range(1, 2)
 		for ci in n_ch:
 			var cp: Vector3 = spots[ci]
 			cp = Vector3(floorf(cp.x) + 0.5, 0, floorf(cp.z) + 0.5)
@@ -544,7 +546,7 @@ func _place_terrain(skip_rooms: Array) -> void:
 func _bush_secrets(cells: Array, bid: int) -> void:
 	var free: Array = cells.duplicate()
 	free.shuffle()
-	if randf() < BUSH_CHEST_P and not free.is_empty():
+	if Game.depth() > 1 and randf() < BUSH_CHEST_P and not free.is_empty():   # 1층은 숨은 상자 없음 (12-02 23:17)
 		var cc: Vector2i = free.pop_back()
 		add_chest(Vector3(cc.x + 0.5, 0, cc.y + 0.5), roll_chest_tier())
 		interactables[interactables.size() - 1]["bush"] = bid   # 그 덤불에 들어가거나 바로 옆에 와야 보인다

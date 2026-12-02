@@ -890,7 +890,8 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 	var sd := sqrt(dm)
 	# 꽝: 일반 35% · 고급 15% (희귀 상자는 꽝 없음). 꽝이면 35% 확률로 잡동사니만
 	# (12-01 팀장님) 상자에서는 골드가 나오지 않는다 — 골드는 귀중품·잡동사니를 팔아서
-	if randf() < [0.35, 0.15, 0.0][tier]:
+	# (12-02 23:17) 1층은 일반 상자 꽝 65%
+	if randf() < [0.65 if Game.depth() <= 1 else 0.35, 0.15, 0.0][tier]:
 		var items0: Array = []
 		if randf() < 0.35:
 			Game.fill_loot(items0, ItemDB.random_junk(Game.next_uid()))
@@ -1102,9 +1103,21 @@ func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite :
 		elite = false
 	elif not exact and not elite and Game.in_raid() and tid != "boss" and tid != "wraith":
 		elite = randf() < minf(0.55, (0.4 if Game.has_mod("elites") else (0.16 if zone.is_dark else 0.1)) + 0.03 * float(Game.depth() - 1))
+	if not exact and Game.in_raid() and tid != "boss":
+		lv = mon_level(lv)
 	m.setup(self, zone, tid, lv, pos, do_respawn, elite)
 	zone.monsters.append(m)
 	return m
+
+## (12-02 23:17 팀장님) 미궁 몬스터 레벨: 1층은 모두 1렙. 2층부터 확률로 2렙 (Game.roll_mon_level)
+## 넘겨받는 값은 예전 방식(층에 따라 오르는 레벨)이라, 층 덕에 오른 만큼을 빼고 본다: 보통 2 · 한 단계 센 놈 3
+func mon_level(lv: int) -> int:
+	var rel := lv - (Game.depth() - 1)
+	if rel <= 1:
+		return maxi(1, lv)   # 이미 새 방식 레벨 (되살아나는 몬스터 등)
+	if Game.depth() <= 1:
+		return 1
+	return 2 if rel >= 3 else Game.roll_mon_level()
 
 func nearest_monster(pos: Vector3, max_d: float) -> Monster:
 	var best: Monster = null
@@ -1319,7 +1332,8 @@ func on_monster_dead(m: Monster) -> void:
 	var tt: Dictionary = m.t
 	var xk := 4.0 if m.elite else 1.0
 	# 잡으면 미궁 레벨 경험치를 얻는다. 메인 경험치는 탈출해야 들어온다
-	Game.add_run_exp(roundf(float(tt["exp"]) * (1.0 + 0.2 * float(m.level - 1)) * xk))
+	# 경험치 레벨 = 몬스터 레벨 + (층 - 1) — 레벨이 1·2렙으로 바뀌어도 깊은 층 경험치가 줄지 않게
+	Game.add_run_exp(roundf(float(tt["exp"]) * (1.0 + 0.2 * float(m.level + Game.depth() - 2)) * xk))
 	if Game.perk("leech") > 0 and not player.dead:
 		Game.heal(Game.max_hp() * 0.01 * Game.perk_val("leech") * (3.0 if m.elite or m.is_boss else 1.0))
 	if Game.ring_special() == "hunt" and player and not player.dead:
@@ -1350,15 +1364,22 @@ func on_monster_dead(m: Monster) -> void:
 		add_shake(0.35)
 		Game.message.emit("강철 거미가 멈춰 섰습니다.", Color(1.0, 0.8, 0.5))
 		return
+	# (12-02 23:17) 1층은 몬스터가 장비·귀중품을 떨어뜨릴 확률 1/4
+	var fk := 0.25 if Game.depth() <= 1 else 1.0
 	if m.elite:
+		# 혼령의 재 3~5개 묶음 (12-02 23:17: 중형 영혼 재료가 50개로 늘어서)
+		if not m.no_soul and not m.respawn:
+			var ash := ItemDB.make_mat("spirit_ash", Game.next_uid())
+			ash["n"] = randi_range(3, 5)
+			spawn_drop("item", m.position, 0, ash)
 		# (12-01 대폭 하향) 장비 6% ×배율(상한 30%, 고급 30% · 희귀 1%) · 물약 15% · 귀중품 4% · 정예의 핵 8% · 잡동사니 15% (골드 없음)
-		if randf() < minf(0.3, 0.06 * Game.depth_mult()):
+		if randf() < minf(0.3, 0.06 * Game.depth_mult()) * fk:
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.3, Game.next_uid(), clampf(0.01 * Game.depth_mult(), 0.0, 0.05)))
 		if randf() < 0.15:
 			spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
 		if randf() < 0.15:
 			spawn_drop("potion", m.position, 1)
-		if randf() < minf(0.15, 0.04 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))):
+		if randf() < minf(0.15, 0.04 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))) * fk:
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
 		if not m.no_soul and not m.respawn and randf() < minf(0.2, 0.08 * sqrt(Game.depth_mult())):
 			spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))
@@ -1388,11 +1409,11 @@ func on_monster_dead(m: Monster) -> void:
 	# (12-01 대폭 하향) 일반 몬스터: 골드 없음 · 잡동사니 3% · 귀중품 0.3% · 혼령의 재 1.5% · 장비 0.4% ×배율 · 물약 1.5%
 	if randf() < 0.03:
 		spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
-	if randf() < minf(0.02, 0.003 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))):
+	if randf() < minf(0.02, 0.003 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))) * fk:
 		spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
-	if not m.no_soul and not m.respawn and randf() < 0.015:
+	if not m.no_soul and not m.respawn and randf() < 0.06:   # 혼령의 재 1.5% → 6% (12-02 23:17)
 		spawn_drop("item", m.position, 0, ItemDB.make_mat("spirit_ash", Game.next_uid()))
-	var item_chance := minf(0.03, 0.004 * Game.depth_mult())   # 장비는 주로 상자에서
+	var item_chance := minf(0.03, 0.004 * Game.depth_mult()) * fk   # 장비는 주로 상자에서
 	if randf() < item_chance:
 		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, clampf((0.1 if zone.is_dark else 0.05) * Game.depth_mult(), 0.0, 0.4), Game.next_uid()))
 	if randf() < 0.015:

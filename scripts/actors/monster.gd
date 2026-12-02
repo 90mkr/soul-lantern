@@ -70,7 +70,8 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 	# 층이 깊어지면 표시 레벨은 오르지만, 강함은 「층 배율」로 따로 곱한다:
 	# 생명·공격에 각각 √층수 → 둘을 곱한 전투의 무게가 2층 2배, 3층 3배…
 	var dk: float = Game.depth_power()   # = √(층수 × 출격 보상 배율)
-	var lvk := float(maxi(1, level - (Game.depth() - 1)) - 1)
+	# (12-02 23:17) 미궁 몬스터 레벨은 이제 1·2렙만 (층 깊이는 레벨이 아니라 층 배율로만 오른다)
+	var lvk := float(level - 1)
 	max_hp = roundf((float(t["hp"]) * (1.0 + 0.28 * lvk) if not is_boss else float(t["hp"])) * dk)
 	hp = max_hp
 	atk = (float(t["atk"]) * (1.0 + 0.16 * lvk) if not is_boss else float(t["atk"])) * dk

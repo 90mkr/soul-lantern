@@ -109,12 +109,16 @@ static func draw_status(h: Hud, hpk: float) -> void:
 ## 원래의 푸른빛 + 혼 아이콘이 점점 떨어지는 식: 혼 하나 = 2분, 오른쪽부터 하나씩 작아지고 흐려지다 떨어진다.
 ## 마지막 하나(남은 2분 = 달라붙는 혼령)는 보랏빛. 남은 시간 글자는 오른쪽에.
 const HON_STEP := 120.0   # 혼 하나가 버티는 시간(초) — TIME_STAGES 의 2분 기믹과 같은 값
+## (12-02 23:17 팀장님) 남은 랜턴 시간은 화면에 보이지 않는다 — 2분 종소리·혼령·「랜턴이 꺼졌다」 알림으로만 안다
+const SHOW_OIL := false
 static func draw_oil(h: Hud) -> void:
 	var cx := h.size.x * 0.5
 	var oil := float(Game.raid.get("oil", 0.0))
 	if oil <= 0.0:
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
 		h._txt(Vector2(cx, 74), "랜턴이 꺼졌다 · 어서 탈출하라", 17, Color(1.0, 0.4, 0.35, 0.6 + 0.4 * pulse), 1, true, 4)
+		return
+	if not SHOW_OIL:
 		return
 	var om := maxf(1.0, float(Game.raid.get("oil_max", 1.0)))
 	var low: bool = Game.time_stage() > 0

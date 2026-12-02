@@ -1084,6 +1084,9 @@ func close_modal() -> void:
 	if modal_kind == "inventory" and inv_mode == "sell":
 		Game.return_sell()   # 팔지 않은 것은 가방으로 돌려놓는다
 	_close_discard_box()
+	# (12-02 23:17 팀장님) 끌어 옮긴 창 자리는 창을 닫으면 처음 자리로 돌아간다
+	_pos_main.clear()
+	_pos_sell.clear()
 	_drop_modal()
 
 func _drop_modal() -> void:
@@ -1504,10 +1507,9 @@ func show_deep_shop(sz: SpecialZone) -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(540, 0)
 	vb.add_child(l)
-	var oil := float(Game.raid.get("oil", 0.0))
 	var info := Label.new()
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-	info.text = "골드 %d   ·   랜턴 기름 %d:%02d   ·   물약 %d개   ·   가방 %d/%d칸" % [int(Game.p["gold"]), int(oil) / 60, int(oil) % 60, int(Game.p["potions"]), Game.cells_used("bag"), Game.cells_total("bag")]
+	info.text = "골드 %d   ·   물약 %d개   ·   가방 %d/%d칸" % [int(Game.p["gold"]), int(Game.p["potions"]), Game.cells_used("bag"), Game.cells_total("bag")]   # 랜턴 시간은 보이지 않게 (12-02 23:17)
 	vb.add_child(info)
 	for i in sz.stock.size():
 		var s: Dictionary = sz.stock[i]
@@ -1793,7 +1795,7 @@ func _recipe_list(big := false) -> Control:
 	hd.add_theme_color_override("font_color", Color(0.8, 0.74, 0.95, 0.75))
 	v.add_child(hd)
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(214, 104) if not big else Vector2(430, 456)
+	sc.custom_minimum_size = Vector2(214, 104) if not big else Vector2(434, 456)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
 	var lv := VBoxContainer.new()
@@ -1837,7 +1839,10 @@ func _recipe_list(big := false) -> Control:
 			var nrow := HBoxContainer.new()
 			nrow.add_theme_constant_override("separation", 6)
 			nrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if big:
+				nrow.alignment = BoxContainer.ALIGNMENT_CENTER   # 조합표: 이름 + 「맞추기」를 가운데로
+			else:
+				nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			nrow.add_child(nm)
 			var fb := Button.new()
 			fb.text = "맞추기"
@@ -1853,6 +1858,10 @@ func _recipe_list(big := false) -> Control:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 3)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if big:
+			row.alignment = BoxContainer.ALIGNMENT_CENTER   # 조합표: 룬 줄을 가운데로
+			if not can_fit:
+				nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(row)
 		for gr in [2, 1, 0]:
 			for b: String in ItemDB.RUNE_ORDER:
@@ -1895,6 +1904,8 @@ func _recipe_list(big := false) -> Control:
 			var bl := Label.new()
 			bl.text = ItemDB.recipe_bonus_text(r)
 			bl.add_theme_font_size_override("font_size", 13)
+			bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # 보너스가 길어도 가죽 판 밖으로 밀어내지 않게
 			bl.add_theme_color_override("font_color", Color(0.82, 0.76, 0.98) if is_on else Color(0.74, 0.68, 0.6))
 			bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			box.add_child(bl)
@@ -3092,6 +3103,7 @@ func _show_inv_b() -> void:
 
 ## 창 닫기 단추: 그 창만 닫는다. 둘 다 닫히면 끝
 func _inv_close(k: String) -> void:
+	inv_pos.erase(k)   # 닫은 창은 다음에 처음 자리에서 열린다
 	if k == "eq":
 		inv_eq = false
 	else:
@@ -3101,7 +3113,7 @@ func _inv_close(k: String) -> void:
 	else:
 		close_modal()
 
-## 창이 뜨는 자리. 처음엔 장비 창 왼쪽·가방 창 오른쪽(둘을 나란히 놓고 가운데 맞춘 자리), 끌어 옮겼으면 그 자리 (이번 실행 동안만 기억)
+## 창이 뜨는 자리. 처음엔 장비 창 왼쪽·가방 창 오른쪽(둘을 나란히 놓고 가운데 맞춘 자리), 끌어 옮겼으면 그 자리 (창을 닫으면 잊는다)
 var _pos_main := {}
 var _pos_sell := {}
 var inv_pos := _pos_main
@@ -3353,8 +3365,8 @@ func _inv_roll(eq: Dictionary) -> Control:
 		lv.visible = false
 		var rv2 := VBoxContainer.new()
 		rv2.add_theme_constant_override("separation", 8)
-		rv2.position = Vector2(116, 34)
-		rv2.size = Vector2(450, 582)
+		rv2.position = Vector2(132, 34)   # (12-02 23:17 팀장님 「왼쪽으로 치우침」) 장비 화면과 같은 자리·폭
+		rv2.size = Vector2(434, 582)
 		roll.add_child(rv2)
 		var rh := HBoxContainer.new()
 		rv2.add_child(rh)
@@ -5719,9 +5731,8 @@ func _shop_b_deep(sz: SpecialZone) -> void:
 		if left > 1:
 			c["left"] = "%d개 남음" % left
 		cards.append(c)
-	var oil := float(Game.raid.get("oil", 0.0))
 	_shop_view("떠돌이 상인", "상인", "이런 깊은 데서 손님을 다 보네. 판 돈은 자네 금고로 바로 보내 두니, 쓰러져도 날아가지 않네.",
-		cards, [["골드", str(int(Game.p["gold"]))], ["랜턴 기름", "%d:%02d" % [int(oil) / 60, int(oil) % 60]], ["물약", "%d개" % int(Game.p["potions"])], ["가방", "%d / %d칸" % [Game.cells_used("bag"), Game.cells_total("bag")]]],
+		cards, [["골드", str(int(Game.p["gold"]))], ["물약", "%d개" % int(Game.p["potions"])], ["가방", "%d / %d칸" % [Game.cells_used("bag"), Game.cells_total("bag")]]],
 		[["가방 물건 팔기", _shop_sell_open], ["나가기", close_modal]], "deepshop")
 
 ## 상자를 열었을 때: 왼쪽 나무 상자 그림 속 칸 · 오른쪽 가방 창(_inv_bagwin). 창고 창과 같은 방식 (검은 창 없이, PC는 뚜껑 잡고 끌기)

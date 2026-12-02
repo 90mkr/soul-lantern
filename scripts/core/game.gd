@@ -336,10 +336,10 @@ func need_short(nd: Dictionary) -> Dictionary:
 	return out
 
 ## 모르칸의 제련 (돈 밝히는 제련사: 수수료는 여기서 받는다)
-## 중형 영혼 = 영혼 100 + 혼령의 재 3 + 50골드 / 대형 영혼 = 중형 영혼 3 + 정예의 핵 2 + 200골드
+## 중형 영혼 = 영혼 100 + 혼령의 재 50 + 50골드 / 대형 영혼 = 중형 영혼 3 + 정예의 핵 15 + 200골드 (12-02 23:17: 재 3 → 50, 핵 2 → 15)
 const CRAFT := {
-	"mid": {"name": "중형 영혼", "souls": 100, "mat": "spirit_ash", "mat_n": 3, "gold": 50},
-	"big": {"name": "대형 영혼", "mid": 3, "mat": "elite_core", "mat_n": 2, "gold": 200},
+	"mid": {"name": "중형 영혼", "souls": 100, "mat": "spirit_ash", "mat_n": 50, "gold": 50},
+	"big": {"name": "대형 영혼", "mid": 3, "mat": "elite_core", "mat_n": 15, "gold": 200},
 }
 
 func need_for(n: int) -> Dictionary:
@@ -653,7 +653,9 @@ func reward_mult() -> float:
 	return clampf(k, 1.0, 1.1)   # 안개 두 개가 겹쳐도 +10%까지 (12-01 B안)
 
 ## (12-02 팀장님) 층마다 새로 굴린다. skip = 바로 앞 층에 나온 특성 (연달아 같은 특성이 나오지 않게 뺀다)
-func _roll_mods(skip: Array = []) -> Array:
+func _roll_mods(skip: Array = [], floor_d := 2) -> Array:
+	if floor_d <= 1:
+		return []   # (12-02 23:17 팀장님) 1층에는 미궁 특성이 나오지 않는다
 	var x := randf()
 	var n := 0 if x < 0.45 else (1 if x < 0.85 else 2)
 	var pool: Array = []
@@ -720,9 +722,28 @@ func depth() -> int:
 func depth_mult() -> float:
 	return float(depth()) * risk()
 
-## 몬스터 생명·공격에 각각 곱하는 값. 둘을 곱하면 층수 배가 된다 (전투의 무게가 2층 2배, 3층 3배…)
+## 몬스터 생명·공격에 각각 곱하는 층 배율 (12-02 23:17 팀장님: 「처음엔 1.2배, 다음 층은 1.5배, 점진적으로」)
+## 1층 1.0 · 2층 1.2 · 3층 1.5 · 4층 1.8 · 5층 2.2 · 6층 2.6 · 그 뒤로 층마다 +0.4. 출격 보상 배율은 지금처럼 √배를 따로 곱한다
+const DEPTH_K := [1.0, 1.2, 1.5, 1.8, 2.2, 2.6]
+static func depth_k(d: int) -> float:
+	if d <= DEPTH_K.size():
+		return float(DEPTH_K[maxi(1, d) - 1])
+	return 2.6 + 0.4 * float(d - DEPTH_K.size())
 func depth_power() -> float:
-	return sqrt(depth_mult())
+	return depth_k(depth()) * sqrt(risk())
+
+## (12-02 23:17) 몬스터 레벨: 1층은 모두 1렙. 2층부터 2렙이 나올 확률 2층 20% · 3층 35% · 4층 50% · 5층부터 60%
+const LV2_CHANCE := [0.0, 0.2, 0.35, 0.5, 0.6]
+func roll_mon_level() -> int:
+	var d := depth()
+	return 2 if randf() < float(LV2_CHANCE[clampi(d, 1, LV2_CHANCE.size()) - 1]) else 1
+
+## (12-02 23:17) 잡은 경험치가 메인 경험치로 넘어가는 비율: 층이 깊을수록 많이 (1층 0.35 · 2층 0.8 · 3층 1.2 · 그 뒤로 층마다 +0.4)
+func depth_xp_k() -> float:
+	var d := depth()
+	if d <= 1:
+		return 0.35
+	return 0.8 + 0.4 * float(d - 2)
 
 ## 깊은 층에서 줍는 골드 배율
 func depth_gold() -> float:
@@ -830,7 +851,7 @@ func run_level() -> int:
 
 ## 미궁 레벨 경험치 통: 레벨마다 25%씩 커진다 (복리) + 레벨마다 10씩 더
 ## 1→2: 60 · 5→6: 186 · 10→11: 535 (예전 40+25씩 늘던 것보다 10레벨까지 약 45% 느림, 그 뒤로 점점 더 느려짐)
-const RUN_EXP_BASE := 60.0
+const RUN_EXP_BASE := 70.0   # (12-02 23:17 조금 너프: 60 → 70, 레벨마다 필요한 양 약 +17%)
 const RUN_EXP_GROW := 1.25
 func run_exp_need() -> float:
 	return roundf(RUN_EXP_BASE * pow(RUN_EXP_GROW, float(run_level() - 1)) + 10.0 * float(run_level() - 1))
@@ -840,6 +861,7 @@ func add_run_exp(n: float) -> void:
 		return
 	n *= reward_mult() * risk_reward()
 	raid["exp"] = float(raid.get("exp", 0.0)) + n
+	raid["exp_main"] = float(raid.get("exp_main", 0.0)) + n * depth_xp_k()   # 메인 경험치용: 잡은 층이 깊을수록 많이
 	raid["rexp"] = float(raid.get("rexp", 0.0)) + n
 	while float(raid["rexp"]) >= run_exp_need():
 		raid["rexp"] = float(raid["rexp"]) - run_exp_need()
@@ -1672,7 +1694,7 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 	blood_n = 0
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
-		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1 + int(skill_val("reroll")), "mods": _roll_mods(),
+		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1 + int(skill_val("reroll")), "mods": _roll_mods([], 1),
 		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true,
 		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0, "souls": 0}   # 1층은 영혼 0으로 시작 (12-02: 들어갔다 바로 나오는 공짜 영혼 방지)
 	changed.emit()
@@ -1692,7 +1714,8 @@ func finish_raid() -> Dictionary:
 	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스 + (2층부터) 깊이 내려간 보너스
 	var deep := roundf(deep_exp() * reward_mult() * risk_reward())
 	r["deep_gain"] = deep
-	var gain := roundf((float(raid.get("exp", 0.0)) * 0.3 + 12.0 * float(run_level() - 1) + 30.0) * reward_mult() * risk_reward()) + deep
+	# (12-02 23:17 팀장님 「1층만 돌아도 경험치를 많이 받는다」) 잡은 경험치 × 층 비율 × 0.3 + 미궁 레벨 8씩(12 → 8) + 탈출 15(30 → 15)
+	var gain := roundf((float(raid.get("exp_main", 0.0)) * 0.3 + 8.0 * float(run_level() - 1) + 15.0) * reward_mult() * risk_reward()) + deep
 	var lv0 := level()
 	raid = {"active": false}
 	# 짐꾼(+1줄)이 끝나 가방이 줄면: 다시 담고, 넘친 물건은 창고로 (창고도 꽉 차면 그대로 둔다)
@@ -1982,10 +2005,11 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 		"bag": [], "equip": {}, "runes": [], "best_floor": 0, "lantern": {}, "lantern_v": LANTERN_V, "souls": 0,
 	}
 	var eq: Dictionary = p["equip"]
-	# (12-02) 초심자의 천 장갑·신발을 끼고 시작
+	# (12-02 23:17 팀장님) 초심자의 천 두건·갑옷·장갑·신발을 끼고 시작 (가방 없음) · 처음 주던 룬은 없앰
+	eq["helm"] = ItemDB.make_starter("starter_helm", next_uid())
+	eq["armor"] = ItemDB.make_starter("starter_armor", next_uid())
 	eq["gloves"] = ItemDB.make_starter("starter_gloves", next_uid())
 	eq["boots"] = ItemDB.make_starter("starter_boots", next_uid())
-	_place("rune", ItemDB.make_rune("rune_myeol", 0, next_uid(), "atk"))
 	p["hp"] = max_hp()
 	has_character = true
 	save()
