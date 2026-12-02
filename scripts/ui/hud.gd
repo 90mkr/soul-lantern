@@ -4311,7 +4311,7 @@ func _pick_go() -> void:
 
 # ───────── 소울 랜턴 강화 (영혼 제련사 모르칸) ─────────
 ## (12-02 개편) 검은 창 없이 그림이 곧 틀이다.
-## 왼쪽 영혼 제련대(LanternView · ui/soul_altar) + 오른쪽 가죽 장부(ui/soul_ledger) + 아래 나무 받침(ui/soul_bench · 모르칸의 제련).
+## 왼쪽 랜턴과 그 위에 뜬 다섯 영혼(LanternView) + 오른쪽 가죽 장부(ui/soul_ledger) + 아래 나무 받침(ui/soul_bench · 모르칸의 제련).
 ## 규칙·수치는 그대로이고 화면만 바뀐다. L 키 보기 전용은 받침 없이 같은 그림.
 var _lv_sel := "gloves"
 var _lv_view: LanternView
@@ -4320,7 +4320,7 @@ const MORKAN_LINES := ["또 왔군. 영혼은 가져왔나? …골드는?", "랜
 var _lv_only := false
 var _lv_ins := false   # 장부: 각인 고르기
 var _lv_tab := false   # 장부: 단계표
-const LV_ALTAR := 540.0                    # 제련대 그림 한 변
+const LV_ALTAR := 540.0                    # 왼쪽 랜턴·영혼 그림 폭
 const LV_LEDGER := Vector2(366, 548)       # 가죽 장부
 const LV_GAP := 10.0
 const LV_BENCH_H := 104.0                  # 아래 나무 받침
@@ -4365,14 +4365,14 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	win.size = ws
 	win.position = _lv_win_pos()
 	root.add_child(win)
-	# ── 왼쪽: 영혼 제련대 (가운데 랜턴 본체 + 둘레 다섯 부위 영혼) ──
+	# ── 왼쪽: 랜턴(본체)과 그 위에 뜬 다섯 부위 영혼 ──
 	var view := LanternView.new()
 	view.font = font
 	view.font_b = font_b
 	view.selected = "" if soul_page else _lv_sel
 	view.process_mode = Node.PROCESS_MODE_ALWAYS
-	view.position = Vector2(0, roundf((LV_LEDGER.y - LV_ALTAR) * 0.5))
-	view.size = Vector2(LV_ALTAR, LV_ALTAR)
+	view.position = Vector2.ZERO
+	view.size = Vector2(LV_ALTAR, LV_LEDGER.y)
 	view.picked.connect(func(pid: String) -> void:
 		_lv_sel = pid
 		_lv_ins = false
@@ -4382,16 +4382,16 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	_lv_view = view
 	if flash_id != "":
 		view.play_imprint(flash_id)
-	var tag := _leather_tag("", 148.0, "소울 랜턴" if view_only else "영혼 제련소")
-	tag.position = Vector2(-78, 112)
-	tag.rotation = deg_to_rad(-9.0)
-	win.add_child(tag)
 	# ── 오른쪽: 가죽 장부 (고른 것 자세히 · 재료 · 넣기) ──
 	var led := Control.new()
 	led.position = Vector2(LV_ALTAR + LV_GAP, 0)
 	led.size = LV_LEDGER
 	win.add_child(led)
 	led.add_child(_tex_rect("ui/soul_ledger", LV_LEDGER))
+	var tag := _leather_tag("", 140.0, "소울 랜턴" if view_only else "영혼 제련소")
+	tag.position = Vector2(LV_ALTAR + LV_GAP - 62.0, 26)
+	tag.rotation = deg_to_rad(-8.0)
+	win.add_child(tag)
 	var sv := VBoxContainer.new()
 	sv.position = Vector2(22, 68)
 	sv.size = Vector2(LV_LEDGER.x - 44.0, 432)
@@ -4404,7 +4404,7 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 		_lv_part_page(sv, id, is_core, lv, mx, nd, enough, nm, lt)
 	# 창 윗부분(장부 쇠 막대 · 꼬리표)을 잡고 끌면 창이 움직인다 (PC만)
 	if pc_mode:
-		for gr2: Rect2 in [Rect2(LV_ALTAR + LV_GAP, 0, LV_LEDGER.x - 36.0, 60), Rect2(-78, 86, 150, 70)]:
+		for gr2: Rect2 in [Rect2(LV_ALTAR + LV_GAP, 0, LV_LEDGER.x - 36.0, 60), Rect2(LV_ALTAR + LV_GAP - 62.0, 4, 100, 60)]:
 			var g := Control.new()
 			g.position = gr2.position
 			g.size = gr2.size
@@ -4454,13 +4454,9 @@ func _lv_part_page(sv: VBoxContainer, id: String, is_core: bool, lv: int, mx: in
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	sv.add_child(head)
-	var worn: Variant = {} if is_core else (Game.p.get("equip", {}) as Dictionary).get(id, {})
-	var has_worn := typeof(worn) == TYPE_DICTIONARY and not (worn as Dictionary).is_empty()
-	var hic := _lv_icon("ui/inv_lantern" if is_core else ("icons/" + (ItemDB.icon(worn as Dictionary) if has_worn else String(LanternView.EMPTY_ICON[id]))), 46)
-	if not is_core and not has_worn:
-		hic.modulate = Color(0.5, 0.46, 0.5, 0.6)
-	elif has_worn:
-		hic.material = Art.soul_mat(worn as Dictionary)
+	var hic := _lv_icon("ui/inv_lantern" if is_core else ("ui/soul_wisp_" + id), 46)
+	if not is_core and lv <= 0:
+		hic.modulate = Color(0.5, 0.48, 0.56, 0.5)
 	head.add_child(hic)
 	var hv := VBoxContainer.new()
 	hv.add_theme_constant_override("separation", 0)

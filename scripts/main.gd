@@ -4320,11 +4320,7 @@ func _lantern2test() -> void:
 
 # ───────── 점검: 소울 랜턴 창 개편 (영혼 제련대 · 가죽 장부 · 나무 받침) ─────────
 ## 화면만 바뀌었으므로 화면을 찍고, 진짜 마우스로 홈 고르기·넣기·각인·단계표·혼 되살리기·창 끌기·닫기를 눌러 본다.
-## --altar=b 를 붙이면 나무 판 그림으로 찍는다.
 func _lanternuitest() -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--altar="):
-			LanternView.art = a.substr(8)
 	await _wait(0.5)
 	hud.close_modal()
 	Game.new_character("모험가", "knight", 0)
@@ -4360,7 +4356,7 @@ func _lanternuitest() -> void:
 	print("T click core -> sel=", hud._lv_sel)
 	await _shot("u2_core")
 	v = hud._lv_view
-	await _stash_click(v.global_position + v._pos("armor"))
+	await _stash_click(v.global_position + (LanternView.POS["armor"] as Vector2) * v._k())
 	print("T click armor -> sel=", hud._lv_sel, " pending=", Game.ins_pending("armor"))
 	await _shot("u3_armor_pending")
 	# 3) 「각인」 단추 → 하나 고르기
@@ -4377,7 +4373,7 @@ func _lanternuitest() -> void:
 		await _stash_click(bk.get_global_rect().get_center())
 	# 4) 단계표 (반지: 글이 가장 김)
 	v = hud._lv_view
-	await _stash_click(v.global_position + v._pos("ring"))
+	await _stash_click(v.global_position + (LanternView.POS["ring"] as Vector2) * v._k())
 	var tb := _find_btn(hud.modal, "단계표")
 	if tb != null:
 		await _stash_click(tb.get_global_rect().get_center())
@@ -4388,7 +4384,7 @@ func _lanternuitest() -> void:
 	print("T table closed=", not hud._lv_tab)
 	# 5) 영혼 넣기 (투구 3→4: 중형 1) → 성공 연출
 	v = hud._lv_view
-	await _stash_click(v.global_position + v._pos("helm"))
+	await _stash_click(v.global_position + (LanternView.POS["helm"] as Vector2) * v._k())
 	Game.lantern_sure = true
 	var go := _find_btn(hud.modal, "영혼 넣기")
 	var mid0 := Game.soul_mid()
@@ -4443,7 +4439,7 @@ func _lanternuitest() -> void:
 	await _shot("u9_moved")
 	# 다시 그려도 옮긴 자리 그대로
 	v = hud._lv_view
-	await _stash_click(v.global_position + v._pos("boots"))
+	await _stash_click(v.global_position + (LanternView.POS["boots"] as Vector2) * v._k())
 	print("T after redraw pos=", hud._lv_win_pos(), " sel=", hud._lv_sel)
 	hud.lv_pos = Vector2.INF
 	# 9) 닫기 단추 · Esc

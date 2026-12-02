@@ -1,9 +1,10 @@
 class_name LanternView
 extends Control
-## 소울 랜턴 창의 왼쪽 그림 = 영혼 제련대 (12-02 개편).
-## 그림(ui/soul_altar)이 곧 틀이다: 가운데 홈에 랜턴(본체), 둘레 다섯 홈에 부위 영혼(투구·장갑·갑옷·신발·반지).
-## 홈 안에는 지금 낀 장비 그림, 홈 둘레 쇠 고리에는 단계 눈금 10칸(각인 단계는 마름모), 아래에는 단계 꼬리표.
-## 홈을 누르면 고른다. 넣기에 성공하면 홈에서 랜턴으로 빛이 빨려 들어간다.
+## 소울 랜턴 창의 왼쪽 그림 (12-02 19:01 팀장님: 「판 위에 있는 느낌보다 랜턴 위로 다섯 영혼이 떠 있는 느낌」).
+## 아래 가운데에 랜턴(본체)을 크게 세우고, 그 위로 다섯 부위 영혼이 부채꼴로 떠 있다.
+## 영혼은 장비 그림이 아니라 영혼 모양이고 부위마다 색이 다르다 (ui/soul_wisp_○○).
+## 단계가 오를수록 영혼이 커지고 밝아진다. 영혼 아래에 단계 꼬리표 + 눈금 10칸(각인 단계는 마름모).
+## 영혼이나 랜턴을 누르면 고른다. 넣기에 성공하면 랜턴에서 빛이 올라가 그 영혼이 타오른다.
 
 signal picked(id: String)
 
@@ -15,20 +16,18 @@ var _anim_t := 0.0
 var _t := 0.0
 var _hover := ""
 
-## 그림마다 홈 자리가 조금 다르다 (그림 한 변 560 기준으로 잰 값)
-static var art := "a"
-const BASE := 560.0
-const ARTS := {
-	"a": {"tex": "ui/soul_altar", "core": Vector2(278.6, 279.3), "core_r": 84.7, "sock_r": 46.6,
-		"pos": {"helm": Vector2(279.4, 89.4), "gloves": Vector2(97.6, 219.5), "armor": Vector2(459.9, 219.7), "boots": Vector2(166.5, 429.6), "ring": Vector2(390.5, 429.9)}},
-	"b": {"tex": "ui/soul_altar_b", "core": Vector2(280.0, 278.8), "core_r": 85.7, "sock_r": 47.4,
-		"pos": {"helm": Vector2(280.2, 87.4), "gloves": Vector2(98.1, 219.1), "armor": Vector2(461.1, 219.1), "boots": Vector2(167.2, 433.7), "ring": Vector2(392.6, 433.7)}},
-}
-const C_SOUL := Color(0.74, 0.56, 1.0)        # 영혼 빛 (랜턴 불꽃과 같은 보랏빛)
-const C_SOUL_HI := Color(0.93, 0.87, 1.0)
+const BASE := Vector2(540, 548)               # 이 크기를 기준으로 잰 자리 (창 크기에 맞춰 늘고 준다)
+const LAMP_TOP := Vector2(270, 254)           # 랜턴 고리 맨 위 (가운데)
+const LAMP_H := 268.0
+## 다섯 영혼은 랜턴 위에 부채꼴로 뜬다 (투구 맨 위 · 장갑·갑옷 그 양옆 · 신발·반지 바깥)
+const POS := {"helm": Vector2(270, 92), "gloves": Vector2(166, 118), "armor": Vector2(374, 118), "boots": Vector2(72, 186), "ring": Vector2(468, 186)}
+const SOUL_PX := 110.0                        # 영혼 그림 한 변 (1배일 때)
+const SOUL_COL := {"gloves": Color(1.0, 0.38, 0.35), "armor": Color(0.38, 0.58, 1.0), "helm": Color(0.4, 0.9, 0.62), "boots": Color(1.0, 0.62, 0.28), "ring": Color(1.0, 0.86, 0.38)}
+const C_CORE := Color(0.74, 0.56, 1.0)        # 랜턴 불꽃 (보랏빛)
 const C_GOLD := Color(0.96, 0.8, 0.42)        # 각인
-const C_PICK := Color(1.0, 0.92, 0.72)        # 고른 홈
-const EMPTY_ICON := {"helm": "helm_0", "gloves": "gloves_0", "armor": "armor_0", "boots": "boots_0", "ring": "ring_lamp"}
+const C_PICK := Color(1.0, 0.93, 0.74)        # 고른 것
+
+static var _haze: GradientTexture2D
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -45,25 +44,34 @@ func play_imprint(id: String) -> void:
 	_anim_id = id
 	_anim_t = 0.9
 
-func _a() -> Dictionary:
-	return ARTS[art]
-
 func _k() -> float:
-	return size.x / BASE
+	return size.x / BASE.x
 
-func _core() -> Vector2:
-	return (_a()["core"] as Vector2) * _k()
-
+## 영혼이 떠 있는 자리 (가운데). 천천히 오르내린다
 func _pos(id: String) -> Vector2:
-	return ((_a()["pos"] as Dictionary)[id] as Vector2) * _k()
+	var ph := float(Game.LANTERN_ORDER.find(id)) * 1.37
+	return ((POS[id] as Vector2) + Vector2(sin(_t * 0.7 + ph) * 1.6, sin(_t * 1.2 + ph) * 4.0)) * _k()
+
+func _lamp_rect() -> Rect2:
+	var k := _k()
+	var tex := Art.tex("ui/inv_lantern")
+	var h := LAMP_H * k
+	var w := h * (float(tex.get_width()) / float(tex.get_height()) if tex else 0.467)
+	return Rect2(LAMP_TOP.x * k - w * 0.5, LAMP_TOP.y * k, w, h)
+
+## 랜턴 한가운데 (누르기 점검에서도 쓴다)
+func _core() -> Vector2:
+	return _lamp_rect().get_center()
 
 func _id_at(p: Vector2) -> String:
 	var k := _k()
-	if p.distance_to(_core()) <= (float(_a()["core_r"]) + 11.0) * k:
-		return "core"
 	for id: String in Game.LANTERN_ORDER:
-		if p.distance_to(_pos(id)) <= (float(_a()["sock_r"]) + 11.0) * k:
+		var q := (POS[id] as Vector2) * k
+		if p.distance_to(q) <= 50.0 * k or Rect2(q.x - 40.0 * k, q.y + 40.0 * k, 80.0 * k, 44.0 * k).has_point(p):
 			return id
+	var lr := _lamp_rect()
+	if lr.grow(6.0 * k).has_point(p) or Rect2(lr.get_center().x - 52.0 * k, lr.end.y - 4.0 * k, 104.0 * k, 30.0 * k).has_point(p):
+		return "core"
 	return ""
 
 func _gui_input(ev: InputEvent) -> void:
@@ -87,158 +95,171 @@ func _pick_at(p: Vector2) -> void:
 	picked.emit(id)
 	accept_event()
 
+## 뒤에 깔리는 은은한 어둠 (판이 아니라 가장자리가 풀어지는 그늘)
+func _haze_tex() -> Texture2D:
+	if _haze == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.66, 0.86, 1.0])
+		g.colors = PackedColorArray([Color(0.035, 0.025, 0.065, 0.97), Color(0.035, 0.025, 0.065, 0.95), Color(0.035, 0.025, 0.065, 0.5), Color(0.035, 0.025, 0.065, 0.0)])
+		_haze = GradientTexture2D.new()
+		_haze.gradient = g
+		_haze.fill = GradientTexture2D.FILL_RADIAL
+		_haze.fill_from = Vector2(0.5, 0.5)
+		_haze.fill_to = Vector2(1.0, 0.5)
+		_haze.width = 256
+		_haze.height = 256
+	return _haze
+
 func _draw() -> void:
 	var k := _k()
-	var c := _core()
-	var core_r := float(_a()["core_r"]) * k
-	var sock_r := float(_a()["sock_r"]) * k
-	var plate := Art.tex(String(_a()["tex"]))
-	if plate:
-		draw_texture_rect(plate, Rect2(Vector2.ZERO, size), false)
-	# ── 홈과 랜턴을 잇는 쇠 홈: 영혼이 든 부위는 빛이 랜턴 쪽으로 흐른다 ──
+	var lr := _lamp_rect()
+	var top := Vector2(lr.get_center().x, lr.position.y + lr.size.y * 0.1)   # 랜턴 고리: 영혼이 피어오르는 곳
+	draw_texture_rect(_haze_tex(), Rect2(-130.0 * k, -110.0 * k, 800.0 * k, 790.0 * k), false)
+	var burst := 0.0
+	if _anim_t > 0.0 and _anim_t < 0.4:
+		burst = _anim_t / 0.4
+	# ── 랜턴에서 영혼으로 이어지는 빛줄기 ──
 	for id: String in Game.LANTERN_ORDER:
 		var lv := Game.lantern(id)
-		if lv <= 0:
-			continue
-		var p := _pos(id)
-		var dir := (p - c).normalized()
-		var a := c + dir * (core_r + 10.0 * k)
-		var b := p - dir * (sock_r + 10.0 * k)
-		var glow := 0.16 + 0.016 * float(lv)
-		draw_line(a, b, Color(C_SOUL.r, C_SOUL.g, C_SOUL.b, glow * 0.55), 6.0 * k, true)
-		draw_line(a, b, Color(C_SOUL_HI.r, C_SOUL_HI.g, C_SOUL_HI.b, glow + 0.2), 1.6 * k, true)
-		var beads := 1 + int(lv >= 5) + int(lv >= 10)
-		for n in beads:
-			var f := fposmod(_t * 0.4 + float(Game.LANTERN_ORDER.find(id)) * 0.23 + float(n) / float(beads), 1.0)
-			var bp := b.lerp(a, f)
-			draw_circle(bp, 4.2 * k, Color(C_SOUL.r, C_SOUL.g, C_SOUL.b, 0.32))
-			draw_circle(bp, 1.9 * k, Color(1, 1, 1, 0.9))
-	# ── 넣기 성공: 홈 → 랜턴 빛줄기 ──
-	var burst := 0.0
-	if _anim_t > 0.0:
-		if _anim_t < 0.35:
-			burst = _anim_t / 0.35
-		if _anim_id != "" and _anim_id != "core":
-			var src := _pos(_anim_id)
-			var prog := clampf(1.0 - (_anim_t - 0.3) / 0.6, 0.0, 1.0)
-			var head := src.lerp(c, prog)
-			var fa := minf(1.0, _anim_t * 2.0)
-			draw_line(src, head, Color(C_SOUL.r, C_SOUL.g, C_SOUL.b, 0.5 * fa), 9.0 * k, true)
-			draw_line(src, head, Color(1, 1, 1, 0.9 * fa), 3.0 * k, true)
-			draw_circle(head, 8.0 * k, Color(1, 1, 1, 0.85 * fa))
-		elif _anim_id == "core":
-			burst = maxf(burst, _anim_t / 0.9)
-	# ── 가운데: 랜턴 본체 ──
+		var col: Color = SOUL_COL[id]
+		var p := _pos(id) + Vector2(0, 30.0 * k)
+		var mid := top.lerp(p, 0.5) + Vector2((p.x - top.x) * 0.3, 26.0 * k)
+		var pts := PackedVector2Array()
+		var cols := PackedColorArray()
+		var n := 22
+		var a0 := 0.05 if lv <= 0 else 0.14 + 0.02 * float(lv)
+		for i in n + 1:
+			var f := float(i) / float(n)
+			pts.append(top.lerp(mid, f).lerp(mid.lerp(p, f), f))
+			cols.append(Color(col.r, col.g, col.b, a0 * (0.35 + 0.65 * f)))
+		draw_polyline_colors(pts, cols, (1.2 if lv <= 0 else 2.0) * k, true)
+		if lv > 0:
+			var beads := 1 + int(lv >= 5) + int(lv >= 10)
+			for b in beads:
+				var f2 := fposmod(_t * 0.33 + float(Game.LANTERN_ORDER.find(id)) * 0.21 + float(b) / float(beads), 1.0)
+				var bp := top.lerp(mid, f2).lerp(mid.lerp(p, f2), f2)
+				draw_circle(bp, 4.0 * k, Color(col.r, col.g, col.b, 0.3 * sin(f2 * PI)))
+				draw_circle(bp, 1.7 * k, Color(1, 1, 1, 0.85 * sin(f2 * PI)))
+		# 넣기 성공: 랜턴에서 빛이 영혼으로 올라간다
+		if _anim_t > 0.0 and _anim_id == id:
+			var prog := clampf(1.0 - (_anim_t - 0.35) / 0.55, 0.0, 1.0)
+			var head := top.lerp(mid, prog).lerp(mid.lerp(p, prog), prog)
+			var fa := minf(1.0, _anim_t * 2.2)
+			draw_circle(head, 11.0 * k, Color(col.r, col.g, col.b, 0.5 * fa))
+			draw_circle(head, 5.0 * k, Color(1, 1, 1, 0.9 * fa))
+	# ── 랜턴 본체 ──
 	var core_lv := Game.core_lv()
 	var pulse := 0.5 + 0.5 * sin(_t * 2.2)
-	var heat := 0.55 + 0.045 * float(core_lv)   # 본체 단계가 오를수록 불빛이 짙다
+	var heat := 0.6 + 0.04 * float(core_lv)   # 본체 단계가 오를수록 불빛이 짙다
+	var core_burst := burst if _anim_id == "core" else burst * 0.4
+	var fc := Vector2(lr.get_center().x, lr.position.y + lr.size.y * 0.66)   # 유리 안 불꽃
+	var on := 1.0 if selected == "core" else (0.5 if _hover == "core" else 0.0)
 	for i in 5:
-		var rr := core_r * (1.0 - 0.17 * float(i))
-		draw_circle(c, rr, Color(C_SOUL.r, C_SOUL.g, C_SOUL.b, (0.035 + 0.012 * pulse + 0.1 * burst) * heat))
+		draw_circle(fc, lr.size.y * (0.62 - 0.1 * float(i)), Color(C_CORE.r, C_CORE.g, C_CORE.b, (0.03 + 0.012 * pulse + 0.02 * on + 0.1 * core_burst) * heat))
 	var ltex := Art.tex("ui/inv_lantern")
 	if ltex:
-		var lh := core_r * 1.86 * (1.0 + 0.05 * burst)
-		var lw := lh * float(ltex.get_width()) / float(ltex.get_height())
-		var lr := Rect2(c.x - lw * 0.5, c.y - lh * 0.5 - 1.0 * k, lw, lh)
 		draw_texture_rect(ltex, lr, false)
-		# 유리 안 불꽃이 숨 쉬듯 밝아졌다 어두워진다
-		var fc := Vector2(c.x, lr.position.y + lh * 0.66)
-		draw_circle(fc, lw * (0.34 + 0.04 * pulse + 0.3 * burst), Color(C_SOUL.r, C_SOUL.g, C_SOUL.b, (0.1 + 0.07 * pulse + 0.35 * burst) * heat))
-		draw_circle(fc, lw * 0.16, Color(1, 1, 1, 0.05 + 0.05 * pulse + 0.3 * burst))
-	_ring_marks(c, core_r + 5.6 * k, core_lv, Game.CORE_MAX, "core", 1.25)
-	_ring_pick(c, core_r + 11.5 * k, "core")
-	_badge(c + Vector2(0, core_r + 7.0 * k), "본체 %d단계" % core_lv, core_lv >= Game.CORE_MAX, core_lv <= 0)
-	# ── 둘레 다섯 홈: 부위 영혼 ──
+		draw_circle(fc, lr.size.x * (0.36 + 0.04 * pulse + 0.3 * core_burst), Color(C_CORE.r, C_CORE.g, C_CORE.b, (0.1 + 0.07 * pulse + 0.35 * core_burst) * heat))
+		draw_circle(fc, lr.size.x * 0.16, Color(1, 1, 1, 0.05 + 0.05 * pulse + 0.3 * core_burst))
+	var cb := Vector2(lr.get_center().x, lr.end.y + 5.0 * k)
+	_badge(cb, "본체 %d단계" % core_lv, core_lv >= Game.CORE_MAX, core_lv <= 0, selected == "core")
+	_marks(cb + Vector2(0, 14.0 * k), core_lv, Game.CORE_MAX, "core", C_CORE)
+	# ── 랜턴 위 다섯 영혼 ──
 	for id: String in Game.LANTERN_ORDER:
-		_draw_socket(id, sock_r)
+		_draw_soul(id, burst if _anim_id == id else 0.0)
 
-func _draw_socket(id: String, sock_r: float) -> void:
+func _draw_soul(id: String, flare: float) -> void:
 	var k := _k()
 	var p := _pos(id)
+	var col: Color = SOUL_COL[id]
 	var lv := Game.lantern(id)
+	var ph := float(Game.LANTERN_ORDER.find(id)) * 1.37
+	var sel := id == selected
+	var hov := id == _hover
+	var grow := (0.66 + 0.05 * float(lv)) * (1.0 + 0.3 * flare) * (1.05 if sel else 1.0)   # 0단계 0.66배 → 10단계 1.16배
+	var flick := 1.0 + 0.025 * sin(_t * 5.3 + ph * 2.0)
 	if lv > 0:
-		draw_circle(p, sock_r * 0.94, Color(C_SOUL.r, C_SOUL.g, C_SOUL.b, 0.05 + 0.011 * float(lv)))
-	# 홈 안: 지금 낀 장비 그림 (없으면 흐린 기본 그림)
-	var it: Variant = (Game.p.get("equip", {}) as Dictionary).get(id, {})
-	var worn := typeof(it) == TYPE_DICTIONARY and not (it as Dictionary).is_empty()
-	var key := ("icons/" + ItemDB.icon(it as Dictionary)) if worn else ("icons/" + String(EMPTY_ICON[id]))
-	var tex := Art.tex(key)
+		var ga := 0.05 + 0.009 * float(lv) + 0.02 * sin(_t * 2.6 + ph) + 0.25 * flare
+		draw_circle(p, 52.0 * k * grow, Color(col.r, col.g, col.b, ga * 0.6))
+		draw_circle(p, 34.0 * k * grow, Color(col.r, col.g, col.b, ga))
+	var tex := Art.tex("ui/soul_wisp_" + id)
 	if tex:
-		var box := sock_r * 1.34
-		var tw := float(tex.get_width())
-		var th := float(tex.get_height())
-		var sc := box / maxf(tw, th)
-		var ds := Vector2(tw, th) * sc
-		var mod := Color(1, 1, 1, 1) if worn else Color(0.42, 0.4, 0.46, 0.5)
-		if worn and ItemDB.is_soul(it as Dictionary) and not ItemDB.icon(it as Dictionary).ends_with("_soul"):
-			mod = Color(0.62, 0.82, 1.0, 0.8)
-		draw_texture_rect(tex, Rect2(p - ds * 0.5, ds), false, mod)
-	_ring_marks(p, sock_r + 5.2 * k, lv, Game.LANTERN_MAX, id, 1.0)
-	_ring_pick(p, sock_r + 11.0 * k, id)
-	_badge(p + Vector2(0, sock_r + 6.0 * k), "%d단계" % lv, lv >= Game.LANTERN_MAX, lv <= 0)
+		var ds := Vector2(SOUL_PX * flick, SOUL_PX / flick) * grow * k
+		var mod := Color(1, 1, 1, minf(1.0, 0.84 + 0.016 * float(lv))) if lv > 0 else Color(0.62, 0.6, 0.68, 0.5)
+		if hov and not sel:
+			mod = mod.lightened(0.12)
+		draw_texture_rect(tex, Rect2(p - Vector2(ds.x * 0.5, ds.y * 0.54), ds), false, mod)
+		if flare > 0.0:
+			draw_circle(p, 26.0 * k * grow, Color(1, 1, 1, 0.5 * flare))
+	if lv > 0:
+		# 영혼 위로 피어오르는 불티
+		for i in 3:
+			var f := fposmod(_t * 0.45 + float(i) * 0.33 + ph, 1.0)
+			var sp := p + Vector2(sin(f * 6.0 + float(i) * 2.1 + ph) * 9.0, -30.0 * grow - f * 30.0) * k
+			draw_circle(sp, (1.9 - f) * k, Color(col.r * 0.5 + 0.5, col.g * 0.5 + 0.5, col.b * 0.5 + 0.5, 0.75 * (1.0 - f)))
+	if sel:
+		# 고른 영혼: 천천히 도는 점선 고리
+		var rr := 50.0 * k
+		draw_arc(p, rr, 0, TAU, 72, Color(C_PICK.r, C_PICK.g, C_PICK.b, 0.1 + 0.05 * sin(_t * 3.0)), 5.0 * k, true)
+		var dash := 28
+		for i in dash:
+			var a0 := TAU * float(i) / float(dash) + _t * 0.25
+			draw_arc(p, rr, a0, a0 + TAU / float(dash) * 0.55, 4, Color(C_PICK.r, C_PICK.g, C_PICK.b, 0.95), 1.5 * k, true)
+	var bp := (POS[id] as Vector2) * k + Vector2(0, 58.0 * k)   # 꼬리표·눈금은 흔들리지 않는다
+	_badge(bp, "%s %d단계" % [String(Game.LANTERN[id]["stat"]), lv], lv >= Game.LANTERN_MAX, lv <= 0, sel)
+	_marks(bp + Vector2(0, 14.0 * k), lv, Game.LANTERN_MAX, id, col)
 
-## 고른 홈·마우스를 올린 홈의 테두리 빛
-func _ring_pick(p: Vector2, r: float, id: String) -> void:
+## 단계 눈금 10칸 (한 줄). 각인·해금 단계는 마름모
+func _marks(p: Vector2, lv: int, mx: int, id: String, col: Color) -> void:
 	var k := _k()
-	if id == selected:
-		var a := 0.16 + 0.07 * sin(_t * 3.0)
-		draw_arc(p, r + 1.5 * k, 0, TAU, 72, Color(C_PICK.r, C_PICK.g, C_PICK.b, a), 6.0 * k, true)
-		draw_arc(p, r, 0, TAU, 72, Color(C_PICK.r, C_PICK.g, C_PICK.b, 0.95), 1.6 * k, true)
-	elif id == _hover:
-		draw_arc(p, r, 0, TAU, 72, Color(C_PICK.r, C_PICK.g, C_PICK.b, 0.4), 1.2 * k, true)
-
-## 쇠 고리 위 단계 눈금 10칸 (왼쪽 아래 → 위 → 오른쪽 아래). 각인·해금 단계는 마름모
-func _ring_marks(p: Vector2, r: float, lv: int, mx: int, id: String, big: float) -> void:
-	var k := _k() * big
+	var gap := 6.6 * k
+	var x0 := p.x - gap * float(mx - 1) * 0.5
 	for i in mx:
 		var n := i + 1
-		var ang := deg_to_rad(135.0 + 270.0 * float(i) / float(mx - 1))
-		var q := p + Vector2(cos(ang), sin(ang)) * r
+		var q := Vector2(x0 + gap * float(i), p.y)
 		var lit := n <= lv
 		var mark := Game.CORE_UNLOCK.has(n) if id == "core" else (n == 5 or n == 10)
 		if not mark:
 			if lit:
-				draw_circle(q, 4.6 * k, Color(C_SOUL.r, C_SOUL.g, C_SOUL.b, 0.3))
-				draw_circle(q, 2.3 * k, C_SOUL_HI)
+				draw_circle(q, 3.6 * k, Color(col.r, col.g, col.b, 0.3))
+				draw_circle(q, 1.9 * k, col.lightened(0.55))
 			else:
+				draw_circle(q, 2.1 * k, Color(0.02, 0.015, 0.04, 0.85))
 				# 영혼 구슬이 드는 단계는 빈 눈금도 살짝 보랏빛
-				draw_circle(q, 2.5 * k, Color(0.03, 0.02, 0.04, 0.8))
-				if n >= Game.ORB_FROM:
-					draw_circle(q, 1.5 * k, Color(C_SOUL.r, C_SOUL.g, C_SOUL.b, 0.38))
+				draw_circle(q, 1.3 * k, Color(C_CORE.r, C_CORE.g, C_CORE.b, 0.5) if n >= Game.ORB_FROM else Color(1, 1, 1, 0.16))
 			continue
-		var s := 5.4 * k
+		var s := 4.2 * k
 		var dia := PackedVector2Array([q + Vector2(0, -s), q + Vector2(s, 0), q + Vector2(0, s), q + Vector2(-s, 0)])
 		var line := dia.duplicate()
 		line.append(dia[0])
 		var done := lit and (id == "core" or Game.inscribed(id, n) >= 0)
 		if done:
-			draw_circle(q, 7.5 * k, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.22))
+			draw_circle(q, 6.0 * k, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.22))
 			draw_colored_polygon(dia, C_GOLD)
-			draw_polyline(line, Color(0.36, 0.24, 0.08), 1.0, true)
 		elif lit:
 			# 각인을 아직 안 골랐다: 금색 테두리가 깜빡인다
-			draw_colored_polygon(dia, Color(0.1, 0.07, 0.14))
-			draw_polyline(line, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.55 + 0.45 * sin(_t * 4.0)), 1.5 * k, true)
+			draw_colored_polygon(dia, Color(0.08, 0.05, 0.12))
+			draw_polyline(line, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.55 + 0.45 * sin(_t * 4.0)), 1.4 * k, true)
 		else:
-			draw_colored_polygon(dia, Color(0.03, 0.02, 0.04, 0.85))
-			draw_polyline(line, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.3), 1.0, true)
+			draw_colored_polygon(dia, Color(0.02, 0.015, 0.04, 0.85))
+			draw_polyline(line, Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.38), 1.0, true)
 
-## 홈 아래 단계 꼬리표
-func _badge(p: Vector2, s: String, full: bool, none: bool) -> void:
+## 단계 꼬리표
+func _badge(p: Vector2, s: String, full: bool, none: bool, sel: bool) -> void:
 	var f: Font = font_b if font_b else font
 	if f == null:
 		return
 	var k := _k()
 	var fs := int(roundf(11.0 * k))
 	var tw := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var w := tw + 14.0 * k
+	var w := tw + 16.0 * k
 	var h := 17.0 * k
 	var r := Rect2(p.x - w * 0.5, p.y - h * 0.5, w, h)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.085, 0.065, 0.05, 0.96)
+	sb.bg_color = Color(0.075, 0.055, 0.06, 0.94)
 	sb.set_corner_radius_all(int(h * 0.5))
 	sb.set_border_width_all(1)
-	sb.border_color = C_GOLD.darkened(0.25) if full else Color(0.42, 0.33, 0.24)
+	sb.border_color = C_PICK if sel else (C_GOLD.darkened(0.25) if full else Color(0.4, 0.33, 0.3))
 	draw_style_box(sb, r)
-	var col := C_GOLD if full else (Color(0.56, 0.5, 0.44) if none else Color(0.93, 0.86, 0.74))
+	var col := C_GOLD if full else (Color(0.58, 0.53, 0.5) if none else Color(0.94, 0.88, 0.78))
 	draw_string(f, Vector2(p.x - tw * 0.5, p.y + float(fs) * 0.36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
