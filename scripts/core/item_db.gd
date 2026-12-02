@@ -202,7 +202,10 @@ static func is_gear(it: Variant) -> bool:
 	return typeof(it) == TYPE_DICTIONARY and String((it as Dictionary).get("slot", "")) in GEAR_SLOTS
 
 static func is_starter(it: Variant) -> bool:
-	return typeof(it) == TYPE_DICTIONARY and STARTER.has(String((it as Dictionary).get("base", "")))
+	if typeof(it) != TYPE_DICTIONARY:
+		return false
+	var sb := String((it as Dictionary).get("base", ""))
+	return STARTER.has(sb) or sb == "bag_starter"   # 초심자의 허리 주머니도 초심자 장비 (되팔면 1골드)
 
 static func gear_floor_mult(ilvl: int) -> float:
 	return 1.0 + 0.14 * float(maxi(1, ilvl) - 1)
@@ -528,20 +531,26 @@ static func size(it: Dictionary) -> Vector2i:
 	var sz := base_size(it)
 	return Vector2i(sz.y, sz.x) if int(it.get("rot", 0)) % 2 == 1 else sz
 
-## 가방을 메면 늘어나는 줄 수 (한 줄 = 5칸)
-static func bag_rows(it: Dictionary) -> int:
+## 가방을 메면 늘어나는 칸 수 (12-02 19:27 팀장님: 줄 단위 → 칸 단위, 가방마다 범위 안 무작위)
+## 칸 수가 안 적힌 옛 가방은 범위의 가장 큰 값으로 본다
+static func bag_cells(it: Dictionary) -> int:
 	var b := String(it.get("base", ""))
-	return int(BASES[b].get("rows", 0)) if BASES.has(b) else 0
+	if not BASES.has(b) or not (BASES[b] as Dictionary).has("cells"):
+		return 0
+	var rg: Array = BASES[b]["cells"]
+	return clampi(int(it.get("cells", rg[1])), int(rg[0]), int(rg[1]))
 
 const BASES := {
 	# 가방: 메면 칸과 들 수 있는 무게가 늘어난다. 큰 가방은 조금 느려진다.
-	"bag_pouch": {"name": "허리 주머니", "slot": "bag", "rows": 1},
-	"bag_satchel": {"name": "여행 가방", "slot": "bag", "rows": 2},
-	"bag_raider": {"name": "약탈자 배낭", "slot": "bag", "rows": 3},
+	# cells = [가장 적게, 가장 많이]. 주울 때 범위 안에서 고르게 뽑는다
+	"bag_starter": {"name": "초심자의 허리 주머니", "slot": "bag", "cells": [2, 2]},   # 잡화점 전용 · 되팔면 1골드
+	"bag_pouch": {"name": "허리 주머니", "slot": "bag", "cells": [2, 3]},
+	"bag_satchel": {"name": "여행 가방", "slot": "bag", "cells": [4, 7]},
+	"bag_raider": {"name": "약탈자 배낭", "slot": "bag", "cells": [8, 10]},
 }
 const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
-const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag_pouch", "bag_satchel": "bag_satchel", "bag_raider": "bag_raider",
+const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_starter": "bag_pouch", "bag_pouch": "bag_pouch", "bag_satchel": "bag_satchel", "bag_raider": "bag_raider",
 	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_frost": "ring_frost", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
 
 ## 따로 그린 혼 그림이 있는지 (assets/icons/○○_soul.png)
@@ -578,6 +587,8 @@ static func make(base_id: String, rarity: int, ilvl: int, uid: int) -> Dictionar
 	}
 	if String(b["slot"]) == "bag":
 		it["rarity"] = 1 if base_id == "bag_raider" else 0
+		var crg: Array = b["cells"]
+		it["cells"] = randi_range(int(crg[0]), int(crg[1]))
 	return it
 
 static func random_drop(ilvl: int, uncommon_chance: float, uid: int, rare_chance := 0.0) -> Dictionary:
@@ -642,7 +653,9 @@ static func stat_text(it: Dictionary) -> String:
 	if float(it.get("def", 0)) > 0: parts.append("방어 +%d" % int(it["def"]))
 	if float(it.get("hp", 0)) > 0: parts.append("생명 +%d" % int(it["hp"]))
 	if String(it.get("slot", "")) == "bag":
-		parts.append("가방 +%d줄 (%d칸)" % [bag_rows(it), bag_rows(it) * 5])
+		parts.append("가방 +%d칸" % bag_cells(it))
+		if is_starter(it):
+			parts.append("초심자 장비 (고정 칸 수)")
 	var sz := size(it)
 	parts.append("크기 %d×%d" % [sz.x, sz.y])
 	return "  ".join(parts)
@@ -672,7 +685,7 @@ static func power(it: Dictionary) -> float:
 		return float(it.get("atk", 0)) * 4.0 + float(it.get("pen", 0)) * 0.4 + float(it.get("elite", 0)) * 0.8 \
 			+ float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.4 + float(it.get("dr", 0)) * 2.0 \
 			+ float(it.get("aspd", 0)) * 1.2 + float(it.get("crit", 0)) * 2.0 + float(it.get("critdmg", 0)) * 0.5
-	return float(it.get("atk", 0)) * 2.5 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(it.get("aspd", 0)) * 1.2 + float(it.get("speed", 0)) * 2.5 + float(bag_rows(it)) * 14.0
+	return float(it.get("atk", 0)) * 2.5 + float(it.get("def", 0)) * 2.0 + float(it.get("hp", 0)) * 0.25 + float(it.get("aspd", 0)) * 1.2 + float(it.get("speed", 0)) * 2.5 + float(bag_cells(it)) * 2.8
 
 ## 상인에게 팔 때 받는 값 (메인 능력 「흥정꾼」만큼 더 받는다)
 static func sell_price(it: Dictionary) -> int:

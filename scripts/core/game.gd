@@ -15,14 +15,34 @@ const STASH_W := 8
 const STASH_ROWS := 8       # (12-02) 5 → 8
 const BAG_UP_MAX := 3       # 은신처에서 늘리는 가방 줄
 const STASH_UP_MAX := 6
-const BAG_PRICE := 120      # 허리 주머니 값
+const BAG_PRICE := 50       # 초심자의 허리 주머니 값 (12-02 19:27: 120 → 50, 5칸 → 2칸이 되어서)
 
 func _bag_item() -> Dictionary:
 	var eq: Dictionary = p.get("equip", {})
 	return eq["bag"] if eq.has("bag") and typeof(eq["bag"]) == TYPE_DICTIONARY else {}
 
+## 가방 칸 수 = 기본 4줄 + 은신처에서 늘린 줄 + 짐꾼(이번 판만 +1줄) + 멘 가방의 칸 (칸 단위)
+func bag_cells_total() -> int:
+	return (BAG_ROWS + int(p.get("bag_up", 0)) + perk("pack")) * GRID_W + ItemDB.bag_cells(_bag_item())
+
+## 칸 수를 담는 데 필요한 줄 수. 마지막 줄은 일부만 열릴 수 있다 (오른쪽 끝이 막힌 칸)
 func bag_rows() -> int:
-	return BAG_ROWS + ItemDB.bag_rows(_bag_item()) + int(p.get("bag_up", 0)) + perk("pack")   # 짐꾼: 이번 판만 +1줄
+	return int(ceil(float(bag_cells_total()) / float(GRID_W)))
+
+func bag_blocked() -> int:
+	return bag_rows() * GRID_W - bag_cells_total()
+
+## 그 칸판의 막힌 칸 수. 가방만 해당 (막힌 칸이 있으면 가방은 5줄 이상이라 5×4인 상자 칸판과 헷갈리지 않는다)
+func _blocked(dims: Vector2i) -> int:
+	if dims.x != GRID_W or dims == LOOT_DIMS:
+		return 0
+	var bl := bag_blocked()
+	return bl if bl > 0 and dims.y == bag_rows() else 0
+
+## (x, y)부터 sz 크기가 막힌 칸(마지막 줄 오른쪽 끝)에 걸치나
+func _hits_blocked(x: int, y: int, sz: Vector2i, dims: Vector2i) -> bool:
+	var bl := _blocked(dims)
+	return bl > 0 and y + sz.y == dims.y and x + sz.x > dims.x - bl
 
 # ───────── 메인 능력: 메인 레벨이 오르면 포인트 1개, 은신처(교관)에서 찍는다 ─────────
 ## 12-02 개편: 1단계는 맛보기만, 뒤 단계로 갈수록 포인트가 더 들고(1·2·3·3·3) 그만큼 크게 오른다
@@ -1021,12 +1041,14 @@ func cells_used(src: String) -> int:
 
 func cells_total(src: String) -> int:
 	var d := _dims(src)
-	return d.x * d.y
+	return d.x * d.y - _blocked(d)
 
 ## (x, y)에 it를 놓을 수 있나. ignore_uid = 자기 자신(옮길 때)
 func fits(list: Array, it: Dictionary, x: int, y: int, dims: Vector2i, ignore_uid := -1) -> bool:
 	var sz := ItemDB.size(it)
 	if x < 0 or y < 0 or x + sz.x > dims.x or y + sz.y > dims.y:
+		return false
+	if _hits_blocked(x, y, sz, dims):
 		return false
 	for o: Dictionary in list:
 		if int(o["uid"]) == ignore_uid:
@@ -1251,6 +1273,8 @@ func _all_inside(src: String) -> bool:
 		var sz := ItemDB.size(it)
 		if int(it.get("gx", 0)) + sz.x > d.x or int(it.get("gy", 0)) + sz.y > d.y:
 			return false
+		if _hits_blocked(int(it.get("gx", 0)), int(it.get("gy", 0)), sz, d):
+			return false
 	return true
 
 func bag_up_price() -> int:
@@ -1291,7 +1315,7 @@ func buy_starter(base: String) -> bool:
 	return true
 
 func buy_bag() -> bool:
-	var it := ItemDB.make("bag_pouch", 0, 1, int(p.get("uid", 100)) + 1)
+	var it := ItemDB.make("bag_starter", 0, 1, int(p.get("uid", 100)) + 1)
 	if int(p["gold"]) < BAG_PRICE or not has_room(it):
 		return false
 	next_uid()
@@ -1615,6 +1639,13 @@ func _migrate() -> void:
 			p["skills"][k] = clampi(int(p["skills"][k]), 0, skill_max(k))
 	p["bag_up"] = mini(int(p.get("bag_up", 0)), BAG_UP_MAX)
 	p["stash_up"] = mini(int(p.get("stash_up", 0)), STASH_UP_MAX)
+	# (12-02 19:27) 칸 수가 안 적힌 옛 가방: 새 범위의 가장 큰 값을 적어 둔다 (허리 3 · 여행 7 · 약탈자 10). 줄어든 칸의 물건은 아래에서 창고로
+	var old_bags: Array = (p["bag"] as Array) + (p["stash"] as Array)
+	if (p.get("equip", {}) as Dictionary).has("bag"):
+		old_bags.append(p["equip"]["bag"])
+	for ob: Variant in old_bags:
+		if typeof(ob) == TYPE_DICTIONARY and String((ob as Dictionary).get("slot", "")) == "bag" and not (ob as Dictionary).has("cells"):
+			ob["cells"] = ItemDB.bag_cells(ob)
 	# 격자 자리가 없는 예전 물건: 다시 채워 넣고, 넘치면 창고로, 그래도 넘치면 골드로
 	var need := false
 	for src: String in ["bag", "stash"]:

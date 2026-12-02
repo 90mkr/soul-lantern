@@ -65,7 +65,7 @@ func _stats(it: Dictionary) -> Array:
 			out.append([lab, float(it.get(String(gd["stat"]), 0.0)) * m, unit])
 		return out
 	if String(it.get("slot", "")) == "bag":
-		out.append(["가방 줄", float(ItemDB.bag_rows(it)), "줄"])
+		out.append(["가방 칸", float(ItemDB.bag_cells(it)), "칸"])
 		return out
 	for k: Array in [["atk", "공격", ""], ["def", "방어", ""], ["hp", "생명", ""], ["aspd", "공격 속도", "%"], ["speed", "이동 속도", "%"]]:
 		var v := float(it.get(k[0], 0.0))

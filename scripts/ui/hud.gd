@@ -1482,7 +1482,7 @@ func show_shop() -> void:
 	var b1 := _btn("생명 물약 구매  (%d 골드)" % Game.POTION_PRICE, _shop_buy.bind(true, upd))
 	_set_icon(b1, Art.tex("icons/potion_red"))
 	vb.add_child(b1)
-	vb.add_child(_btn("허리 주머니 구매  (%d 골드 · 가방 +1줄)" % Game.BAG_PRICE, _shop_bag.bind(upd)))
+	vb.add_child(_btn("초심자의 허리 주머니 구매  (%d 골드 · 가방 +2칸)" % Game.BAG_PRICE, _shop_bag.bind(upd)))
 	# (12-02) 초심자 장비: 수치 고정, 되팔면 1골드
 	var sg := GridContainer.new()
 	sg.columns = 2
@@ -1518,7 +1518,7 @@ func _shop_starter(base: String, upd: Callable) -> void:
 
 func _shop_bag(upd: Callable) -> void:
 	if Game.buy_bag():
-		add_log("허리 주머니를 샀습니다. 가방(B)에서 장착하세요.", C_BLUE)
+		add_log("초심자의 허리 주머니를 샀습니다. 가방에서 장착하세요.", C_BLUE)
 	else:
 		add_log("골드가 부족하거나 가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
 	upd.call()
@@ -2015,10 +2015,10 @@ func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra
 		top.add_child(sbtn)
 	var used: int = Game.cells_used(src)
 	var cnt := Label.new()
-	cnt.text = "%d / %d칸" % [used, dims.x * dims.y]
+	cnt.text = "%d / %d칸" % [used, Game.cells_total(src)]
 	cnt.add_theme_font_override("font", font_b)
 	cnt.add_theme_font_size_override("font_size", 15)
-	cnt.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4) if used >= dims.x * dims.y else Color(0.85, 0.83, 0.78))
+	cnt.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4) if used >= Game.cells_total(src) else Color(0.85, 0.83, 0.78))
 	cnt.add_theme_stylebox_override("normal", _box(Color(0.2, 0.19, 0.18), 12, Color(0, 0, 0, 0), 5))
 	if not compact:
 		top.add_child(cnt)
@@ -2203,8 +2203,11 @@ func _grid_canvas(src: String) -> Control:
 	var line := Color(0.3, 0.285, 0.26) if src != "rune" else Color(0.36, 0.3, 0.48)
 	var cell_sb: StyleBox = _grid_cell_box(C_SLOT_EMPTY if src != "rune" else Color(0.13, 0.115, 0.17), line)
 	var cell_hv: StyleBox = _grid_cell_box(Color(0.22, 0.21, 0.19), line)
+	var blocked: int = Game._blocked(dims) if src == "bag" else 0   # 가방: 마지막 줄 오른쪽 끝의 막힌 칸은 그리지 않는다
 	for y in dims.y:
 		for x in dims.x:
+			if blocked > 0 and y == dims.y - 1 and x >= dims.x - blocked:
+				continue
 			var cb := Button.new()
 			cb.focus_mode = Control.FOCUS_NONE
 			cb.position = Vector2(x * CELL, y * CELL)
@@ -2231,7 +2234,7 @@ func _grid_canvas(src: String) -> Control:
 		var pr := Panel.new()
 		pr.add_theme_stylebox_override("panel", _box(Color(0, 0, 0, 0), 0, Color(0.84, 0.67, 0.35), 0))
 		pr.position = Vector2(0, (dims.y - 1) * CELL)
-		pr.size = Vector2(dims.x * CELL, CELL)
+		pr.size = Vector2((dims.x - blocked) * CELL, CELL)
 		pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pr.tooltip_text = "짐꾼 칸 (이번 판만)"
 		canvas.add_child(pr)
@@ -3430,7 +3433,7 @@ func _inv_bagwin(eq: Dictionary, in_home: bool) -> Control:
 	hold.custom_minimum_size = BAG_U_SIZE
 	hold.size = BAG_U_SIZE
 	hold.add_child(_bag_frame(dims))
-	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, dims.x * dims.y])
+	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, Game.cells_total("bag")])
 	tg1.position = Vector2(-52, 44)
 	tg1.rotation = deg_to_rad(-7.0)
 	hold.add_child(tg1)
@@ -5450,7 +5453,7 @@ func _shop_b_village() -> void:
 	var re := func() -> void: show_shop()
 	var cards: Array = [{"head": "출격 준비"}]
 	cards.append({"tex": Art.tex("icons/potion_red"), "name": "생명 물약", "sub": "마시면 생명 회복 · 지금 %d개" % int(Game.p["potions"]), "price": Game.POTION_PRICE, "fn": _shop_buy.bind(true, re)})
-	cards.append({"tex": Art.tex("icons/bag_pouch"), "name": "허리 주머니", "sub": "가방 +1줄 · 장착해서 씀", "price": Game.BAG_PRICE, "fn": _shop_bag.bind(re)})
+	cards.append({"tex": Art.tex("icons/bag_pouch"), "name": "초심자의 허리 주머니", "sub": "가방 +2칸 · 되팔면 1골드", "price": Game.BAG_PRICE, "fn": _shop_bag.bind(re)})
 	cards.append({"head": "초심자 장비", "note": "수치 고정 · 되팔면 1골드"})
 	for sb: String in ItemDB.STARTER_ORDER:
 		var st: Dictionary = ItemDB.STARTER[sb]
