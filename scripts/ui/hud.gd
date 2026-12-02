@@ -2013,9 +2013,9 @@ var _bag_sc: ScrollContainer = null
 var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
 
 ## (12-02 16:15 팀장님) 가방 그림 통일: 낀 가방에 따라 겉 그림이 바뀌지 않는다. 틀 크기도 고정
-## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (699×969, 내용물에 맞춘 날씬한 가방, 절반 크기로 그림 · 12-02 17:23 갈색 가죽·놋쇠로 색만 바꿈)
-const BAG_U_SIZE := Vector2(349.5, 484.5)
-const BAG_U_IN := Rect2(31.5, 123.5, 284.0, 274.5)   # 그림 속 어두운 안쪽
+## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (708×964, 내용물에 맞춘 날씬한 가방, 절반 크기로 그림 · 12-02 17:30 갈색 가죽·놋쇠, 박음질 줄임, 보석은 보랏빛)
+const BAG_U_SIZE := Vector2(354.0, 482.0)
+const BAG_U_IN := Rect2(32.5, 123.5, 284.0, 273.5)   # 그림 속 어두운 안쪽
 const BAG_U_ROWS := 5
 func _bag_frame(dims: Vector2i) -> Control:
 	var utex := Art.tex("ui/inv_bag")
@@ -3221,7 +3221,7 @@ func _show_inv_b() -> void:
 	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
 	hold.add_child(xb)
 	# 골드·물약: 가방 앞 놋쇠 판에 새긴 글씨
-	for pl: Array in [["골드", str(int(Game.p["gold"])), 53.0], ["물약", str(int(Game.p["potions"])), 212.0]]:
+	for pl: Array in [["골드", str(int(Game.p["gold"])), 54.5], ["물약", str(int(Game.p["potions"])), 211.0]]:
 		var pl_l := Label.new()
 		pl_l.text = "%s  %s" % [String(pl[0]), String(pl[1])]
 		pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3229,7 +3229,7 @@ func _show_inv_b() -> void:
 		pl_l.add_theme_font_override("font", font_b)
 		pl_l.add_theme_font_size_override("font_size", 12)
 		pl_l.add_theme_color_override("font_color", C_BRASS_TXT)   # 놋쇠 판에 새긴 짙은 갈색 글씨
-		pl_l.position = Vector2(float(pl[2]), 415.0)
+		pl_l.position = Vector2(float(pl[2]), 412.0)
 		pl_l.size = Vector2(84, 30)
 		pl_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hold.add_child(pl_l)
