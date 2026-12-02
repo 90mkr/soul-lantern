@@ -512,8 +512,9 @@ static func random_valuable(uid: int, good := 1.0) -> Dictionary:
 ## 돌리지 않았을 때의 크기
 static func base_size(it: Dictionary) -> Vector2i:
 	var b := String(it.get("base", ""))
-	if b == "soul":
-		return Vector2i(1, 1)
+	if b == "soul":   # (12-02 팀장님) 혼도 원래 물건 크기 그대로 (2×1 장갑의 혼은 2×1)
+		var of := soul_of(it)
+		return base_size(of) if not of.is_empty() else Vector2i(1, 1)
 	if RUNES.has(b):
 		return RUNE_SHAPES[clampi(int(it.get("rarity", 0)), 0, 2)]
 	if BASE_SIZE.has(b):

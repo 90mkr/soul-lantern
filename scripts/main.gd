@@ -1273,13 +1273,16 @@ func give_up() -> void:
 	goto_zone("village")
 	player.rebuild_visual()
 	Game.changed.emit()
-	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n" + _souls_kept_text(r.get("souls_kept", [])) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
+	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n" + _souls_kept_text(r.get("souls_kept", []), r.get("souls_lost", [])) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
 
 ## 죽거나 포기했을 때 랜턴에 남은 혼 안내 (없으면 빈 글)
-func _souls_kept_text(kept: Array) -> String:
-	if kept.is_empty():
-		return ""
-	return "랜턴에 남은 혼 %d개 (창고로 들어감)\n· %s\n→ 모르칸의 「혼 깃들이기」로 같은 장비에 옮겨 담으세요.\n\n" % [kept.size(), "\n· ".join(kept)]
+func _souls_kept_text(kept: Array, lost: Array = []) -> String:
+	var t := ""
+	if not kept.is_empty():
+		t += "랜턴에 남은 혼 %d개 (창고로 들어감)\n· %s\n→ 모르칸의 「혼 깃들이기」로 같은 장비에 옮겨 담으세요.\n\n" % [kept.size(), "\n· ".join(kept)]
+	if not lost.is_empty():
+		t += "창고·가방에 자리가 없어 흩어진 혼 %d개\n· %s\n\n" % [lost.size(), "\n· ".join(lost)]
+	return t
 
 func _revive() -> void:
 	var r := {}
@@ -1294,7 +1297,7 @@ func _revive() -> void:
 		var kept: Array = r.get("souls_kept", [])
 		for kn: String in kept:
 			Game.message.emit("%s이 랜턴에 남았습니다." % kn, ItemDB.SOUL_COLOR.lightened(0.2))
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n" + _souls_kept_text(kept) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 금고 골드 · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n" + _souls_kept_text(kept, r.get("souls_lost", [])) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 금고 골드 · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -3850,6 +3853,27 @@ func _soultest() -> void:
 	var s0: Dictionary = st[0]
 	print("T soul item=", s0["name"], " size=", ItemDB.size(s0), " sell=", ItemDB.sell_price(s0), " title=", ItemDB.title(s0), " icon=", ItemDB.icon(s0), " text=", ItemDB.stat_text(s0))
 	print("T equip soul blocked=", not Game.equip(int(s0["uid"]), "stash"))
+	# (12-02) 혼은 원래 크기: 크기 목록 · 창고가 꽉 차면 가방 → 그래도 없으면 흩어짐
+	print("T soul sizes=", st.map(func(x: Dictionary) -> String: return "%s %dx%d/%dx%d" % [String(x["name"]), ItemDB.size(x).x, ItemDB.size(x).y, ItemDB.base_size(ItemDB.soul_of(x)).x, ItemDB.base_size(ItemDB.soul_of(x)).y]))
+	Game.soul_sure = true
+	Game.p["equip"] = eq0.duplicate(true)
+	Game.p["runes"] = []
+	var filler: Array = []
+	var d := Game._dims("stash")
+	for yy in d.y:
+		for xx in d.x:
+			var jk := ItemDB.random_junk(Game.next_uid())
+			jk["gx"] = xx
+			jk["gy"] = yy
+			filler.append(jk)
+	Game.p["stash"] = filler
+	Game.start_raid("dungeon", 600.0)
+	var rf := Game.die_in_raid()
+	Game.soul_sure = false
+	print("T full stash: kept=", (rf["souls_kept"] as Array).size(), " lost=", (rf["souls_lost"] as Array).size(), " bag=", (Game.p["bag"] as Array).size(), " grid_ok bag=", Game._grid_ok("bag"), " stash=", Game._grid_ok("stash"))
+	print("T dialog2:\n", _souls_kept_text(rf["souls_kept"], rf["souls_lost"]))
+	Game.p["stash"] = st
+	Game.p["bag"] = []
 	# 깃들이기 조건
 	var helm_soul := {}
 	var rune_soul := {}

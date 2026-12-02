@@ -1630,12 +1630,21 @@ func die_in_raid(exp_penalty := true) -> Dictionary:
 	p["runes"] = []
 	p["potions"] = 0
 	# 혼은 창고로 바로. 창고가 꽉 차면 (방금 비운) 가방에 둔다
+	# 혼은 원래 크기라 자리가 모자랄 수 있다: 창고 → 가방 → 창고 정리 후 다시 → 그래도 없으면 잃음
 	var names: Array = []
+	var lost: Array = []
 	for sl: Dictionary in kept:
-		if not _place("stash", sl):
-			_place("bag", sl)
-		names.append(String(sl["name"]))
+		var ok := _place("stash", sl) or _place("bag", sl)
+		if not ok:
+			for o: Dictionary in _repack("stash"):
+				(p["stash"] as Array).append(o)   # (일어나지 않아야 하지만) 정리하다 남은 것은 그대로 둔다
+			ok = _place("stash", sl)
+		if ok:
+			names.append(String(sl["name"]))
+		else:
+			lost.append(String(sl["name"]))
 	r["souls_kept"] = names
+	r["souls_lost"] = lost
 	_give_basic_gear()
 	p["hp"] = max_hp()
 	raid = {"active": false}
