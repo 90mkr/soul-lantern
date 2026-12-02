@@ -1998,9 +1998,9 @@ var _bag_sc: ScrollContainer = null
 var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
 
 ## (12-02 16:15 팀장님) 가방 그림 통일: 낀 가방에 따라 겉 그림이 바뀌지 않는다. 틀 크기도 고정
-## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (904×1126, 절반 크기로 그림 · 아이콘과 같은 그림체)
-const BAG_U_SIZE := Vector2(452.0, 563.0)
-const BAG_U_IN := Rect2(83.0, 151.0, 284.0, 266.5)   # 그림 속 어두운 안쪽
+## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (1060×1331, 절반 크기로 그림 · 황혼·영혼 컨셉)
+const BAG_U_SIZE := Vector2(530.0, 665.5)
+const BAG_U_IN := Rect2(118.5, 204.5, 284.0, 292.0)   # 그림 속 어두운 안쪽
 const BAG_U_ROWS := 5
 func _bag_frame(dims: Vector2i) -> Control:
 	var utex := Art.tex("ui/inv_bag")
@@ -2857,9 +2857,9 @@ func _inv_foot(eq: Dictionary, in_home: bool) -> PanelContainer:
 
 # ───────── 가방·장비 창 개편 (12-02 팀장님 가안 B): 검은 창 없이, 펼친 가죽 두루마리(장비) + 가방 그림(인벤토리) ─────────
 const INV_ROLL := Vector2(600, 650)
-const C_LEATHER_TXT := Color(0.9, 0.78, 0.58)
-const C_LEATHER_DIM := Color(0.66, 0.55, 0.42)
-const C_BRASS_TXT := Color(0.2, 0.13, 0.06)
+const C_LEATHER_TXT := Color(0.88, 0.84, 0.97)   # 황혼빛 가죽 위 글자 (옅은 은보라)
+const C_LEATHER_DIM := Color(0.63, 0.57, 0.74)
+const C_BRASS_TXT := Color(0.22, 0.15, 0.3)   # 꼬리표 위 글자 (짙은 자주)
 
 func _tex_rect(key: String, sz: Vector2) -> TextureRect:
 	var t := TextureRect.new()
@@ -2872,7 +2872,7 @@ func _tex_rect(key: String, sz: Vector2) -> TextureRect:
 
 ## 가죽 꼬리표 (가방 칸 수 · 골드 등)
 func _leather_tag(text: String, w := 150.0, strong := "") -> Control:
-	var h := w * 193.0 / 512.0
+	var h := w * 208.0 / 512.0
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(w, h)
 	c.add_child(_tex_rect("ui/inv_tag", Vector2(w, h)))
@@ -2886,7 +2886,7 @@ func _leather_tag(text: String, w := 150.0, strong := "") -> Control:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", 13)
-	l.add_theme_color_override("font_color", Color(0.36, 0.24, 0.13))
+	l.add_theme_color_override("font_color", Color(0.36, 0.28, 0.46))
 	row.add_child(l)
 	if strong != "":
 		var l2 := Label.new()
@@ -3056,7 +3056,7 @@ func _show_inv_b() -> void:
 	rb.custom_minimum_size = Vector2(0, 26)
 	rb.add_theme_font_size_override("font_size", 12)
 	for stn4: String in ["normal", "hover", "pressed"]:
-		rb.add_theme_stylebox_override(stn4, _box(Color(0.2, 0.13, 0.09, 0.9) if stn4 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 6, Color(1.0, 0.82, 0.45) if can_n > 0 else Color(0.62, 0.45, 0.28), 8))
+		rb.add_theme_stylebox_override(stn4, _box(Color(0.16, 0.11, 0.21, 0.9) if stn4 == "normal" else Color(0.27, 0.2, 0.36, 0.98), 6, Color(1.0, 0.82, 0.45) if can_n > 0 else Color(0.55, 0.47, 0.72), 8))
 	rb.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5) if can_n > 0 else C_LEATHER_TXT)
 	crow.add_child(rb)
 	# (12-02 16:47 팀장님) 룬 고리 없이, 8칸 전체를 룬 판 테두리(룬이 새겨진 황혼석 판)로 감싼다
@@ -3149,7 +3149,7 @@ func _show_inv_b() -> void:
 		bk.custom_minimum_size = Vector2(0, 30)
 		bk.add_theme_font_size_override("font_size", 13)
 		for stn5: String in ["normal", "hover", "pressed"]:
-			bk.add_theme_stylebox_override(stn5, _box(Color(0.2, 0.13, 0.09, 0.9) if stn5 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 6, Color(0.62, 0.45, 0.28), 8))
+			bk.add_theme_stylebox_override(stn5, _box(Color(0.16, 0.11, 0.21, 0.9) if stn5 == "normal" else Color(0.27, 0.2, 0.36, 0.98), 6, Color(0.55, 0.47, 0.72), 8))
 		bk.add_theme_color_override("font_color", C_LEATHER_TXT)
 		rh.add_child(bk)
 		var rt2 := Label.new()
@@ -3172,7 +3172,7 @@ func _show_inv_b() -> void:
 	rc.add_child(hold)
 	hold.add_child(_bag_frame(dims))
 	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, dims.x * dims.y])
-	tg1.position = Vector2(-30, 92)
+	tg1.position = Vector2(-44, 250)
 	tg1.rotation = deg_to_rad(-7.0)
 	hold.add_child(tg1)
 	var xb := _btn("✕", close_modal, 40)
@@ -3181,20 +3181,22 @@ func _show_inv_b() -> void:
 	xb.position = Vector2(BAG_U_SIZE.x - 34.0, 4)
 	xb.add_theme_font_size_override("font_size", 18)
 	for stn2: String in ["normal", "hover", "pressed"]:
-		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.34, 0.22, 0.14, 0.98), 20, Color(0.62, 0.45, 0.28), 0))
+		xb.add_theme_stylebox_override(stn2, _box(Color(0.17, 0.12, 0.22, 0.95) if stn2 == "normal" else Color(0.27, 0.2, 0.36, 0.98), 20, Color(0.55, 0.47, 0.72), 0))
 	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
 	hold.add_child(xb)
 	# 골드·물약: 가방 앞 놋쇠 판에 새긴 글씨
-	for pl: Array in [["골드", str(int(Game.p["gold"])), 84.0], ["물약", str(int(Game.p["potions"])), 244.0]]:
+	for pl: Array in [["골드", str(int(Game.p["gold"])), 107.0], ["물약", str(int(Game.p["potions"])), 309.0]]:
 		var pl_l := Label.new()
 		pl_l.text = "%s  %s" % [String(pl[0]), String(pl[1])]
 		pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pl_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pl_l.add_theme_font_override("font", font_b)
-		pl_l.add_theme_font_size_override("font_size", 14)
-		pl_l.add_theme_color_override("font_color", C_BRASS_TXT)
-		pl_l.position = Vector2(float(pl[2]), 470.0)
-		pl_l.size = Vector2(124, 30)
+		pl_l.add_theme_font_size_override("font_size", 13)
+		pl_l.add_theme_color_override("font_color", Color(0.93, 0.9, 1.0))
+		pl_l.add_theme_color_override("font_outline_color", Color(0.1, 0.07, 0.14, 0.8))
+		pl_l.add_theme_constant_override("outline_size", 3)
+		pl_l.position = Vector2(float(pl[2]), 553.0)
+		pl_l.size = Vector2(112, 30)
 		pl_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hold.add_child(pl_l)
 	var foot := _inv_foot(eq, in_home)
@@ -3204,12 +3206,17 @@ func _show_inv_b() -> void:
 		for fb0: Node in foot.get_child(0).get_children():
 			if fb0 is Button:
 				for stn3: String in ["normal", "hover", "pressed"]:
-					(fb0 as Button).add_theme_stylebox_override(stn3, _box(Color(0.22, 0.14, 0.09, 0.96) if stn3 == "normal" else Color(0.33, 0.21, 0.13, 0.98), 8, Color(0.62, 0.45, 0.28), 10))
+					(fb0 as Button).add_theme_stylebox_override(stn3, _box(Color(0.17, 0.12, 0.22, 0.96) if stn3 == "normal" else Color(0.27, 0.2, 0.36, 0.98), 8, Color(0.55, 0.47, 0.72), 10))
 				(fb0 as Button).add_theme_color_override("font_color", C_LEATHER_TXT)
 				(fb0 as Button).custom_minimum_size.y = 42
 	else:
 		foot.custom_minimum_size = Vector2(BAG_FRAME_W, 0)
-	rc.add_child(foot)
+	# 가방 그림이 커서, 단추는 가방 아래 끝(끈 자리)에 겹쳐 놓는다
+	foot.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	foot.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	foot.position = Vector2(0, BAG_U_SIZE.y - 52.0)
+	foot.size = Vector2(BAG_U_SIZE.x, 52)
+	hold.add_child(foot)
 	_open_modal(pc, "inventory")
 	# 어두운 막은 창 바로 뒤에, 화면 전체로. 창이 닫히면 함께 사라진다
 	add_child(shade)
