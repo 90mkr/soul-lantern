@@ -184,6 +184,7 @@ func _build_rooms() -> void:
 			if can_stand(cp, 0.4):
 				add_chest(cp, roll_chest_tier())
 		add_label(_center(r2) + Vector3(0, 2.6, 0), "보물 방", Color(1.0, 0.86, 0.5))
+		labels[labels.size() - 1]["dodge"] = true   # 내 캐릭터와 겹치면 숨는다 (hud)
 		main.spawn_monster("skeleton" if randf() < 0.6 else "thief", floor_no + 1, _center(r2) + Vector3(0, 0, 1.0), false, true)
 	if boss_room >= 0:
 		var br: Rect2i = rooms[boss_room]

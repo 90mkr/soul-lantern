@@ -4974,6 +4974,22 @@ func _walltest() -> void:
 			hud.title_t = 99.0
 			await _wait(0.3)
 			await _shot("wall_chest")
+			# 「보물 방」 글자: 글자 밑에 서면 숨고, 멀어지면 보인다
+			for lb: Dictionary in zone.labels:
+				if bool(lb.get("dodge", false)) and (lb["pos"] as Vector3).distance_to(player.position) < 12.0:
+					var lp: Vector3 = lb["pos"]
+					for dd: float in [1.0, 1.8, 2.6]:
+						player.position = Vector3(lp.x - dd, 0, lp.z - dd)
+						await _wait(0.6)
+						var lsp: Vector2 = world_to_screen(lp)
+						var feet: Vector2 = world_to_screen(player.position)
+						var head: Vector2 = world_to_screen(player.position + Vector3(0, 2.3, 0))
+						print("T label d=", dd, " label_y-feet_y=", int(lsp.y - feet.y), " label_y-head_y=", int(lsp.y - head.y), " dx=", int(lsp.x - feet.x))
+						await _shot("label_under_%d" % int(dd * 10.0))
+					player.position = Vector3(lp.x - 2.5, 0, lp.z + 2.5)
+					await _wait(0.6)
+					await _shot("label_side")
+					break
 			shot_pos = Vector3.ZERO   # 한 번만
 		give_up()
 		hud.close_modal()

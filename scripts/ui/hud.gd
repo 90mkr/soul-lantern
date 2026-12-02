@@ -861,7 +861,19 @@ func _draw_body() -> void:
 			if String(lb.get("sub", "")) != "":
 				_txt(fpos + Vector2(0, 26), String(lb["sub"]), 15, Color(0.84, 0.88, 0.96), 1, true, 5)
 		elif Vector2(lp.x - p.position.x, lp.z - p.position.z).length() < see and main.can_see(Vector3(lp.x, 0, lp.z), 0.9):
-			_txt(main.world_to_screen(lp), String(lb["text"]), 17, lb["color"], 1, true, 5)
+			var lsp: Vector2 = main.world_to_screen(lp)
+			var lc: Color = lb["color"]
+			if bool(lb.get("dodge", false)) and not p.dead:
+				# (12-02 팀장님) 방 이름처럼 빈 자리에 뜬 글자: 화면에서 내 캐릭터와 겹치면 서서히 숨긴다
+				# 캐릭터 상자(머리 위 생명바 ~ 발밑, 좌우 45) 안이면 안 보이고, 상자에서 60픽셀 떨어지면 다 보인다
+				var feet: Vector2 = main.world_to_screen(p.position)
+				var head: Vector2 = main.world_to_screen(p.position + Vector3(0, 2.3, 0))
+				var box := Rect2(feet.x - 45.0, head.y - 6.0, 90.0, feet.y - head.y + 26.0)
+				var dx := maxf(0.0, maxf(box.position.x - lsp.x, lsp.x - box.end.x))
+				var dy := maxf(0.0, maxf(box.position.y - lsp.y, lsp.y - box.end.y))
+				lc.a *= clampf(Vector2(dx, dy).length() / 60.0, 0.0, 1.0)
+			if lc.a > 0.02:
+				_txt(lsp, String(lb["text"]), 17, lc, 1, true, 5)
 	# 몬스터 생명력
 	for m: Monster in z.monsters:
 		if m.is_boss or m.show_hp_t <= 0.0 or not m.visible:
