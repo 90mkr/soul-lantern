@@ -2013,9 +2013,9 @@ var _bag_sc: ScrollContainer = null
 var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
 
 ## (12-02 16:15 팀장님) 가방 그림 통일: 낀 가방에 따라 겉 그림이 바뀌지 않는다. 틀 크기도 고정
-## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (1060×1331, 절반 크기로 그림 · 황혼·영혼 컨셉)
-const BAG_U_SIZE := Vector2(530.0, 665.5)
-const BAG_U_IN := Rect2(118.5, 204.5, 284.0, 292.0)   # 그림 속 어두운 안쪽
+## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (1063×1337, 절반 크기로 그림 · 황혼·영혼 컨셉)
+const BAG_U_SIZE := Vector2(531.5, 668.5)
+const BAG_U_IN := Rect2(119.0, 206.0, 284.0, 293.0)   # 그림 속 어두운 안쪽
 const BAG_U_ROWS := 5
 func _bag_frame(dims: Vector2i) -> Control:
 	var utex := Art.tex("ui/inv_bag")
