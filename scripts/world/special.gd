@@ -157,7 +157,7 @@ func _use_spring(it: Dictionary) -> void:
 	it["label"] = "등불 샘 (이미 사용함)"
 	Game.p["hp"] = Game.max_hp()
 	Game.add_oil(SPRING_OIL)
-	main.sfx.play("levelup")
+	main.sfx.play("spring")
 	main.fx_ring(it["pos"], 3.2, Color(0.5, 0.8, 1.0, 0.7), 0.5)
 	Game.message.emit("등불 샘: 생명을 모두 회복하고 랜턴 기름이 %d분 늘었습니다." % int(SPRING_OIL / 60.0), Color(0.6, 0.85, 1.0))
 

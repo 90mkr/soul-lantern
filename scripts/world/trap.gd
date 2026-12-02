@@ -170,7 +170,7 @@ func _proc_body(delta: float) -> void:
 					phase = 2
 					hit_done = false
 					if visible:
-						main.sfx.play("swing", -6.0)
+						main.sfx.play("spike", -3.0)
 				if not hit_done:
 					hit_done = true
 					if _near(pl.position, 0.75):
@@ -193,7 +193,7 @@ func _proc_body(delta: float) -> void:
 			(parts[2] as OmniLight3D).light_energy = 2.6 if on else (0.7 if warn else 0.0)
 			if on:
 				if phase != 2 and visible:
-					main.sfx.play("wave", -4.0)
+					main.sfx.play("fire", -3.0)
 				phase = 2
 				(parts[1] as MeshInstance3D).scale = Vector3(1.0 + sin(t * 40.0) * 0.12, 1.0 + cos(t * 33.0) * 0.15, 1.0)
 				tick -= delta
@@ -217,7 +217,7 @@ func _proc_body(delta: float) -> void:
 				phase = 1
 				tick = 0.55
 				(parts[0] as MeshInstance3D).position.y = 0.012
-				main.sfx.play("block", -4.0)
+				main.sfx.play("plate")
 				main.add_floater(position + Vector3(0, 1.4, 0), "딸깍", Color(0.8, 1.0, 0.6), false)
 			elif phase == 1:
 				tick -= delta
@@ -237,7 +237,7 @@ func _proc_body(delta: float) -> void:
 					var side2 := Vector3(back.z, 0, -back.x).normalized()
 					for k in 3:
 						main.spawn_arrow(from + side2 * (float(k - 1) * 0.42), back, base_dmg * 0.8, null, true)
-					main.sfx.play("swing_heavy", -3.0)
+					main.sfx.play("arrow", -1.0, 0.85)
 			elif phase == 2:
 				tick -= delta
 				if tick <= 0.0 and not _near(pl.position, 1.2):
@@ -271,7 +271,7 @@ func _proc_body(delta: float) -> void:
 			if leak and phase != 1:
 				phase = 1
 				if visible:
-					main.sfx.play("dash", -8.0)
+					main.sfx.play("gas", -2.0)
 					main.add_floater(position + Vector3(0, 1.3, 0), "쉬이익…", Color(0.6, 1.0, 0.45), false)
 			elif not leak and not burst:
 				phase = 0
@@ -307,7 +307,7 @@ func _proc_body(delta: float) -> void:
 func ignite() -> void:
 	if kind == "barrel" and fuse < 0.0 and not used:
 		fuse = 0.7
-		main.sfx.play("block", -2.0)
+		main.sfx.play("fuse")
 		main.add_floater(position + Vector3(0, 1.5, 0), "치익…", Color(1.0, 0.6, 0.3), false)
 
 func _explode() -> void:
@@ -317,7 +317,7 @@ func _explode() -> void:
 	main.fx_ring(position, 2.8, Color(1.0, 0.55, 0.2, 0.75), 0.35)
 	main.fx_sparks(position + Vector3(0, 0.6, 0), Vector3.ZERO, 22, Color(1.0, 0.7, 0.3), 9.0)
 	main.add_shake(0.45)
-	main.sfx.play("slam")
+	main.sfx.play("explosion")
 	if _near(main.player.position, 2.9):
 		_hurt_player(base_dmg * 2.2)
 	_hurt_monsters(position, 2.8, base_dmg * 5.0, 7.0)

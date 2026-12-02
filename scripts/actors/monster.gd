@@ -168,7 +168,7 @@ func spring_at(pl: Player) -> void:
 	if d.length() > 0.01:
 		facing = d.normalized()
 	main.add_floater(position + Vector3(0, 2.0, 0), "기습!", Color(1.0, 0.45, 0.35), true)
-	main.sfx.play("shout", -4.0, 1.2)
+	main.sfx.play("ambush", -3.0)
 	main.add_shake(0.25)
 
 ## 「?」 방의 성난 무덤지기: 보통 무덤지기보다 훨씬 세다
@@ -347,6 +347,7 @@ func _proc_body(delta: float) -> void:
 					main.add_floater(position + Vector3(0, 2.0, 0), "매복!", Color(1.0, 0.6, 0.5), false)
 			elif not pl.dead and dist < float(t["aggro"]) * (1.0 - 0.01 * Game.perk_val("stealth") - (0.2 if Game.ins_on("hush") else 0.0)) and not (zone.bush_hides(pl.position, position) and Time.get_ticks_msec() > main.bush_reveal_ms):   # 고요한 발걸음 · 덤불 속에서 공격하면 3초 동안 들킨다
 				state = "chase"
+				_notice_sound()
 			else:
 				wander_wait -= delta
 				var tw := wander_to - position
@@ -478,7 +479,7 @@ func _start_attack(pl: Player) -> void:
 		tele = Art.box(Vector3(0.22, 0.02, laser_len), Color(1.0, 0.12, 0.08, 0.3))
 		tele.position = position + shot_dir * (laser_len * 0.5) + Vector3(0, 0.09, 0)
 		tele.rotation.y = atan2(shot_dir.x, shot_dir.z)
-		main.sfx.play("wave", -8.0, 1.8)
+		main.sfx.play("charge", -4.0)
 	elif bool(t.get("ranged", false)):
 		# 쏘는 방향은 예고가 시작될 때 정해진다 → 옆으로 비키면 피할 수 있다
 		attack_kind = "shot"
@@ -508,7 +509,7 @@ func _resolve_attack(pl: Player) -> void:
 	if attack_kind == "laser":
 		main.fx_laser(position + Vector3(0, 1.0, 0), shot_dir, laser_len)
 		main.add_shake(0.3)
-		main.sfx.play("slam", -3.0, 1.7)
+		main.sfx.play("laser", -1.0)
 		var rel := pl.position - position
 		rel.y = 0
 		var along := rel.dot(shot_dir)
@@ -518,7 +519,7 @@ func _resolve_attack(pl: Player) -> void:
 		return
 	if attack_kind == "shot":
 		main.spawn_arrow(position + shot_dir * 0.6, shot_dir, atk, self)
-		main.sfx.play("swing", -2.0)
+		main.sfx.play("arrow", -2.0)
 		return
 	if attack_kind == "slam":
 		main.fx_ring(slam_pos, 2.7, Color(1.0, 0.5, 0.3, 0.6), 0.3)
@@ -575,3 +576,14 @@ func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock
 		vis.die()
 		zone.monsters.erase(self)
 		main.on_monster_dead(self)
+
+
+## 나를 알아챈 순간 내는 소리 (혼령은 울음, 나머지는 으르렁 — 몸집에 따라 높낮이가 다르다)
+const GROWL_PITCH := {"rat": 1.7, "thief": 1.25, "skeleton": 1.0, "archer": 1.1, "spider": 0.7, "boss": 0.6}
+func _notice_sound() -> void:
+	if not visible:
+		return
+	if type_id == "wraith":
+		main.sfx.play("wraith", -10.0, 1.25)
+	else:
+		main.sfx.play("growl", -7.0, float(GROWL_PITCH.get(type_id, 1.0)))

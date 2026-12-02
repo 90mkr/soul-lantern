@@ -23,6 +23,7 @@ var test_auto := false
 var cam_target := Vector3.ZERO
 var cam_kick := Vector3.ZERO
 var sfx: Sfx
+var music: Music
 var sparks: Array = []     # {node, vel, t, dur, grav}
 var hitstop_until := 0
 var slowmo_until := 0
@@ -44,6 +45,9 @@ func _ready() -> void:
 	_build_view()
 	sfx = Sfx.new()
 	add_child(sfx)
+	music = Music.new()
+	music.main = self
+	add_child(music)
 	var layer := CanvasLayer.new()
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(layer)
@@ -115,6 +119,8 @@ func _ready() -> void:
 		_walltest()
 	elif OS.get_cmdline_user_args().has("--swamptest"):
 		_swamptest()
+	elif OS.get_cmdline_user_args().has("--audiotest"):
+		_audiotest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -341,7 +347,7 @@ func _dusk_tick(delta: float) -> void:
 					zone.dusk_c = dusk_at_pos
 					zone.dusk_r = DUSK_R
 					add_shake(0.2)
-					sfx.play("shout", -8.0, 0.6)
+					sfx.play("omen", -2.0)
 					Game.message.emit("황혼의 안개가 피어오릅니다! 안에 있으면 혼령이 끝없이 나타납니다.", Color(0.8, 0.65, 1.0))
 			"on":
 				dusk_t -= delta
@@ -695,7 +701,7 @@ func _announce_mods(first := false) -> void:
 		tail = "\n\n험한 안개 속인 만큼 보상이 조금 붙습니다.\n골드 · 경험치 +%d%%" % int(roundf((rk - 1.0) * 100.0))
 	elif rk < 0.999:
 		tail = "\n\n편한 미궁이라 보상이 조금 줄어듭니다 (%d%%)." % int(roundf((rk - 1.0) * 100.0))
-	sfx.play("wave")
+	sfx.play("omen", -5.0)
 	hud.show_dialog("미궁에 들어서며" if first else "%d층 미궁의 특성" % Game.depth(), "\n".join(lines) + tail, [["출발", Callable()]])
 
 # ───────── 층 이동: 내려가는 길 → 갈림길(미궁 / ?) → 다음 층 ─────────
@@ -715,7 +721,7 @@ func descend() -> void:
 	if not Game.in_raid() or player.dead:
 		return
 	var r: Dictionary = Game.go_deeper()
-	sfx.play("wave")
+	sfx.play("stairs")
 	goto_zone("fork", floor_level())
 	hud.logs.clear()   # 갈림길 표지를 가리지 않게 지난 알림은 지운다
 	Game.message.emit("%d층 갈림길 · 기름 +%d분 · 경험치 +%d" % [int(r["depth"]), int(float(r["oil"]) / 60.0), int(r["exp"])], Color(0.65, 0.85, 1.0))
@@ -773,7 +779,7 @@ func enter_special() -> void:
 		"vault": Game.message.emit(pre + "잊힌 보물 창고! 지키는 놈이 없습니다.", Color(1.0, 0.86, 0.5))
 		"spring": Game.message.emit(pre + "등불 샘. 생명과 랜턴 기름을 채울 수 있습니다.", Color(0.6, 0.85, 1.0))
 		"boss":
-			sfx.play("shout")
+			sfx.play("boss_roar")
 			add_shake(0.4)
 			Game.message.emit(pre + "성난 무덤지기의 방! 쓰러뜨려야 길이 열립니다.", Color(1.0, 0.5, 0.45))
 
@@ -787,7 +793,8 @@ func extract() -> void:
 	if not Game.in_raid() or player.dead:
 		return
 	var r := Game.finish_raid()
-	sfx.play("levelup")
+	sfx.play("extract")
+	music.sting("extract", 6.0)
 	goto_zone("village")
 	var lvs := int(r.get("levels", 0))
 	var deep_txt := " (깊이 내려간 보너스 +%d 포함)" % int(r.get("deep_gain", 0)) if int(r.get("deep_gain", 0)) > 0 else ""
@@ -822,7 +829,7 @@ func extract() -> void:
 ## 상자 속 정하기: 골드·물약은 바로 챙기고, 장비는 상자 칸에 담아 돌려준다
 ## tier: 0 나무 상자(일반) / 1 고급 상자 / 2 희귀 상자
 func roll_chest(pos: Vector3, tier: int) -> Array:
-	sfx.play("item")
+	sfx.play("chest")
 	fx_ring(pos, 2.0, Zone.CHEST_COLORS[tier], 0.4)
 	# 탐욕: 15% 확률로 한 등급 좋은 상자가 된다
 	if tier < 2 and Game.perk("greed") > 0 and randf() < Game.GREED_CHEST:
@@ -919,7 +926,7 @@ func _terrain_tick(delta: float) -> void:
 			zone.set_bush_clear(cur_bush, false)
 		if b >= 0:
 			zone.set_bush_clear(b, true)
-			sfx.play("item", -14.0, 0.6)
+			sfx.play("bush", -6.0)
 		cur_bush = b
 	splash_t -= delta
 	var tk: int = zone.terrain_at(player.position)
@@ -942,6 +949,28 @@ func _terrain_tick(delta: float) -> void:
 		splash_t = 0.32
 		fx_ring(player.position + Vector3(0, 0.03, 0), 0.55, Color(0.75, 0.9, 1.0, 0.45), 0.4)
 
+# ───────── 발소리: 걸은 거리 1.7m마다 한 번, 밟은 바닥(돌·물·늪)에 따라 다른 소리 ─────────
+const STEP_LEN := 1.7
+var _step_acc := 0.0
+var _step_last := Vector3.INF
+func _step_tick() -> void:
+	var p := player.position
+	var d := 0.0 if _step_last == Vector3.INF else Vector2(p.x - _step_last.x, p.z - _step_last.z).length()
+	_step_last = p
+	if player.dead or d <= 0.0005 or d > 1.5 or player.dash_t > 0.0:   # 돌진·순간 이동은 발소리 없음
+		return
+	_step_acc += d
+	if _step_acc < STEP_LEN:
+		return
+	_step_acc = 0.0
+	var tk: int = zone.terrain_at(p)
+	if tk == Zone.T_SWAMP:
+		sfx.play("step_swamp", -7.0)
+	elif tk >= Zone.T_SHALLOW:
+		sfx.play("step_water", -8.0)
+	else:
+		sfx.play("step", -11.0)
+
 # ───────── 랜턴 시간 기믹 (2분: 달라붙는 혼령) ─────────
 var hunter_t := 8.0
 func _time_stage_tick(oil: float, delta: float) -> void:
@@ -952,7 +981,7 @@ func _time_stage_tick(oil: float, delta: float) -> void:
 		var ts: Dictionary = Game.TIME_STAGES[st - 1]
 		Game.message.emit("랜턴이 흔들린다 — %s: %s" % [String(ts["name"]), String(ts["desc"])], Color(1.0, 0.6, 0.4))
 		add_floater(player.position + Vector3(0, 2.6, 0), String(ts["name"]), Color(1.0, 0.6, 0.4), true)
-		sfx.play("wave", -4.0, 0.8)
+		sfx.play("dusk")
 		add_shake(0.25)
 		hunter_t = 5.0
 		Game.changed.emit()
@@ -991,7 +1020,7 @@ func _spawn_hunters() -> void:
 			m.spd_mul = HUNTER_SPEED / float(Monster.TYPES["wraith"]["speed"])
 			made += 1
 	if made > 0:
-		sfx.play("shout", -8.0, 0.5)
+		sfx.play("wraith", -4.0)
 
 func in_creep(pos: Vector3) -> bool:
 	return Game.creep_on() and zone.zone_id == "dungeon" and creep_r > 0.0 and pos.distance_to(zone.spawn) < creep_r
@@ -1008,7 +1037,7 @@ func _raid_tick(delta: float) -> void:
 		if not bool(Game.raid.get("dark", false)):
 			Game.raid["dark"] = true
 			Game.message.emit("랜턴이 꺼졌다! 어둠 속에서 강한 놈들이 몰려온다.", Color(1.0, 0.45, 0.4))
-			sfx.play("wave")
+			sfx.play("lantern_out")
 			add_shake(0.3)
 		dark_spawn_t -= delta
 		if dark_spawn_t <= 0.0:
@@ -1223,6 +1252,7 @@ func spawn_drop(kind: String, pos: Vector3, amount := 0, item := {}) -> Drop:
 
 ## 영혼 빛 조각: 쓰러진 몬스터에서 피어올라 내게 빨려 들어온다
 func soul_wisp(from: Vector3, n: int) -> void:
+	sfx.play("soul", -6.0)
 	var cnt := clampi(n, 1, 6)
 	for i in cnt:
 		var w := Art.box(Vector3(0.16, 0.16, 0.16), Color(0.72, 0.52, 1.0), 3.0)
@@ -1291,6 +1321,7 @@ func on_monster_dead(m: Monster) -> void:
 	# (12-01 팀장님) 몬스터는 골드를 떨어뜨리지 않는다 — 골드는 상자·귀중품·잡동사니 판매로
 	var ilvl := maxi(m.level, zone.floor_no)
 	if m.is_boss:
+		sfx.play("boss_roar", -2.0, 0.78)
 		spawn_drop("item", m.position, 0, ItemDB.random_rune(2 if m.mega else 1, Game.next_uid()))
 		# (12-01 하향) 장비 1/2개(고급 40%, 희귀 5/15% ×배율) · 물약 1 · 영혼 구슬 25% / 1개 · 정예의 핵 1/2 · 귀중품 50% / 1개
 		for i in (2 if m.mega else 1):
@@ -1337,6 +1368,8 @@ func open_rift(pos: Vector3) -> void:
 		spawn_drop("item", pos, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 1.5))
 
 func on_player_dead() -> void:
+	sfx.play("death")
+	music.sting("death", 7.5)
 	if hud.modal_kind == "inventory":
 		hud.close_modal()
 	Game.message.emit("랜턴 불빛이 꺼져 갑니다…", Color(1.0, 0.5, 0.45))
@@ -1588,7 +1621,7 @@ func _ambush_tick(delta: float) -> void:
 			fx_ring(sp, 1.4, Color(0.5, 0.3, 0.7, 0.7), 0.35)
 			made += 1
 		if made > 0:
-			sfx.play("wave")
+			sfx.play("ambush")
 			add_shake(0.22)
 			add_floater(player.position + Vector3(0, 2.3, 0), "매복이다!", Color(1.0, 0.5, 0.4), true)
 	# 가끔 등 뒤에서 조용히 쫓아오는 놈들 (보이지 않는 곳에서 생긴다). 미궁 본 층에서만
@@ -1613,7 +1646,7 @@ var hunt_spawn_t := 30.0
 
 ## 경보 문양: 주변 몬스터가 전부 몰려온다
 func alarm_at(pos: Vector3) -> void:
-	sfx.play("shout")
+	sfx.play("alarm")
 	add_shake(0.3)
 	fx_ring(pos, 5.0, Color(1.0, 0.3, 0.25, 0.6), 0.5)
 	Game.message.emit("경보가 울렸다! 주변 몬스터가 몰려옵니다.", Color(1.0, 0.45, 0.4))
@@ -1729,6 +1762,7 @@ func _process(delta: float) -> void:
 	hurt_flash = maxf(0.0, hurt_flash - delta * 2.6)
 	var _t := Time.get_ticks_usec()
 	_raid_tick(delta)
+	_step_tick()
 	if Perf.on: Perf.add("m_raid", Time.get_ticks_usec() - _t); _t = Time.get_ticks_usec()
 	_vision_tick(delta)
 	_dark_tick(delta)
@@ -1832,7 +1866,7 @@ func _pickup(d: Drop) -> void:
 			add_floater(d.position + Vector3(0, 0.8, 0), "+%d 골드" % d.amount, Color(1.0, 0.85, 0.35), false)
 		"potion":
 			Game.p["potions"] = int(Game.p["potions"]) + 1
-			sfx.play("coin", -5.0, 0.8)
+			sfx.play("pickup_potion", -3.0)
 			Game.changed.emit()
 			add_floater(d.position + Vector3(0, 0.8, 0), "생명 물약", Color(1.0, 0.5, 0.5), false)
 		"item":
@@ -1866,7 +1900,7 @@ func _pickup(d: Drop) -> void:
 					Game.message.emit("%s 획득" % ItemDB.title(it), ItemDB.color(it))
 			else:
 				return
-			sfx.play("item", -3.0)
+			sfx.play("pickup", -2.0)
 			if Game.in_raid():
 				Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
 				if ItemDB.is_valuable(it) and not ItemDB.is_junk(it):
@@ -5616,4 +5650,130 @@ func _bagcelltest() -> void:
 	var sz := zone as SpecialZone
 	var sbag: Dictionary = sz.stock[sz.stock.size() - 1]
 	print("T deep shop bag=", sbag["name"], " cells=", ItemDB.bag_cells(sbag["item"]), " price=", sbag["price"])
+	get_tree().quit()
+
+# ───────── 소리 점검 (--audiotest): 음원이 다 있는지 · 상황별 곡 전환 · 발소리 · 창 소리 · 짧은 곡 ─────────
+const AUDIO_NEED := ["alarm", "ambush", "arrow", "awaken", "block", "boss_roar", "bush", "buy", "charge", "chest", "coin", "craft", "crit",
+	"dash", "death", "drop", "dusk", "empower", "equip", "explosion", "extract", "fail", "fire", "fuse", "gas", "growl", "hit", "hit_heavy",
+	"hurt", "inscribe", "kill", "lantern_out", "lantern_up", "laser", "levelup", "omen", "perfect", "perk", "pickup", "pickup_potion", "place",
+	"plate", "potion", "revive", "rune_set", "sell", "shout", "slam", "soul", "soul_bind", "spike", "spring", "stairs", "step", "step_swamp",
+	"step_water", "swing", "swing_heavy", "ui_click", "ui_close", "ui_deny", "ui_open", "wave", "wraith"]
+var _audio_bad := 0
+func _audio_expect(what: String, got: String, want: String) -> void:
+	var ok := got == want
+	if not ok:
+		_audio_bad += 1
+	print("T ", "ok " if ok else "!! ", what, ": ", got, "" if ok else "  (기대: " + want + ")")
+
+func _audiotest() -> void:
+	await _wait(0.6)
+	# 1) 음원 파일
+	var files := 0
+	for k: String in sfx.streams.keys():
+		files += (sfx.streams[k] as Array).size()
+	for nm: String in AUDIO_NEED:
+		if not sfx.has(nm) or not ((sfx.streams[nm] as Array)[0] is AudioStreamOggVorbis):
+			_audio_bad += 1
+			print("T !! 효과음 음원 없음: ", nm)
+	print("T 효과음 ", sfx.streams.size(), "종 · 음원 ", files, "개")
+	for nm: String in ["title", "home", "dungeon_a", "dungeon_b", "dusk", "boss", "death", "extract"]:
+		if music._stream("music/" + nm, nm != "death" and nm != "extract") == null:
+			_audio_bad += 1
+			print("T !! 곡 없음: ", nm)
+	for nm: String in ["amb_dungeon", "amb_home"]:
+		if music._stream("amb/" + nm, true) == null:
+			_audio_bad += 1
+			print("T !! 환경음 없음: ", nm)
+	# 2) 상황별 곡
+	_audio_expect("타이틀 화면", music.cur, "title")
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	await _wait(0.5)
+	_audio_expect("은신처", music.cur, "home")
+	_audio_expect("은신처 환경음", music.cur_amb, "amb_home")
+	start_raid("dungeon")
+	hud.close_modal()
+	Game.debug_god = true
+	await _wait(0.5)
+	dbg_clear("monsters")
+	_audio_expect("미궁 1층", music.cur, "dungeon_a")
+	_audio_expect("미궁 환경음", music.cur_amb, "amb_dungeon")
+	dbg_depth(Music.DEEP_FLOOR)
+	await _wait(0.5)
+	_audio_expect("미궁 %d층" % Music.DEEP_FLOOR, music.cur, "dungeon_b")
+	dbg_depth(1)
+	dbg_oil(Music.DUSK_OIL - 10.0)
+	await _wait(0.5)
+	_audio_expect("기름 2분 아래", music.cur, "dusk")
+	dbg_clear("monsters")
+	dbg_oil(600.0)
+	await _wait(0.5)
+	_audio_expect("기름 채움", music.cur, "dungeon_a")
+	# 곡이 바뀌는 2초 뒤: 한 곡만 나오고 있어야 한다
+	await _wait(Music.FADE + 0.4)
+	var playing := 0
+	for d: Dictionary in music.decks:
+		if (d["p"] as AudioStreamPlayer).playing:
+			playing += 1
+	_audio_expect("전환 뒤 나오는 곡 수", str(playing), "1")
+	dbg_spawn("boss", 1, false)
+	await _wait(0.5)
+	_audio_expect("무덤지기가 쫓아옴", music.cur, "boss")
+	dbg_clear("monsters")
+	await _wait(0.5)
+	_audio_expect("무덤지기 사라짐", music.cur, "dungeon_a")
+	# 3) 발소리: 6m 걸으면 3번쯤
+	sfx.last_ms.erase("step")
+	var steps := 0
+	var seen := -1
+	for i in 60:
+		player.position += Vector3(0.1, 0, 0)
+		await _wait(0.03)       # 실제 걷는 빠르기쯤 (초당 3.3m)
+		var ms := int(sfx.last_ms.get("step", -1)) + int(sfx.last_ms.get("step_water", -1)) + int(sfx.last_ms.get("step_swamp", -1))
+		if ms != seen:
+			seen = ms
+			steps += 1
+	_audio_expect("6m 걷는 동안 발소리", "3~4번" if (steps - 1 >= 3 and steps - 1 <= 4) else str(steps - 1) + "번", "3~4번")
+	# 4) 창 여닫는 소리
+	sfx.last_ms.erase("ui_open")
+	sfx.last_ms.erase("ui_close")
+	hud.show_settings()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_audio_expect("창 여는 소리", str(sfx.last_ms.has("ui_open")), "true")
+	if DisplayServer.get_name() != "headless":      # 화면 없이 돌릴 때는 찍지 않는다
+		await _shot("audio_settings")
+	hud.close_modal()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_audio_expect("창 닫는 소리", str(sfx.last_ms.has("ui_close")), "true")
+	# 5) 설정: 배경 음악 0% → 소리 없음
+	Game.settings["bgm"] = 0.0
+	await _wait(0.2)
+	var loud := -80.0
+	for d: Dictionary in music.decks:
+		if (d["p"] as AudioStreamPlayer).playing:
+			loud = maxf(loud, (d["p"] as AudioStreamPlayer).volume_db)
+	_audio_expect("배경 음악 0%", "꺼짐" if loud <= -79.0 else "%.0fdB" % loud, "꺼짐")
+	Game.settings["bgm"] = 0.6
+	# 6) 쓰러짐: 음악이 멈추고 쓰러짐 곡 → 은신처에서 다시 은신처 곡
+	Game.debug_god = false
+	dbg_die()
+	await _wait(0.5)
+	_audio_expect("쓰러짐: 배경 음악", music.cur, "")
+	_audio_expect("쓰러짐: 짧은 곡", str(music.sting_p.playing), "true")
+	await _wait(3.2)
+	hud.close_modal()
+	_audio_expect("쓰러진 뒤 은신처 (짧은 곡 중)", music.cur, "")
+	await _wait(5.0)
+	_audio_expect("짧은 곡 끝난 뒤", music.cur, "home")
+	# 7) 모든 효과음 한 번씩 (오류 없이 나오는지)
+	for nm: String in AUDIO_NEED:
+		sfx.last_ms.erase(nm)
+		sfx.play(nm)
+		await get_tree().process_frame
+	print("T 소리 점검 끝 — ", "모두 정상" if _audio_bad == 0 else "문제 %d건" % _audio_bad)
 	get_tree().quit()

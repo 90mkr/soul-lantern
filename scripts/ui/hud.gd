@@ -324,7 +324,7 @@ func toggle_map() -> void:
 			add_log("지도는 미궁 안에서 볼 수 있습니다.", C_DIM)
 		return
 	map_open = not map_open
-	main.sfx.play("item", -10.0, 0.8)
+	main.sfx.play("ui_open", -3.0)
 
 func _draw_big_map() -> void:
 	var z: Zone = main.zone
@@ -1395,7 +1395,7 @@ func _perk_unlock(btns: Array) -> void:
 
 func _take_perk(id: String) -> void:
 	Game.take_perk(id)
-	main.sfx.play("empower")
+	main.sfx.play("perk")
 	var pk: Dictionary = Game.PERKS[id]
 	var dtxt := (String(pk["desc"]) + " " + Game.perk_line(id, Game.perk(id))) if pk.has("vals") else String(pk["desc"]).replace("\n", " ")
 	add_log("능력 획득: [%s] %s (%s)" % [String(pk["cat"]), String(pk["name"]), dtxt], Color(1.0, 0.88, 0.45))
@@ -1475,7 +1475,7 @@ func show_skills() -> void:
 
 func _skill_up(id: String) -> void:
 	if Game.skill_up(id):
-		main.sfx.play("empower")
+		main.sfx.play("perk")
 	show_skills()
 
 func _skill_reset() -> void:
@@ -1593,9 +1593,10 @@ func show_deep_shop(sz: SpecialZone) -> void:
 func _deep_buy(sz: SpecialZone, i: int) -> void:
 	var err := sz.buy(i)
 	if err == "":
-		main.sfx.play("item")
+		main.sfx.play("buy")
 		add_log("%s 구매" % String(sz.stock[i]["name"]).strip_edges(), Color(1.0, 0.85, 0.4))
 	else:
+		main.sfx.play("ui_deny")
 		add_log(err, Color(1, 0.6, 0.5))
 	show_deep_shop(sz)
 
@@ -1652,7 +1653,7 @@ func _sell_all_do() -> void:
 	_close_discard_box()
 	var n := Game.sell_all()
 	if n > 0:
-		main.sfx.play("item")
+		main.sfx.play("sell")
 		add_log("판매 칸의 물건을 모두 팔았습니다. +%d 골드" % n, Color(1.0, 0.85, 0.4))
 	sel_uid = -1
 	_show_inv()
@@ -1964,7 +1965,7 @@ func _fit_recipe(id: String) -> void:
 	for r: Dictionary in ItemDB.RECIPES:
 		if String(r["id"]) == id:
 			if Game.recipe_apply(r):
-				main.sfx.play("levelup", -8.0)
+				main.sfx.play("rune_set")
 			sel_uid = -1
 			_show_inv()
 			return
@@ -2276,7 +2277,7 @@ func _cell_click(src: String, x: int, y: int) -> void:
 		if from == "loot" and (src == "bag" or src == "rune") and Game.in_raid():
 			Game.raid["items"] = int(Game.raid.get("items", 0)) + 1
 		sel_src = src
-		main.sfx.play("item", -8.0)
+		main.sfx.play("place", -3.0)
 	else:
 		add_log("그 자리에는 들어가지 않습니다.", Color(1, 0.6, 0.5))
 	_show_inv()
@@ -2368,7 +2369,7 @@ func _quick(uid: int, src: String) -> void:
 				add_log("영혼 구슬은 낄 수 없습니다. 은신처 모르칸이 각인 재료로 씁니다.", ItemDB.ORB_COLOR)
 			else:
 				add_log("귀중품은 낄 수 없습니다. 은신처 상인에게 팔면 골드가 됩니다.", Color(1.0, 0.85, 0.4))
-	main.sfx.play("item", -8.0)
+	main.sfx.play("equip", -3.0)
 	sel_uid = -1
 	_show_inv()
 
@@ -2544,7 +2545,7 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 					if int(o["uid"]) != uid and String(o.get("base", "")) == String(it.get("base", "")) and x >= int(o.get("gx", 0)) and x < int(o.get("gx", 0)) + os.x and y >= int(o.get("gy", 0)) and y < int(o.get("gy", 0)) + os.y:
 						if Game.merge_onto(uid, src, int(o["uid"]), dst):
 							drag = {}
-							main.sfx.play("item", -8.0)
+							main.sfx.play("place", -3.0)
 							_show_inv()
 							return
 			if dst == "rune" and not ItemDB.is_rune(it):
@@ -2582,7 +2583,7 @@ func _drag_drop(at: Vector2, data: Variant, target: Dictionary) -> void:
 					add_log("그 칸에는 낄 수 없는 물건입니다. (%s 칸에 놓으세요)" % String(ItemDB.SLOT_NAMES.get(String(it.get("slot", "")), "")), Color(1, 0.6, 0.5))
 	if ok:
 		drag = {}
-		main.sfx.play("item", -8.0)
+		main.sfx.play("place" if String(target["kind"]) == "grid" and String(target.get("src", "")) != "rune" else "equip", -3.0)
 	else:
 		_drag_revert()
 	_show_inv()
@@ -2641,7 +2642,7 @@ func _do_discard(uid: int, src: String) -> void:
 		add_log("%s 발밑에 버렸습니다. 다시 주울 수 있습니다." % _eul(String(it.get("name", ""))), Color(0.85, 0.85, 0.8))
 	else:
 		add_log("%s 버렸습니다." % _eul(String(it.get("name", ""))), Color(0.85, 0.85, 0.8))
-	main.sfx.play("item", -6.0, 0.8)
+	main.sfx.play("drop", -2.0)
 	if modal_kind == "inventory":
 		_show_inv()
 
@@ -3679,21 +3680,21 @@ func _stash_drag_scroll(delta: float) -> void:
 
 func _tidy_stash() -> void:
 	Game.tidy("stash")
-	main.sfx.play("item", -6.0)
+	main.sfx.play("place", -2.0)
 	add_log("창고를 정리했습니다. (같은 재료는 묶고, 큰 것부터 채움)", Color(0.8, 0.9, 1.0))
 	_show_inv()
 
 func _sell_valuables() -> void:
 	var g := Game.sell_valuables()
 	if g > 0:
-		main.sfx.play("coin", -3.0)
+		main.sfx.play("sell")
 		add_log("귀중품을 모두 팔아 %d 골드를 받았습니다." % g, Color(1.0, 0.85, 0.4))
 	_show_inv()
 
 func _sell_junk() -> void:
 	var g := Game.sell_valuables(true)
 	if g > 0:
-		main.sfx.play("coin", -3.0)
+		main.sfx.play("sell")
 		add_log("잡동사니를 모두 팔아 %d 골드를 받았습니다." % g, Color(1.0, 0.85, 0.4))
 	_show_inv()
 
@@ -3890,6 +3891,7 @@ func show_settings(back := Callable()) -> void:
 	_settings_back = back
 	var pv := _panel("설정", 460)
 	var vb: VBoxContainer = pv[1]
+	_bgm_row(vb)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 14)
 	var l := Label.new()
@@ -3963,6 +3965,34 @@ func _mini_hp_alpha_changed(v: float, pct: Label) -> void:
 func _sfx_done(_changed: bool) -> void:
 	Game.save_settings()
 	main.sfx.play("coin")
+
+## 설정의 「배경 음악 크기」 줄 (효과음 줄과 같은 모양)
+func _bgm_row(vb: VBoxContainer) -> void:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	var l := Label.new()
+	l.text = "배경 음악 크기"
+	l.custom_minimum_size = Vector2(120, 0)
+	hb.add_child(l)
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.05
+	sl.value = float(Game.settings.get("bgm", 0.6))
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.custom_minimum_size = Vector2(200, 28)
+	var pct := Label.new()
+	pct.text = "%d%%" % int(roundf(sl.value * 100.0))
+	pct.custom_minimum_size = Vector2(56, 0)
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sl.value_changed.connect(func(v: float) -> void:
+		Game.settings["bgm"] = v
+		pct.text = "%d%%" % int(roundf(v * 100.0)))
+	sl.drag_ended.connect(func(_c: bool) -> void: Game.save_settings())
+	hb.add_child(sl)
+	hb.add_child(pct)
+	vb.add_child(hb)
 
 func _settings_close() -> void:
 	Game.save_settings()
@@ -4432,7 +4462,7 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	view.picked.connect(func(pid: String) -> void:
 		_lv_sel = pid
 		_lv_ins = false
-		main.sfx.play("item", -8.0, 1.1)
+		main.sfx.play("ui_click")
 		show_lantern("", _lv_only))
 	win.add_child(view)
 	_lv_view = view
@@ -4933,7 +4963,7 @@ func _need_text(nd: Dictionary) -> String:
 
 func _core_up() -> void:
 	if Game.core_up():
-		main.sfx.play("levelup", -4.0, 1.0)
+		main.sfx.play("lantern_up")
 		main.add_shake(0.14)
 		var n := Game.core_lv()
 		var msg := "랜턴 본체 %d단계 — %s" % [n, Game.core_text(n)]
@@ -4945,7 +4975,7 @@ func _core_up() -> void:
 func _inscribe(part: String, tier: int, idx: int) -> void:
 	var cost := Game.ins_cost(part, tier)
 	if Game.inscribe(part, tier, idx):
-		main.sfx.play("empower", -4.0, 1.1)
+		main.sfx.play("inscribe")
 		Game.message.emit("각인 「%s」을(를) 새겼습니다.%s" % [String(Game.INSCRIBE[part][tier][idx][1]), (" (%d골드)" % cost) if cost > 0 else ""], Color(0.95, 0.78, 0.4))
 		show_lantern(part)
 
@@ -5037,7 +5067,7 @@ func _sb_bind(soul_uid: int) -> void:
 			nm = String(ItemDB.soul_of(si).get("name", ""))
 			cost = ItemDB.soul_cost(si)
 	if Game.soul_restore(soul_uid):
-		main.sfx.play("levelup", -4.0, 1.3)
+		main.sfx.play("soul_bind")
 		Game.message.emit("%s이(가) 되살아났습니다. (%d골드)" % [nm, cost], ItemDB.SOUL_COLOR.lightened(0.2))
 		if main.player:
 			main.player.rebuild_visual()
@@ -5045,18 +5075,18 @@ func _sb_bind(soul_uid: int) -> void:
 
 func _craft(kind: String) -> void:
 	if Game.craft(kind):
-		main.sfx.play("levelup", -6.0, 1.4)
+		main.sfx.play("craft")
 		Game.message.emit("모르칸이 %s을(를) 제련했습니다. (수수료 %d골드)" % [String(Game.CRAFT[kind]["name"]), int(Game.CRAFT[kind]["gold"])], Color(0.86, 0.72, 0.4))
 	show_lantern()
 
 func _lantern_up(id: String) -> void:
 	if Game.lantern_up(id):
-		main.sfx.play("levelup", -4.0, 1.2)
+		main.sfx.play("lantern_up")
 		main.add_shake(0.12)
 		Game.message.emit("%s %d단계를 넣었습니다." % [String(Game.LANTERN[id]["name"]), Game.lantern(id)], Color(0.82, 0.68, 1.0))
 		show_lantern(id)
 	elif Game.lantern_result == "fail":
-		main.sfx.play("hurt", -6.0, 0.7)
+		main.sfx.play("fail")
 		Game.message.emit("실패 — 영혼이 흩어졌습니다. 단계는 그대로, 다음 성공 확률 %d%%" % Game.lantern_chance(id), Color(1.0, 0.55, 0.45))
 		show_lantern()
 
@@ -5139,7 +5169,7 @@ func _pw_key(k: String) -> void:
 	_pw_draw()
 	if _pw.length() == 6:
 		if Game.debug_try(_pw):
-			main.sfx.play("item", -6.0)
+			main.sfx.play("ui_click")
 			open_debug_panel()
 		else:
 			_pw = ""
