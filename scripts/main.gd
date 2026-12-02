@@ -75,6 +75,8 @@ func _ready() -> void:
 		_discardtest()
 	elif OS.get_cmdline_user_args().has("--perftest"):
 		_perftest()
+	elif OS.get_cmdline_user_args().has("--gatetest"):
+		_gatetest()
 	elif OS.get_cmdline_user_args().has("--depthtest"):
 		_depthtest_alone()
 	elif OS.get_cmdline_user_args().has("--timetest"):
@@ -238,6 +240,11 @@ func goto_zone(id: String, fl := 0) -> void:
 	player.zone = zone
 	player.position = zone.spawn
 	player.reset_state()
+	if zone is HomeZone:
+		# (12-02 23:41 팀장님) 은신처에 오면 상처·상태이상이 모두 낫는다
+		Game.p["hp"] = Game.max_hp()
+		player.slow_t = 0.0
+		player.hunt_t = 0.0
 	player.refresh_light()
 	cam_target = player.position + zone.cam_bias
 	_apply_env(zone.env_cfg)
@@ -759,8 +766,11 @@ func floor_level() -> int:
 func ask_descend() -> void:
 	if not Game.in_raid() or player.dead:
 		return
+	if Game.depth() == Game.GATE_FLOOR and not bool(Game.raid.get("gate_open", false)):
+		hud.show_dialog("봉인된 길", "길이 무덤지기의 힘으로 봉인되어 있습니다.\n\n이 층의 무덤지기를 쓰러뜨리면 6층으로 가는 길이 열립니다.\n한 번 넘어서면, 다음 출격부터는 6층에서 바로 시작할 수 있습니다.", [["알겠다", Callable()]])
+		return
 	var nd: int = Game.depth() + 1
-	hud.show_dialog("내려가는 길", "%d층으로 내려갑니다. 이 층으로는 돌아올 수 없습니다.\n\n· 몬스터가 %d배 버겁고, 좋은 물건이 나올 확률도 %d배가 됩니다.\n· 탈출하면 메인 경험치를 +%d 더 받습니다.\n· 랜턴 기름을 %d분 채워 줍니다.\n· 가방 · 미궁 레벨 · 고른 능력 · 남은 기름은 그대로 이어집니다.\n· 미궁 특성은 층마다 새로 정해집니다.\n\n내려가면 갈림길이 나옵니다. 두 길 중 하나를 고르세요. 이름이 보이는 길도, 「?」로 가려진 길도 있습니다." % [nd, nd, nd, int(Game.DEPTH_EXP * float(nd)), int(Game.DEPTH_OIL / 60.0)], [["내려간다", descend], ["아직 둘러본다", Callable()]])
+	hud.show_dialog("내려가는 길", "%d층으로 내려갑니다. 이 층으로는 돌아올 수 없습니다.\n\n· 몬스터가 %s배 버겁고, 좋은 물건이 나올 확률은 %d배가 됩니다.\n· 탈출하면 메인 경험치를 +%d 더 받습니다.\n· 랜턴 기름을 %d분 채워 줍니다.\n· 가방 · 미궁 레벨 · 고른 능력 · 남은 기름은 그대로 이어집니다.\n· 미궁 특성은 층마다 새로 정해집니다.\n\n내려가면 갈림길이 나옵니다. 두 길 중 하나를 고르세요. 이름이 보이는 길도, 「?」로 가려진 길도 있습니다." % [nd, nd, nd, int(Game.DEPTH_EXP * float(nd)), int(Game.DEPTH_OIL / 60.0)], [["내려간다", descend], ["아직 둘러본다", Callable()]])
 
 ## 한 층 내려가 갈림길에 선다
 func descend() -> void:
@@ -779,7 +789,10 @@ func enter_floor() -> void:
 		return
 	goto_zone("dungeon", floor_level())
 	var d: int = Game.depth()
-	Game.message.emit("미궁 %d층 · 몬스터가 %d배 버겁고, 좋은 물건이 나올 확률도 %d배입니다." % [d, d, d], Color(1.0, 0.86, 0.5))
+	if d > 1:
+		Game.message.emit("미궁 %d층 · 몬스터가 %s배 버겁고, 좋은 물건이 나올 확률은 %d배입니다." % [d, str(Game.depth_k(d)), d], Color(1.0, 0.86, 0.5))
+	if d == Game.GATE_FLOOR and not bool(Game.raid.get("gate_open", false)):
+		Game.message.emit("관문 층 · 무덤지기를 쓰러뜨려야 6층으로 가는 길이 열립니다.", Color(1.0, 0.7, 0.6))
 	var mt: String = Game.mods_text()
 	if mt != "":
 		Game.message.emit("이번 층 특성: " + mt, Color(0.86, 0.9, 1.0))
@@ -1103,8 +1116,8 @@ func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite :
 		elite = false
 	elif not exact and not elite and Game.in_raid() and tid != "boss" and tid != "wraith":
 		elite = randf() < minf(0.55, (0.4 if Game.has_mod("elites") else (0.16 if zone.is_dark else 0.1)) + 0.03 * float(Game.depth() - 1))
-	if not exact and Game.in_raid() and tid != "boss":
-		lv = mon_level(lv)
+	if not exact and Game.in_raid():
+		lv = (1 if Game.depth() <= 1 else 2) if tid == "boss" else mon_level(lv)   # 무덤지기는 레벨 표시만 (세기는 층 배율)
 	m.setup(self, zone, tid, lv, pos, do_respawn, elite)
 	zone.monsters.append(m)
 	return m
@@ -1147,7 +1160,7 @@ func fighting_now() -> bool:
 func in_combat() -> bool:
 	if Time.get_ticks_msec() - last_fight_ms < 1800:
 		return true
-	if hud.attack_held or Input.is_physical_key_pressed(KEY_A) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+	if hud.attack_held or Input.is_physical_key_pressed(KEY_SPACE) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		return true
 	for m: Monster in zone.monsters:
 		if m.dead or m.state == "idle" or m.state == "lurk" or m.state == "stalk":
@@ -1402,6 +1415,15 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 2.0))
 		add_shake(0.5)
 		Game.message.emit("%s를 쓰러뜨렸습니다!" % m.display_name(), Color(1.0, 0.85, 0.4))
+		if Game.depth() == Game.GATE_FLOOR and not bool(Game.raid.get("gate_open", false)):
+			# (12-02 23:41 팀장님) 5층 관문: 무덤지기를 쓰러뜨리면 6층 길이 열리고, 다음 출격부터 6층에서 바로 시작할 수 있다
+			Game.raid["gate_open"] = true
+			Game.p["gate5"] = true
+			Game.message.emit("봉인이 풀렸습니다! 6층으로 가는 길이 열렸습니다.", Color(1.0, 0.85, 0.4))
+			if zone is DungeonZone:
+				for lb: Dictionary in (zone as DungeonZone).labels:
+					if String(lb.get("text", "")) == "봉인된 길":
+						lb["text"] = "내려가는 길"
 		if zone is DungeonZone:
 			(zone as DungeonZone).on_boss_dead()
 		Game.save()
@@ -2000,6 +2022,19 @@ func pick_monster(screen_pos: Vector2) -> Monster:
 			best = m
 	return best
 
+## 스페이스 공격 대상: 14m 안, 보이는 몬스터 중 가장 가까운 것
+func _space_target() -> Monster:
+	var best: Monster = null
+	var bd := 14.0
+	for m: Monster in zone.monsters:
+		if m.dead:
+			continue
+		var d := m.position.distance_to(player.position) - m.radius
+		if d < bd and can_see(m.position) and zone.line_clear(player.position, m.position, 0.05):
+			bd = d
+			best = m
+	return best
+
 func _valid_target() -> bool:
 	return attack_target != null and is_instance_valid(attack_target) and not attack_target.dead
 
@@ -2095,12 +2130,25 @@ func _update_intent() -> void:
 		elif world_hold and now - last_hold_ms > 120:
 			last_hold_ms = now
 			_world_click(get_viewport().get_mouse_position(), false)
-		if Input.is_physical_key_pressed(KEY_A):
-			attack = true
-			move_path.clear()
-			attack_target = null
-			it["aim_atk"] = aim
+		if Input.is_physical_key_pressed(KEY_SPACE):
+			# (12-02 23:41 팀장님) 스페이스 = 기본 공격: 가까운 적을 알아서 노린다. 손을 떼고 땅을 찍어 물러나면 카이팅
+			var sm := _space_target()
 			manual = true
+			if sm == null:
+				attack = true   # 보이는 적이 없으면 마우스 쪽으로 휘두른다
+				move_path.clear()
+				attack_target = null
+				it["aim_atk"] = aim
+			else:
+				var sd := sm.position - player.position
+				sd.y = 0
+				if sd.length() - sm.radius <= player.reach() and (not player.is_mage() or zone.line_clear(player.position, sm.position, 0.05)):
+					attack = true
+					move_path.clear()
+					attack_target = null
+					it["aim_atk"] = sd.normalized() if sd.length() > 0.05 else aim
+				elif attack_target != sm:
+					attack_target = sm   # 닿지 않으면 다가가서 친다
 		if block:
 			move_path.clear()
 			manual = true
@@ -6088,3 +6136,87 @@ func _magetest() -> void:
 	print("T knight skills=", player.skill_list()[0]["name"], " kit_cleared=", player.kit == null, " reach=", player.reach())
 	print("T magetest done")
 	get_tree().quit()
+
+
+# ───────── 점검: 5층 관문 · 6층 바로 시작 · 창고 칸 · 은신처 치유 · 시작 장비 · 스페이스 공격 (12-02 23:41) ─────────
+func _gatetest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.debug_test = true
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.5)
+	hud.close_modal()
+	var eq: Dictionary = Game.p["equip"]
+	print("T start equip=", eq.keys(), " runes=", (Game.p["runes"] as Array).size(), " bag_item=", eq.has("bag"))
+	print("T stash cells=", Game.stash_cells(), " rows=", Game.stash_rows(), " total=", Game.cells_total("stash"), " price=", Game.stash_cell_price())
+	Game.p["gold"] = 1000
+	var prices: Array = []
+	for i in 3:
+		prices.append(Game.stash_cell_price())
+		Game.buy_stash_cell()
+	print("T bought 3 prices=", prices, " cells=", Game.stash_cells(), " gold=", Game.p["gold"], " rows=", Game.stash_rows())
+	hud.show_inventory(true)
+	await _wait(0.5)
+	await _shot("gate_1_stash")
+	hud.close_modal()
+	# 은신처 치유
+	Game.p["hp"] = 5.0
+	player.slow_t = 3.0
+	goto_zone("village", 1)
+	await _wait(0.3)
+	print("T home heal hp=", Game.p["hp"], "/", Game.max_hp(), " slow=", player.slow_t)
+	# 1층 몬스터 레벨 · 특성
+	start_raid("dungeon")
+	await _wait(0.5)
+	hud.close_modal()
+	var lv1 := {}
+	for m: Monster in zone.monsters:
+		lv1[m.level] = int(lv1.get(m.level, 0)) + 1
+	print("T floor1 levels=", lv1, " mods=", Game.raid["mods"], " chests=", _count_chests())
+	# 스페이스 대상
+	var st := _space_target()
+	print("T space target=", st != null)
+	# 5층 관문
+	Game.raid["depth"] = 5
+	goto_zone("dungeon", floor_level())
+	await _wait(0.5)
+	hud.close_modal()
+	var boss: Monster = null
+	for m: Monster in zone.monsters:
+		if m.is_boss:
+			boss = m
+	print("T floor5 boss=", boss != null, " gate_open=", Game.raid["gate_open"], " k=", Game.depth_power())
+	ask_descend()
+	await _wait(0.2)
+	print("T descend blocked dialog=", hud.modal != null)
+	hud.close_modal()
+	if boss:
+		boss.hp = 1.0
+		on_monster_dead(boss)
+	print("T after boss gate_open=", Game.raid["gate_open"], " gate5=", Game.p.get("gate5", false))
+	Game.raid["active"] = false
+	goto_zone("village", 1)
+	await _wait(0.3)
+	Game.p["start6"] = true
+	ask_raid("dungeon")
+	await _wait(0.5)
+	await _shot("gate_2_pick")
+	hud.close_modal()
+	start_raid("dungeon")
+	await _wait(0.5)
+	hud.close_modal()
+	var lv6 := {}
+	for m: Monster in zone.monsters:
+		lv6[m.level] = int(lv6.get(m.level, 0)) + 1
+	print("T start6 depth=", Game.depth(), " levels=", lv6, " k=", Game.depth_power())
+	await _shot("gate_3_floor6")
+	print("GATETEST DONE")
+	get_tree().quit()
+
+func _count_chests() -> int:
+	var n := 0
+	for it: Dictionary in zone.interactables:
+		if it.has("tier"):
+			n += 1
+	return n

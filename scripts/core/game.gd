@@ -34,6 +34,8 @@ func bag_blocked() -> int:
 
 ## 그 칸판의 막힌 칸 수. 가방만 해당 (막힌 칸이 있으면 가방은 5줄 이상이라 5×4인 상자 칸판과 헷갈리지 않는다)
 func _blocked(dims: Vector2i) -> int:
+	if dims.x == STASH_W and dims.y == stash_rows():
+		return stash_rows() * STASH_W - stash_cells()   # 창고: 마지막 줄의 잠긴 칸
 	if dims.x != GRID_W or dims == LOOT_DIMS:
 		return 0
 	var bl := bag_blocked()
@@ -724,16 +726,22 @@ func depth_mult() -> float:
 
 ## 몬스터 생명·공격에 각각 곱하는 층 배율 (12-02 23:17 팀장님: 「처음엔 1.2배, 다음 층은 1.5배, 점진적으로」)
 ## 1층 1.0 · 2층 1.2 · 3층 1.5 · 4층 1.8 · 5층 2.2 · 6층 2.6 · 그 뒤로 층마다 +0.4. 출격 보상 배율은 지금처럼 √배를 따로 곱한다
-const DEPTH_K := [1.0, 1.2, 1.5, 1.8, 2.2, 2.6]
+## (12-02 23:41 팀장님) 1~5층이 한 묶음. 5층 무덤지기를 쓰러뜨려야 6층이 열리고, 6층부터 더 크게 오른다: 6층 3.0 · 그 뒤로 층마다 +0.5
+const DEPTH_K := [1.0, 1.2, 1.5, 1.8, 2.2, 3.0]
+const GATE_FLOOR := 5
 static func depth_k(d: int) -> float:
 	if d <= DEPTH_K.size():
 		return float(DEPTH_K[maxi(1, d) - 1])
-	return 2.6 + 0.4 * float(d - DEPTH_K.size())
+	return 3.0 + 0.5 * float(d - DEPTH_K.size())
+
+## 5층 관문을 넘은 적이 있나 (있으면 출격할 때 6층부터 시작할 수 있다)
+func gate_cleared() -> bool:
+	return bool(p.get("gate5", false))
 func depth_power() -> float:
 	return depth_k(depth()) * sqrt(risk())
 
 ## (12-02 23:17) 몬스터 레벨: 1층은 모두 1렙. 2층부터 2렙이 나올 확률 2층 20% · 3층 35% · 4층 50% · 5층부터 60%
-const LV2_CHANCE := [0.0, 0.2, 0.35, 0.5, 0.6]
+const LV2_CHANCE := [0.0, 0.2, 0.35, 0.5, 0.6, 0.8]   # 6층부터 80%
 func roll_mon_level() -> int:
 	var d := depth()
 	return 2 if randf() < float(LV2_CHANCE[clampi(d, 1, LV2_CHANCE.size()) - 1]) else 1
@@ -922,8 +930,31 @@ func perk_summary() -> String:
 			parts.append("%s %d" % [String(PERKS[id]["name"]), perk(id)] if not (PERKS[id] as Dictionary).has("once") else String(PERKS[id]["name"]))
 	return " · ".join(parts)
 
+## (12-02 23:41 팀장님) 창고: 기본 2줄(16칸)만 열려 있고 나머지는 잠김. 「+」를 누르면 한 칸씩 연다
+## 값은 처음 100골드, 한 칸 열 때마다 +20 (100 · 120 · 140 …). 최대 20줄(160칸)
+const STASH_BASE_CELLS := 16
+const STASH_MAX_CELLS := 160
+const STASH_CELL_PRICE := 100
+const STASH_CELL_STEP := 20
+func stash_cells() -> int:
+	return mini(STASH_MAX_CELLS, STASH_BASE_CELLS + int(p.get("stash_cells_up", 0)))
+
+## 보이는 줄: 연 칸 + 잠긴 칸이 적어도 하나 보이게 (「+」 자리). 다 열면 딱 맞게
 func stash_rows() -> int:
-	return STASH_ROWS + int(p.get("stash_up", 0)) * 2
+	var c := stash_cells()
+	return int(ceil(float(c) / float(STASH_W))) if c >= STASH_MAX_CELLS else int(floor(float(c) / float(STASH_W))) + 1
+
+func stash_cell_price() -> int:
+	return STASH_CELL_PRICE + STASH_CELL_STEP * int(p.get("stash_cells_up", 0))
+
+func buy_stash_cell() -> bool:
+	if stash_cells() >= STASH_MAX_CELLS or int(p["gold"]) < stash_cell_price():
+		return false
+	p["gold"] = int(p["gold"]) - stash_cell_price()
+	p["stash_cells_up"] = int(p.get("stash_cells_up", 0)) + 1
+	save()
+	changed.emit()
+	return true
 
 ## 지금 열어 둔 상자 속 (출격 중 상자를 열면 여기에 연결된다)
 var loot: Array = []
@@ -1661,6 +1692,9 @@ func _migrate() -> void:
 			p["skills"][k] = clampi(int(p["skills"][k]), 0, skill_max(k))
 	p["bag_up"] = mini(int(p.get("bag_up", 0)), BAG_UP_MAX)
 	p["stash_up"] = mini(int(p.get("stash_up", 0)), STASH_UP_MAX)
+	# (12-02 23:41) 창고가 칸 단위로 바뀜: 옛 저장은 쓰던 칸 수를 그대로 열어 둔다
+	if not p.has("stash_cells_up"):
+		p["stash_cells_up"] = maxi(0, (STASH_ROWS + int(p["stash_up"]) * 2) * STASH_W - STASH_BASE_CELLS)
 	# (12-02 19:27) 칸 수가 안 적힌 옛 가방: 새 범위의 가장 큰 값을 적어 둔다 (허리 3 · 여행 7 · 약탈자 10). 줄어든 칸의 물건은 아래에서 창고로
 	var old_bags: Array = (p["bag"] as Array) + (p["stash"] as Array)
 	if (p.get("equip", {}) as Dictionary).has("bag"):
@@ -1695,8 +1729,13 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
 		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1 + int(skill_val("reroll")), "mods": _roll_mods([], 1),
-		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true,
+		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true, "gate_open": false,
 		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0, "souls": 0}   # 1층은 영혼 0으로 시작 (12-02: 들어갔다 바로 나오는 공짜 영혼 방지)
+	# (12-02 23:41) 5층 관문을 넘은 적이 있고 「6층부터」를 골랐으면 바로 6층 미궁으로
+	if gate_cleared() and bool(p.get("start6", false)):
+		raid["depth"] = GATE_FLOOR + 1
+		raid["gate_open"] = true
+		raid["mods"] = _roll_mods()
 	changed.emit()
 
 func in_raid() -> bool:
@@ -1999,7 +2038,7 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 	loot = []
 	sell_items = []
 	p = {
-		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "skills": {}, "skills_v": SKILLS_VERSION, "bag_up": 0, "stash_up": 0,
+		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "skills": {}, "skills_v": SKILLS_VERSION, "bag_up": 0, "stash_up": 0, "stash_cells_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
 		"bag": [], "equip": {}, "runes": [], "best_floor": 0, "lantern": {}, "lantern_v": LANTERN_V, "souls": 0,

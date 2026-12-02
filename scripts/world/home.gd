@@ -34,8 +34,7 @@ func build() -> void:
 	model("dungeon/barrel_small", Vector3(7.2, 0, 4.7), 0.8)
 	add_label(Vector3(5.5, 1.7, 5.5), "창고", Color(1.0, 0.86, 0.5))
 	add_interact(Vector3(5.5, 0, 5.5), 2.0, "창고 열기", _open_stash)
-	npc(Vector3(7.5, 0, 6.5), "창고지기", {}, 0.3)
-	add_interact(Vector3(7.5, 0, 6.5), 1.7, "창고지기: 창고·가방 넓히기", _talk_keeper)
+	# (12-02 23:41 팀장님) 창고지기 삭제 — 창고를 누르면 바로 창고 창, 칸은 창고 안의 「+」로 연다
 	# ── 상인 (오른쪽 위) ──
 	model("village/tent", Vector3(17.6, 0, 5.6), 3.0, -90.0)
 	model("village/crate_open", Vector3(16.2, 0, 4.8), 3.6, 10.0)

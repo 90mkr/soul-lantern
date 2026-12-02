@@ -986,7 +986,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방 · 장비", "I · U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · 스페이스"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방 · 장비", "I · U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
 	HudSkin.draw_guide(self, h)   # (12-02 화면 개편 1단계) 남색 상자 → 가죽 쪽지 폭 260 · 글자 13
@@ -1039,7 +1039,7 @@ func _draw_buttons(p: Player) -> void:
 			draw_circle(oc, 9.0 * sqrt(fill), Color(0.67, 0.46, 1.0, 0.55 + 0.45 * fill) if p.is_mage() else Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
 		draw_arc(oc, 10, 0, TAU, 20, Color(0.78, 0.66, 1.0, 0.9) if p.is_mage() else Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
 	if pc_mode:
-		var keys := {"attack": "A", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "awaken": "D", "potion": "1"}
+		var keys := {"attack": "Space", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "awaken": "D", "potion": "1"}
 		for bn: String in keys:
 			var bt: Array = bs[bn]
 			_key_badge(Vector2(bt[0]) + Vector2(float(bt[1]) * 0.72, float(bt[1]) * 0.72), keys[bn])
@@ -2183,10 +2183,12 @@ func _grid_canvas(src: String) -> Control:
 	var line := Color(0.3, 0.285, 0.26) if src != "rune" else Color(0.36, 0.3, 0.48)
 	var cell_sb: StyleBox = _grid_cell_box(C_SLOT_EMPTY if src != "rune" else Color(0.13, 0.115, 0.17), line)
 	var cell_hv: StyleBox = _grid_cell_box(Color(0.22, 0.21, 0.19), line)
-	var blocked: int = Game._blocked(dims) if src == "bag" else 0   # 가방: 마지막 줄 오른쪽 끝의 막힌 칸은 그리지 않는다
+	var blocked: int = Game._blocked(dims) if (src == "bag" or src == "stash") else 0   # 가방: 마지막 줄 오른쪽 끝의 막힌 칸은 그리지 않는다
 	for y in dims.y:
 		for x in dims.x:
 			if blocked > 0 and y == dims.y - 1 and x >= dims.x - blocked:
+				if src == "stash":
+					canvas.add_child(_stash_lock_cell(x, y, x == dims.x - blocked))
 				continue
 			var cb := Button.new()
 			cb.focus_mode = Control.FOCUS_NONE
@@ -2224,6 +2226,54 @@ func _grid_canvas(src: String) -> Control:
 		ib.position = Vector2(int(it.get("gx", 0)) * CELL, int(it.get("gy", 0)) * CELL)
 		canvas.add_child(ib)
 	return canvas
+
+## (12-02 23:41 팀장님) 창고의 잠긴 칸: 어둡게. 첫 잠긴 칸만 「+」 단추 (누르면 골드를 내고 한 칸 연다)
+func _stash_lock_cell(x: int, y: int, first: bool) -> Control:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.position = Vector2(x * CELL, y * CELL)
+	b.size = Vector2(CELL, CELL)
+	var lk := _grid_cell_box(Color(0.06, 0.055, 0.05), Color(0.3, 0.285, 0.26))
+	for st: String in ["normal", "disabled"]:
+		b.add_theme_stylebox_override(st, lk)
+	if first:
+		var rich := int(Game.p["gold"]) >= Game.stash_cell_price()
+		b.add_theme_stylebox_override("normal", _grid_cell_box(Color(0.11, 0.09, 0.06), Color(0.3, 0.285, 0.26)))
+		var pl := Label.new()
+		pl.text = "+"
+		pl.add_theme_font_override("font", font_b)
+		pl.add_theme_font_size_override("font_size", 26)
+		pl.add_theme_color_override("font_color", Color(0.95, 0.78, 0.42) if rich else Color(0.5, 0.46, 0.4))
+		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pl.position = Vector2(0, 2)
+		pl.size = Vector2(CELL, 30)
+		pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(pl)
+		var gl := Label.new()
+		gl.text = "%dG" % Game.stash_cell_price()
+		gl.add_theme_font_size_override("font_size", 11)
+		gl.add_theme_color_override("font_color", Color(0.86, 0.74, 0.5) if rich else Color(0.9, 0.5, 0.4))
+		gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		gl.position = Vector2(0, CELL - 18)
+		gl.size = Vector2(CELL, 14)
+		gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(gl)
+		var hv := _grid_cell_box(Color(0.18, 0.14, 0.09), Color(0.62, 0.48, 0.28))
+		b.add_theme_stylebox_override("hover", hv)
+		b.add_theme_stylebox_override("pressed", hv)
+		b.tooltip_text = "창고 한 칸 열기 · %d 골드\n(열 때마다 %d골드씩 비싸집니다)" % [Game.stash_cell_price(), Game.STASH_CELL_STEP]
+		b.pressed.connect(func() -> void:
+			if Game.buy_stash_cell():
+				main.sfx.play("buy")
+				add_log("창고 한 칸을 열었습니다.", Color(1.0, 0.85, 0.4))
+			else:
+				main.sfx.play("ui_deny")
+				add_log("골드가 부족합니다. (%d 골드)" % Game.stash_cell_price(), Color(1, 0.6, 0.5))
+			_show_inv())
+	else:
+		b.disabled = true
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
 
 func _cell_click(src: String, x: int, y: int) -> void:
 	if sel_uid < 0 or not (sel_src in GRIDS):
@@ -3556,10 +3606,10 @@ func _stash_frame(dims: Vector2i, view_rows: int) -> Control:
 	# 왼쪽 이름판: 칸 수
 	var used: int = Game.cells_used("stash")
 	var cnt := Label.new()
-	cnt.text = "%d / %d칸" % [used, dims.x * dims.y]
+	cnt.text = "%d / %d칸" % [used, Game.cells_total("stash")]
 	cnt.add_theme_font_override("font", font_b)
 	cnt.add_theme_font_size_override("font_size", 15)
-	cnt.add_theme_color_override("font_color", Color(1.0, 0.62, 0.42) if used >= dims.x * dims.y else Color(0.95, 0.9, 0.78))
+	cnt.add_theme_color_override("font_color", Color(1.0, 0.62, 0.42) if used >= Game.cells_total("stash") else Color(0.95, 0.9, 0.78))
 	cnt.add_theme_color_override("font_shadow_color", Color(0.05, 0.04, 0.03, 0.85))
 	cnt.add_theme_constant_override("shadow_offset_x", 0)
 	cnt.add_theme_constant_override("shadow_offset_y", 1)
@@ -4296,6 +4346,26 @@ func show_pick(map_id := "dungeon") -> void:
 	rl.add_theme_constant_override("line_spacing", 3)
 	rl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.45) if rk2 > 1.0 else Color(0.8, 0.84, 0.92))
 	rvb.add_child(rl)
+	# (12-02 23:41 팀장님) 시작 층: 5층 무덤지기를 쓰러뜨린 적이 있으면 6층부터 바로 들어갈 수 있다
+	_section(rvb, "시작 층")
+	var frow := HBoxContainer.new()
+	frow.add_theme_constant_override("separation", 6)
+	rvb.add_child(frow)
+	var s6 := Game.gate_cleared() and bool(Game.p.get("start6", false))
+	for fi in 2:
+		var fb := _btn("1층부터" if fi == 0 else "6층부터", _set_start6.bind(fi == 1), 0)
+		fb.custom_minimum_size = Vector2(98, 38)
+		fb.add_theme_font_size_override("font_size", 15)
+		_pill(fb, (fi == 1) == s6, 8)
+		if fi == 1 and not Game.gate_cleared():
+			fb.disabled = true
+			fb.tooltip_text = "5층 무덤지기를 쓰러뜨리면 열립니다"
+		frow.add_child(fb)
+	var fl := Label.new()
+	fl.text = "5층 무덤지기를 쓰러뜨려 봉인을 풀면\n6층부터 바로 시작할 수 있습니다." if not Game.gate_cleared() else ("6층부터 · 몬스터가 훨씬 강합니다 (×%s)" % str(Game.depth_k(6)) if s6 else "1층부터 차근차근 내려갑니다.")
+	fl.add_theme_font_size_override("font_size", 14)
+	fl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.45) if s6 else Color(0.8, 0.84, 0.92))
+	rvb.add_child(fl)
 	var warn := Label.new()
 	warn.text = "쓰러지면 들고 간 것과\n이번 경험치를 잃습니다."
 	warn.add_theme_font_size_override("font_size", 14)
@@ -4342,6 +4412,11 @@ func show_pick(map_id := "dungeon") -> void:
 	backb.position += Vector2(-30, 30)
 	root.add_child(backb)
 	_open_modal(root, "create")
+
+func _set_start6(on: bool) -> void:
+	Game.p["start6"] = on and Game.gate_cleared()
+	Game.save()
+	show_pick(_pick_map)
 
 func _set_risk(i: int) -> void:
 	Game.p["risk_i"] = i

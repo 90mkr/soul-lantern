@@ -457,7 +457,7 @@ func _start_attack(pl: Player) -> void:
 			for i in 3:
 				var sp := position + Vector3(cos(i * 2.1) * 3.0, 0, sin(i * 2.1) * 3.0)
 				if zone.can_stand(sp, 0.4):
-					var sm: Monster = main.spawn_monster("skeleton", 3, sp, false)
+					var sm: Monster = main.spawn_monster("skeleton", 2, sp, false)
 					if sm:
 						sm.no_soul = true   # 불려 나온 몬스터는 영혼을 주지 않는다
 		if randf() < 0.42:
