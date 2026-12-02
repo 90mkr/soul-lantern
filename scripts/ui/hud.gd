@@ -1185,6 +1185,26 @@ func _btn(text: String, fn: Callable, min_w := 0.0) -> Button:
 	b.pressed.connect(fn)
 	return b
 
+## 닫기 단추의 ✕는 글자가 아니라 선으로 그린다 (12-02 19:59 팀장님: 「닫기 버튼이 깨져 있는데 x로 정확하게」).
+## 게임 글꼴(프리텐다드)에 ✕(U+2715) 글자가 없어서, 다른 글꼴을 빌려 올 수 없는 기기에서는 깨진 네모로 보였다.
+func _x_mark(b: Button, arm := 6.0, col := Color(0.9, 0.78, 0.58), w := 2.0) -> void:
+	b.text = ""
+	b.set_meta("close_x", true)
+	b.draw.connect(func() -> void:
+		var c := b.size * 0.5
+		b.draw_line(c + Vector2(-arm, -arm), c + Vector2(arm, arm), col, w, true)
+		b.draw_line(c + Vector2(arm, -arm), c + Vector2(-arm, arm), col, w, true))
+
+## 둥근 가죽 닫기 단추 (가방·장비·창고·랜턴·상점 창 공통). px = 지름
+func _x_btn(fn: Callable, px := 40.0) -> Button:
+	var b := _btn("", fn, px)
+	b.custom_minimum_size = Vector2(px, px)
+	b.size = Vector2(px, px)
+	for stn: String in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(stn, _box(Color(0.24, 0.15, 0.1, 0.95) if stn == "normal" else Color(0.32, 0.21, 0.13, 0.98), int(px * 0.5), Color(0.62, 0.45, 0.28), 0))
+	_x_mark(b, roundf(px * 0.16))
+	return b
+
 func _with_portrait(pv: Array, who: String) -> void:
 	var pt := Art.tex("portraits/" + String(PORTRAITS.get(who, "")))
 	if pt == null:
@@ -2779,9 +2799,9 @@ func _show_inv() -> void:
 		c2.add_theme_color_override("font_color", c[2])
 		cr.add_child(c2)
 		head.add_child(chip)
-	var xb := _btn("✕", close_modal, 44)
+	var xb := _btn("", close_modal, 44)
 	xb.custom_minimum_size = Vector2(44, 40)
-	xb.add_theme_font_size_override("font_size", 20)
+	_x_mark(xb, 7.0, Color(0.92, 0.9, 0.86))
 	head.add_child(xb)
 
 	var body := HBoxContainer.new()
@@ -3412,14 +3432,8 @@ func _inv_roll(eq: Dictionary) -> Control:
 		rv2.add_child(rt2)
 		rv2.add_child(_recipe_list(true))
 	_win_grip(roll, "eq", Rect2(96, 8, INV_ROLL.x - 150.0, 54))
-	var exb := _btn("✕", _inv_close.bind("eq"), 36)
-	exb.custom_minimum_size = Vector2(36, 36)
-	exb.size = Vector2(36, 36)
+	var exb := _x_btn(_inv_close.bind("eq"), 36)
 	exb.position = Vector2(INV_ROLL.x - 34.0, 2)
-	exb.add_theme_font_size_override("font_size", 16)
-	for stn6: String in ["normal", "hover", "pressed"]:
-		exb.add_theme_stylebox_override(stn6, _box(Color(0.24, 0.15, 0.1, 0.95) if stn6 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 18, Color(0.62, 0.45, 0.28), 0))
-	exb.add_theme_color_override("font_color", C_LEATHER_TXT)
 	roll.add_child(exb)
 	return roll
 
@@ -3428,24 +3442,36 @@ func _inv_bagwin(eq: Dictionary, in_home: bool) -> Control:
 	# ── 오른쪽: 가방 그림 = 인벤토리 ──
 	var dims: Vector2i = Game._dims("bag")
 	var used: int = Game.cells_used("bag")
-	# 꼬리표·닫기 단추는 가방 그림 위에 매단다 (자리를 따로 차지하지 않게)
+	# 칸 수·닫기 단추는 가방 그림 위에 얹는다 (자리를 따로 차지하지 않게)
 	var hold := Control.new()
 	hold.custom_minimum_size = BAG_U_SIZE
 	hold.size = BAG_U_SIZE
 	hold.add_child(_bag_frame(dims))
-	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, Game.cells_total("bag")])
-	tg1.position = Vector2(-52, 44)
-	tg1.rotation = deg_to_rad(-7.0)
-	hold.add_child(tg1)
+	# (12-02 19:59 팀장님: 「가방 이것도 없애 · 칸은 여기 가방 중앙에 숫자로만」) 가죽 이름표 삭제
+	# → 덮개 아래 가운데(칸 바로 위 가죽)에 「쓴 칸 / 전체 칸」 숫자만. 꽉 차면 붉게
+	var total: int = Game.cells_total("bag")
+	var cnt := HBoxContainer.new()
+	cnt.add_theme_constant_override("separation", 4)
+	cnt.alignment = BoxContainer.ALIGNMENT_CENTER
+	cnt.position = Vector2(BAG_U_SIZE.x * 0.5 - 60.0, 88.0)
+	cnt.size = Vector2(120, 28)
+	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for cp: Array in [[str(used), 18, Color(1.0, 0.66, 0.5) if used >= total else C_LEATHER_TXT], ["/ %d" % total, 14, Color(0.84, 0.7, 0.52)]]:
+		var cl := Label.new()
+		cl.text = String(cp[0])
+		cl.add_theme_font_override("font", font_b)
+		cl.add_theme_font_size_override("font_size", int(cp[1]))
+		cl.add_theme_color_override("font_color", cp[2])
+		cl.add_theme_color_override("font_shadow_color", Color(0.12, 0.05, 0.03, 0.8))
+		cl.add_theme_constant_override("shadow_offset_x", 0)
+		cl.add_theme_constant_override("shadow_offset_y", 1)
+		cl.size_flags_vertical = Control.SIZE_SHRINK_END
+		cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cnt.add_child(cl)
+	hold.add_child(cnt)
 	_win_grip(hold, "bag", Rect2(0, 0, BAG_U_SIZE.x - 40.0, 112))
-	var xb := _btn("✕", _inv_close.bind("bag"), 40)
-	xb.custom_minimum_size = Vector2(40, 40)
-	xb.size = Vector2(40, 40)
+	var xb := _x_btn(_inv_close.bind("bag"), 40)
 	xb.position = Vector2(BAG_U_SIZE.x - 34.0, 4)
-	xb.add_theme_font_size_override("font_size", 18)
-	for stn2: String in ["normal", "hover", "pressed"]:
-		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 20, Color(0.62, 0.45, 0.28), 0))
-	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
 	hold.add_child(xb)
 	# 골드·물약: 가방 앞 놋쇠 판에 새긴 글씨
 	for pl: Array in [["골드", str(int(Game.p["gold"])), 54.5], ["물약", str(int(Game.p["potions"])), 211.0]]:
@@ -3633,6 +3659,10 @@ func _stash_frame(dims: Vector2i, view_rows: int) -> Control:
 		_stash_scroll = 0
 	# 뚜껑을 잡고 끌면 창이 움직인다 (PC만)
 	_win_grip(box, "stash", Rect2(0, 0, box.size.x, STASH_IN.position.y * 0.5 - 6.0))
+	# (12-02 19:59 팀장님: 「창고도 x 버튼 나오게」) 뚜껑 오른쪽 위에 둥근 닫기 단추 — 누르면 창고(와 같이 뜬 가방·판매대)를 닫는다
+	var sxb := _x_btn(close_modal, 40)
+	sxb.position = Vector2(box.size.x - 38.0, 22)
+	box.add_child(sxb)
 	return box
 
 ## 물건을 끌고 창고 위·아래 끝에 가면 저절로 넘어간다 (가방과 같은 규칙)
@@ -4435,14 +4465,8 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 			g.mouse_default_cursor_shape = Control.CURSOR_MOVE
 			g.gui_input.connect(_lv_grip_input.bind(win))
 			win.add_child(g)
-	var xb := _btn("✕", close_modal, 40)
-	xb.custom_minimum_size = Vector2(40, 40)
-	xb.size = Vector2(40, 40)
+	var xb := _x_btn(close_modal, 40)
 	xb.position = Vector2(ws.x - 30.0, 12)
-	xb.add_theme_font_size_override("font_size", 18)
-	for stn2: String in ["normal", "hover", "pressed"]:
-		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 20, Color(0.62, 0.45, 0.28), 0))
-	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
 	win.add_child(xb)
 	# ── 아래: 나무 받침 = 모르칸의 제련 (중형·대형 영혼 만들기 · 혼 되살리기) + 한마디 ──
 	if not _lv_only:
@@ -5548,12 +5572,7 @@ func _shop_view(title: String, who: String, greet: String, cards: Array, plate: 
 	t1.add_theme_color_override("font_color", C_LEATHER_TXT)
 	t1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t1)
-	var xb := _btn("✕", close_modal, 36)
-	xb.custom_minimum_size = Vector2(36, 36)
-	xb.add_theme_font_size_override("font_size", 16)
-	for stn2: String in ["normal", "hover", "pressed"]:
-		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 18, Color(0.62, 0.45, 0.28), 0))
-	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
+	var xb := _x_btn(close_modal, 36)
 	head.add_child(xb)
 	var gl := Label.new()
 	gl.text = _keep_words(greet)

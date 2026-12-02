@@ -4467,7 +4467,10 @@ func _lanternuitest() -> void:
 	print("T after redraw pos=", hud._lv_win_pos(), " sel=", hud._lv_sel)
 	hud.lv_pos = Vector2.INF
 	# 9) 닫기 단추 · Esc
-	var xb := _find_btn(hud.modal, "✕")
+	var xb: Button = null
+	for xc: Button in hud.modal.find_children("*", "Button", true, false):
+		if xc.has_meta("close_x"):
+			xb = xc
 	if xb != null:
 		await _stash_click(xb.get_global_rect().get_center())
 	print("T closed by x=", hud.modal == null, " paused=", get_tree().paused)
@@ -5017,7 +5020,7 @@ func _dbg2test() -> void:
 	var skip := ["시험방 나가기 (원래대로)", "디버그 끄기", "바로 죽기", "다음 층으로", "방 비우고 다시 만들기", "이 층 다시 만들기", "미궁 레벨 +1", "모두 지우기", "모두 처치", "함정 지우기", "바닥 물건 지우기"]
 	var names: Array = []
 	for b: Button in _panel_buttons():
-		if not b.disabled and not skip.has(b.text) and not b.text.begins_with("▾") and not b.text.begins_with("▸") and not b.text.begins_with("무적") and not names.has(b.text):
+		if not b.disabled and not skip.has(b.text) and not b.text.begins_with("▼") and not b.text.begins_with("▶") and not b.text.begins_with("무적") and not names.has(b.text):
 			names.append(b.text)
 	var pressed := 0
 	for nm: String in names:
@@ -5326,7 +5329,7 @@ func _stashtest() -> void:
 	# ⑧ 가방 ✕ 로 닫기
 	var x_c := Vector2(-1, -1)
 	for b2: Button in hud.modal.find_children("*", "Button", true, false):
-		if b2.text == "✕":
+		if b2.has_meta("close_x"):
 			x_c = b2.get_global_rect().get_center()
 	if x_c.x >= 0.0:
 		await _stash_click(x_c)
