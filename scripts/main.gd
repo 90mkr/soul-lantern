@@ -99,6 +99,8 @@ func _ready() -> void:
 		_invbtest()
 	elif OS.get_cmdline_user_args().has("--frosttest"):
 		_frosttest()
+	elif OS.get_cmdline_user_args().has("--selltest"):
+		_selltest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -3042,7 +3044,20 @@ func _discardtest() -> void:
 	await _wait(0.3)
 	print("T rare out dragged=", ok2, " ask_box=", is_instance_valid(hud._discard_box), " bag=", (Game.p["bag"] as Array).size())
 	await _shot("d1_ask")
-	hud._do_discard(int(rare["uid"]), "bag")
+	# 「버린다」 단추를 실제로 눌러 본다 (12-02: 창이 다시 그려지며 상자가 밑에 깔려 안 눌리던 것)
+	var yes_btn: Button = hud._discard_box.find_children("*", "Button", true, false)[0]
+	var yc := yes_btn.get_global_rect().get_center()
+	for prs in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = prs
+		ev.position = yc
+		ev.global_position = yc
+		await _mouse(ev)
+	await _wait(0.2)
+	print("T rare button click box_gone=", not is_instance_valid(hud._discard_box))
+	if is_instance_valid(hud._discard_box):
+		hud._do_discard(int(rare["uid"]), "bag")
 	print("T rare confirmed bag=", (Game.p["bag"] as Array).size(), " drops=", drops.size())
 	# 착용 갑옷 버리기
 	var eq: Dictionary = Game.p["equip"]
@@ -4455,4 +4470,73 @@ func _invbtest() -> void:
 	hud.show_inventory()
 	await _wait(0.5)
 	await _shot("v3_inv_b_raid")
+	get_tree().quit()
+
+## 판매 확인 점검 (12-02): 고급·희귀·재료·혼은 묻고, 일반·귀중품·잡동사니는 바로
+func _click_box_btn(idx: int) -> void:
+	var b: Button = hud._discard_box.find_children("*", "Button", true, false)[idx]
+	var c := b.get_global_rect().get_center()
+	for prs in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = prs
+		ev.position = c
+		ev.global_position = c
+		await _mouse(ev)
+	await _wait(0.2)
+
+func _selltest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	(Game.p["bag"] as Array).clear()
+	var common := ItemDB.make_gear("helm", 0, 3, Game.next_uid())
+	var rare := ItemDB.make_gear("armor", 2, 3, Game.next_uid())
+	var good := ItemDB.make_gear("gloves", 1, 3, Game.next_uid())
+	var junk := ItemDB.random_junk(Game.next_uid())
+	for it: Dictionary in [common, rare, good, junk]:
+		Game.add_item(it)
+	hud._shop_sell_open()
+	await _wait(0.4)
+	var g0 := int(Game.p["gold"])
+	print("T needs_ask common=", hud._sell_needs_ask(common), " rare=", hud._sell_needs_ask(rare), " good=", hud._sell_needs_ask(good), " junk=", hud._sell_needs_ask(junk))
+	# 일반: 바로 팔림
+	hud._select_item(int(common["uid"]), "bag")
+	hud._sell_one(hud._sell_sel)
+	await _wait(0.2)
+	print("T common sold_now=", int(Game.p["gold"]) > g0, " box=", is_instance_valid(hud._discard_box))
+	# 희귀: 묻고 → 그만둔다 → 그대로
+	g0 = int(Game.p["gold"])
+	hud._select_item(int(rare["uid"]), "bag")
+	hud._sell_one(hud._sell_sel)
+	await _wait(0.3)
+	print("T rare ask box=", is_instance_valid(hud._discard_box), " gold_same=", int(Game.p["gold"]) == g0)
+	await _shot("sell_ask")
+	await _click_box_btn(1)
+	print("T rare cancel box_gone=", not is_instance_valid(hud._discard_box), " gold_same=", int(Game.p["gold"]) == g0, " bag=", (Game.p["bag"] as Array).size())
+	# 희귀: 묻고 → 판매한다
+	hud._select_item(int(rare["uid"]), "bag")
+	hud._sell_one(hud._sell_sel)
+	await _wait(0.3)
+	await _click_box_btn(0)
+	print("T rare confirm box_gone=", not is_instance_valid(hud._discard_box), " gold_up=", int(Game.p["gold"]) > g0, " bag=", (Game.p["bag"] as Array).size())
+	# 모두 판매: 고급이 섞이면 한 번 묻는다 / 잡동사니만이면 바로
+	g0 = int(Game.p["gold"])
+	Game.to_sell(int(junk["uid"]), "bag")
+	hud._sell_all()
+	await _wait(0.2)
+	print("T sell_all junk only now=", int(Game.p["gold"]) > g0, " box=", is_instance_valid(hud._discard_box))
+	g0 = int(Game.p["gold"])
+	Game.to_sell(int(good["uid"]), "bag")
+	hud._show_inv()
+	await _wait(0.2)
+	hud._sell_all()
+	await _wait(0.3)
+	print("T sell_all good ask box=", is_instance_valid(hud._discard_box), " gold_same=", int(Game.p["gold"]) == g0)
+	await _shot("sell_all_ask")
+	await _click_box_btn(0)
+	print("T sell_all confirm gold_up=", int(Game.p["gold"]) > g0, " left=", Game.sell_items.size())
 	get_tree().quit()

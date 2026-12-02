@@ -1087,6 +1087,9 @@ func _open_modal(panel: Control, kind := "") -> void:
 	_release_all()
 	modal = panel
 	add_child(panel)
+	# 버리기 확인 상자는 새로 그린 창보다 항상 위 (창이 다시 그려지면 상자가 밑에 깔려 단추가 안 눌리던 것)
+	if is_instance_valid(_discard_box):
+		move_child(_discard_box, -1)
 	# 가방·상자를 보는 동안에는 시간이 멈추지 않는다 (다른 창은 멈춤)
 	get_tree().paused = kind != "inventory"
 	_center.call_deferred(panel)
@@ -1581,6 +1584,18 @@ func _shop_sell_open() -> void:
 	_show_inv()
 
 func _sell_all() -> void:
+	var imp := 0
+	for o: Dictionary in Game.sell_items:
+		if _sell_needs_ask(o):
+			imp += 1
+	if imp > 0:
+		_ask_box("모두 판매하시겠습니까?", Color(1.0, 0.85, 0.4),
+			"고급·희귀·재료 %d개가 들어 있습니다. (+%d 골드)" % [imp, Game.sell_total()], "판매한다", _sell_all_do)
+	else:
+		_sell_all_do()
+
+func _sell_all_do() -> void:
+	_close_discard_box()
 	var n := Game.sell_all()
 	if n > 0:
 		main.sfx.play("item")
@@ -2504,6 +2519,13 @@ func _close_discard_box() -> void:
 	_discard_box = null
 
 func _ask_discard(uid: int, src: String, it: Dictionary) -> void:
+	var rc: Color = ItemDB.RARITY_COLORS[clampi(int(it.get("rarity", 0)), 0, 2)]
+	_ask_box("%s 버릴까요?" % _eul(String(it.get("name", ""))), rc,
+		"발밑에 떨어뜨립니다. 다시 주울 수 있습니다." if _in_dungeon() else "버리면 되돌릴 수 없습니다.",
+		"버린다", _do_discard.bind(uid, src))
+
+## 한 번 묻는 작은 상자 (버리기·판매 공용). 창이 다시 그려져도 맨 위에 남는다 (_open_modal)
+func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: String, yes_cb: Callable) -> void:
 	_close_discard_box()
 	var pc := PanelContainer.new()
 	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.08, 0.97), 10, Color(0.75, 0.62, 0.4), 18))
@@ -2512,13 +2534,12 @@ func _ask_discard(uid: int, src: String, it: Dictionary) -> void:
 	vb.add_theme_constant_override("separation", 10)
 	pc.add_child(vb)
 	var l := Label.new()
-	var rc: Color = ItemDB.RARITY_COLORS[clampi(int(it.get("rarity", 0)), 0, 2)]
-	l.text = "%s 버릴까요?" % _eul(String(it.get("name", "")))
-	l.add_theme_color_override("font_color", rc)
+	l.text = title
+	l.add_theme_color_override("font_color", title_color)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(l)
 	var sub := Label.new()
-	sub.text = "발밑에 떨어뜨립니다. 다시 주울 수 있습니다." if _in_dungeon() else "버리면 되돌릴 수 없습니다."
+	sub.text = sub_text
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.add_theme_color_override("font_color", Color(0.75, 0.75, 0.72))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2527,12 +2548,31 @@ func _ask_discard(uid: int, src: String, it: Dictionary) -> void:
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 10)
 	vb.add_child(hb)
-	hb.add_child(_btn("버린다", _do_discard.bind(uid, src), 120))
+	hb.add_child(_btn(yes_text, yes_cb, 120))
 	hb.add_child(_btn("그만둔다", _close_discard_box, 120))
 	add_child(pc)
 	_discard_box = pc
 	pc.reset_size()
 	pc.position = ((size - pc.size) * 0.5).round()
+
+# ───────── 판매 확인 (12-02 팀장님): 고급·희귀·재료·혼은 팔기 전에 한 번 묻는다. 귀중품·잡동사니·일반 등급은 바로 ─────────
+func _sell_needs_ask(it: Dictionary) -> bool:
+	if it.is_empty() or bool(it.get("junk", false)) or ItemDB.is_valuable(it):
+		return false
+	return int(it.get("rarity", 0)) >= 1 or ItemDB.is_material(it) or ItemDB.is_soul(it)
+
+## 하나 팔기 (가방·창고 공용). act: 확인 뒤 실제로 파는 함수
+func _sell_one(act: Callable) -> void:
+	var it := _find_sel()
+	if not _sell_needs_ask(it):
+		act.call()
+		return
+	var rc: Color = ItemDB.RARITY_COLORS[clampi(int(it.get("rarity", 0)), 0, 2)]
+	_ask_box("%s 판매하시겠습니까?" % _eul(String(it.get("name", ""))), rc,
+		"+%d 골드 · 팔면 되돌릴 수 없습니다." % ItemDB.sell_price(it), "판매한다",
+		func() -> void:
+			_close_discard_box()
+			act.call())
 
 func _find_sel() -> Dictionary:
 	var eq: Dictionary = Game.p["equip"]
@@ -2829,14 +2869,14 @@ func _inv_foot(eq: Dictionary, in_home: bool) -> PanelContainer:
 				elif inv_mode == "loot":
 					fr.add_child(_btn("상자에 두기", _inv_act.bind("leave_loot"), 120))
 				if in_home:
-					fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _sell_sel, 120))
+					fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _sell_one.bind(_sell_sel), 120))
 				elif inv_mode != "loot":
 					fr.add_child(_btn("버리기", _inv_act.bind("discard"), 90))
 			"stash":
 				if not ItemDB.is_loot_only(sel):
 					fr.add_child(_btn("장착", _equip_sel, 90))
 				fr.add_child(_btn("가방으로", _inv_act.bind("from_stash"), 110))
-				fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _inv_act.bind("sell_stash"), 120))
+				fr.add_child(_btn("판매 +%d" % ItemDB.sell_price(sel), _sell_one.bind(_inv_act.bind("sell_stash")), 120))
 			"loot":
 				if not ItemDB.is_loot_only(sel):
 					fr.add_child(_btn("바로 장착", _equip_sel, 110))
