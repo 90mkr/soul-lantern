@@ -735,13 +735,13 @@ func _proc_body(delta: float) -> void:
 		if map_open:
 			map_view.queue_redraw()
 		# 오른쪽 위 둥근 단추: 왼쪽부터 지도 · 가방 · 장비 · 메뉴 (그림 단추는 글자를 쓰지 않는다)
-		var x := size.x - 20.0
+		var x := size.x - 27.0
 		for b: Button in [btn_menu, btn_equip, btn_bag, btn_map, btn_return, btn_auto]:
 			if b.visible:
 				b.size = b.custom_minimum_size
 				x -= b.size.x
-				b.position = Vector2(x, 16)
-				x -= 10.0
+				b.position = Vector2(x, 20)
+				x -= 7.0
 		cur_interact = main.nearest_interact() if modal == null else {}
 		btn_prompt.visible = not cur_interact.is_empty()
 		if btn_prompt.visible:
@@ -789,25 +789,20 @@ func _icon_circle(center: Vector2, radius: float, t: Texture2D, mod := Color(1, 
 		uvs.append(Vector2(0.5, 0.5) + v * 0.46)
 	draw_colored_polygon(pts, mod, uvs, t)
 
-func _round_btn(center: Vector2, radius: float, label: String, held: bool, ring: Color, fsize := 16, icon: Texture2D = null, accent := false) -> void:
-	# (12-02 팀장님) 오른쪽 전투 단추도 놋쇠 테 + 어두운 석판 바탕 (왼쪽 위·오른쪽 위 단추와 한 벌)
-	var ri := radius * HudSkin.RING_K   # 놋쇠 테 안쪽 — 테 바깥이 원래 크기를 넘지 않게
-	draw_circle(center + Vector2(0, 2.5), radius, Color(0, 0, 0, 0.32))
-	draw_circle(center, ri + 2.0, Color(0.055, 0.065, 0.085, 0.84))
+func _round_btn(center: Vector2, radius: float, label: String, held: bool, ring: Color, fsize := 16, icon: Texture2D = null) -> void:
+	draw_circle(center, radius, Color(0.05, 0.065, 0.09, 0.72))
 	if icon:
-		_icon_circle(center, ri - 1.0, icon, Color(1.25, 1.25, 1.25) if held else Color(1, 1, 1, 0.95))
+		_icon_circle(center, radius - 3.0, icon, Color(1.25, 1.25, 1.25) if held else Color(1, 1, 1, 0.95))
 		label = ""
 	if held:
-		draw_circle(center, ri, Color(HudSkin.BRASS_HI.r, HudSkin.BRASS_HI.g, HudSkin.BRASS_HI.b, 0.22))
-	HudSkin.ring(self, center, ri)
-	if accent:
-		draw_arc(center, ri - 1.5, 0, TAU, 40, ring, 2.0, true)
+		draw_circle(center, radius, Color(ring.r, ring.g, ring.b, 0.3))
+	draw_arc(center, radius, 0, TAU, 40, ring, 2.0, true)
 	var parts := label.split(" ")
 	if parts.size() == 1:
-		_txt(center + Vector2(0, fsize * 0.36), label, fsize, HudSkin.TXT, 1, true)
+		_txt(center + Vector2(0, fsize * 0.36), label, fsize, C_TEXT, 1, true)
 	else:
-		_txt(center + Vector2(0, -2), parts[0], fsize, HudSkin.TXT, 1, true)
-		_txt(center + Vector2(0, fsize + 0.0), parts[1], fsize, HudSkin.TXT, 1, true)
+		_txt(center + Vector2(0, -2), parts[0], fsize, C_TEXT, 1, true)
+		_txt(center + Vector2(0, fsize + 0.0), parts[1], fsize, C_TEXT, 1, true)
 
 func _draw() -> void:
 	if not Perf.on:
@@ -898,6 +893,7 @@ func _draw_body() -> void:
 
 	# 왼쪽 위: 내 정보 (12-02 화면 개편 1단계, 이슈 #28: 남색 상자 없이 놋쇠 테 얼굴 원 + 레벨 딱지 + 막대)
 	HudSkin.draw_status(self, hpk)
+	HudSkin.draw_top_strip(self, [btn_menu, btn_equip, btn_bag, btn_map])   # (12-02 20:52 팀장님) 오른쪽 위 단추도 석판
 	if Game.in_raid():
 		var mt: String = Game.mods_text()
 		var info_line := ""
@@ -996,13 +992,10 @@ func _draw_guide(h: float) -> void:
 	HudSkin.draw_guide(self, h)   # (12-02 화면 개편 1단계) 남색 상자 → 가죽 쪽지 폭 260 · 글자 13
 
 func _key_badge(c: Vector2, key: String) -> void:
-	# 놋쇠 딱지 — 오른쪽 위 단추(M·I·U·Esc) 딱지와 같은 모양
-	var w := 15.0 + key.length() * 3.0
-	var r := Rect2(c.x - w * 0.5, c.y - 8, w, 16)
-	draw_rect(Rect2(r.position + Vector2(0, 1.5), r.size), Color(0, 0, 0, 0.4))
-	draw_rect(r, HudSkin.BRASS)
-	draw_rect(r, HudSkin.BRASS_DK, false, 1.0)
-	_txt(c + Vector2(0, 4.5), key, 11, HudSkin.INK, 1, true)
+	var w := 16.0 + key.length() * 3.0
+	draw_rect(Rect2(c.x - w * 0.5, c.y - 9, w, 18), Color(0.04, 0.05, 0.08, 0.92))
+	draw_rect(Rect2(c.x - w * 0.5, c.y - 9, w, 18), Color(0.55, 0.65, 0.8, 0.8), false, 1.0)
+	_txt(c + Vector2(0, 5), key, 12, C_TEXT, 1, true)
 
 func _draw_buttons(p: Player) -> void:
 	# 전투 단추
@@ -1013,14 +1006,14 @@ func _draw_buttons(p: Player) -> void:
 		var sb: Array = bs["s%d" % i]
 		var cdk := p.skill_cd[i] / float(Player.SKILLS[i]["cd"])
 		var ring := Color(1.0, 0.82, 0.45, 0.9) if p.empower else Color(0.6, 0.7, 0.85, 0.9)
-		_round_btn(sb[0], sb[1], String(Player.SKILLS[i]["name"]) if cdk <= 0.0 else "", false, ring, 14, Art.tex("icons/skill_%d" % i), p.empower)
+		_round_btn(sb[0], sb[1], String(Player.SKILLS[i]["name"]) if cdk <= 0.0 else "", false, ring, 14, Art.tex("icons/skill_%d" % i))
 		if cdk > 0.0:
-			_pie(sb[0], float(sb[1]) * HudSkin.RING_K, cdk, Color(0, 0, 0, 0.62))
+			_pie(sb[0], float(sb[1]) - 1.0, cdk, Color(0, 0, 0, 0.62))
 			_txt(Vector2(sb[0]) + Vector2(0, 9), "%.0f" % ceilf(p.skill_cd[i]), 24, Color(1, 1, 1), 1, true, 4)
 	var pb: Array = bs["potion"]
 	_round_btn(pb[0], pb[1], "물약", false, Color(0.9, 0.35, 0.35, 0.9), 15, Art.tex("icons/skill_potion"))
 	if p.potion_cd > 0.0:
-		_pie(pb[0], float(pb[1]) * HudSkin.RING_K, p.potion_cd / Game.POTION_CD, Color(0, 0, 0, 0.62))
+		_pie(pb[0], float(pb[1]) - 1.0, p.potion_cd / Game.POTION_CD, Color(0, 0, 0, 0.62))
 		_txt(Vector2(pb[0]) + Vector2(0, 8), "%d" % int(ceilf(p.potion_cd)), 20, Color(1, 1, 1), 1, true, 4)
 	_txt(Vector2(pb[0]) + Vector2(26, -22), str(int(Game.p["potions"])), 17, Color(1, 1, 1), 1, true, 4)
 	if Game.tox() > 0:
@@ -1034,17 +1027,16 @@ func _draw_buttons(p: Player) -> void:
 	var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
 	if ready:
 		draw_circle(wb[0], float(wb[1]) + 6.0, Color(0.4, 0.75, 1.0, 0.25 + 0.25 * glow))
-	_round_btn(wb[0], wb[1], "각성" if ready or p.orbs < 1.0 else "강화", false, C_BLUE if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17, Art.tex("icons/skill_awaken"), p.orbs >= 1.0)
+	_round_btn(wb[0], wb[1], "각성" if ready or p.orbs < 1.0 else "강화", false, C_BLUE if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17, Art.tex("icons/skill_awaken"))
 	if p.orbs < 1.0 and Art.tex("icons/skill_awaken"):
-		draw_circle(wb[0], float(wb[1]) * HudSkin.RING_K - 1.0, Color(0, 0, 0, 0.5))
+		draw_circle(wb[0], float(wb[1]) - 3.0, Color(0, 0, 0, 0.5))
 	for i in 3:
 		var oc := Vector2(wb[0]) + Vector2(-26 + i * 26, -float(wb[1]) - 16.0)
-		draw_circle(oc + Vector2(0, 1.5), 10, Color(0, 0, 0, 0.35))
-		draw_circle(oc, 9.5, Color(0.05, 0.06, 0.08, 0.88))
+		draw_circle(oc, 10, Color(0.04, 0.06, 0.09, 0.85))
 		var fill := clampf(p.orbs - float(i), 0.0, 1.0)
 		if fill > 0.0:
-			draw_circle(oc, 8.0 * sqrt(fill), Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
-		draw_arc(oc, 9.5, 0, TAU, 24, HudSkin.BRASS, 2.0, true)
+			draw_circle(oc, 9.0 * sqrt(fill), Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
+		draw_arc(oc, 10, 0, TAU, 20, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
 	if pc_mode:
 		var keys := {"attack": "A", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "awaken": "D", "potion": "1"}
 		for bn: String in keys:

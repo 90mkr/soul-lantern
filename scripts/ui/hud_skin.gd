@@ -178,21 +178,47 @@ static func draw_guide(h: Hud, hh: float) -> void:
 		h._txt(Vector2(40, y), String(Hud.GUIDE[i][0]), 13, PAN_DIM)
 		h._txt(Vector2(116, y), String(Hud.GUIDE[i][1]), 13, PAN_TXT, 0, true)
 
-## 오른쪽 위 둥근 놋쇠 그림 단추 (지름 44): 어두운 바닥 + 그림 + 놋쇠 테 + (PC) 단축키 딱지
+## 오른쪽 위 단추 넷이 올라가는 작은 석판 (글 창 석판을 절반 크기로 줄인 그림 — 놋쇠 선이 7~9 안쪽)
+static var _strip_sb: StyleBox
+static func draw_top_strip(h: Hud, btns: Array) -> void:
+	var r := Rect2()
+	var xs: Array[float] = []
+	for b: Button in btns:
+		if b.visible:
+			r = Rect2(b.position, b.size) if xs.is_empty() else r.merge(Rect2(b.position, b.size))
+			xs.append(b.position.x)
+	if xs.is_empty():
+		return
+	if _strip_sb == null:
+		var t: Texture2D = Art.tex("ui/ui_slate_s")
+		if t != null:
+			var sb := StyleBoxTexture.new()
+			sb.texture = t
+			sb.set_texture_margin_all(15.0)
+			_strip_sb = sb
+		else:
+			_strip_sb = panel_box()
+	h.draw_style_box(_strip_sb, r.grow_individual(13, 10, 13, 10))
+	xs.sort()
+	for i in range(1, xs.size()):   # 단추 사이 가는 놋쇠 선
+		h.draw_rect(Rect2(xs[i] - 4.0, r.position.y + 8.0, 1, r.size.y - 16.0), Color(BRASS_LINE, 0.4))
+
+## 오른쪽 위 그림 단추 (44): 석판 위 그림 + (PC) 놋쇠 단축키 딱지
 static func icon_button(h: Hud, b: Button, icon_key: String, key: String, tip: String) -> void:
 	b.text = ""
 	b.set_meta("icon_btn", true)
 	b.tooltip_text = tip + ("  ·  " + key if key != "" and h.pc_mode else "")
 	b.custom_minimum_size = Vector2(44, 44)
 	b.size = Vector2(44, 44)
+	# (12-02 20:52 팀장님) 오른쪽 위 단추도 글 창과 같은 황혼빛 석판 — 둥근 놋쇠 테를 떼고, 단추 넷을 작은 석판 한 장(draw_top_strip)에 올린다
 	for stn: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.10, 0.07, 0.05, 0.88)
+		sb.bg_color = Color(0, 0, 0, 0)
 		if stn == "hover":
-			sb.bg_color = Color(0.24, 0.16, 0.10, 0.96)
+			sb.bg_color = Color(BRASS, 0.16)
 		elif stn == "pressed":
-			sb.bg_color = Color(0.34, 0.23, 0.13, 0.98)
-		sb.set_corner_radius_all(22)
+			sb.bg_color = Color(BRASS, 0.30)
+		sb.set_corner_radius_all(7)
 		sb.anti_aliasing = true
 		if stn == "focus":
 			sb.draw_center = false
@@ -201,19 +227,10 @@ static func icon_button(h: Hud, b: Button, icon_key: String, key: String, tip: S
 	ic.texture = Art.tex(icon_key)
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	ic.position = Vector2(8, 8)
-	ic.size = Vector2(28, 28)
+	ic.position = Vector2(7, 7)
+	ic.size = Vector2(30, 30)
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(ic)
-	var rg := TextureRect.new()
-	rg.texture = Art.tex("ui/hud_ring_s")
-	rg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	rg.stretch_mode = TextureRect.STRETCH_SCALE
-	var rr := 22.0 / RING_K
-	rg.position = Vector2(22.0 - rr, 22.0 - rr)
-	rg.size = Vector2(rr, rr) * 2.0
-	rg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(rg)
 	if key != "" and h.pc_mode:
 		var kp := PanelContainer.new()
 		var ks: StyleBoxFlat = plate().duplicate()
@@ -232,7 +249,7 @@ static func icon_button(h: Hud, b: Button, icon_key: String, key: String, tip: S
 		kp.add_child(kl)
 		b.add_child(kp)
 		kp.reset_size()
-		kp.position = Vector2(44.0 - kp.size.x * 0.5 - 8.0, 33.0)
+		kp.position = Vector2(43.0 - kp.size.x, 30.0)   # 석판 놋쇠 선 안쪽에 딱지가 들어오게
 
 ## 가죽 단추 꾸밈 (말 걸기 단추 등 이미 있는 단추에 입힌다 — 상점 가죽 단추와 같은 색)
 static func leather_style(h: Hud, b: Button, fsize: int) -> void:
