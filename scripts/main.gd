@@ -121,6 +121,8 @@ func _ready() -> void:
 		_swamptest()
 	elif OS.get_cmdline_user_args().has("--audiotest"):
 		_audiotest()
+	elif OS.get_cmdline_user_args().has("--introtest"):
+		_introtest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -680,7 +682,48 @@ func start_raid(map_id: String) -> void:
 	swamp_told = false
 	goto_zone(map_id, floor_level())
 	Game.message.emit("출격! 랜턴 기름이 다 타기 전에 탈출구를 찾으세요.", Color(1.0, 0.86, 0.5))
-	_announce_mods(true)
+	if _intro_on():
+		_raid_intro()
+	else:
+		_announce_mods(true)
+
+# ───────── 미궁 첫 입장 연출 (12-02 팀장님): 검은 화면에서 밝아지며 웅장한 소리 → 다 밝아진 뒤 안내 창 ─────────
+const INTRO_BLACK := 0.3        # 검은 화면으로 머무는 시간(초)
+const INTRO_FADE := 1.5         # 밝아지는 데 걸리는 시간(초). 안내 창은 INTRO_BLACK + INTRO_FADE = 1.8초 뒤
+const INTRO_MUSIC_HOLD := 2.5   # 소리가 울린 뒤 배경 음악이 쉬는 시간(초)
+var intro_layer: CanvasLayer
+
+## 자동 점검(--○○test)에서는 연출을 건너뛴다 (--introtest 만 예외)
+func _intro_on() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--") and a.ends_with("test") and a != "--introtest":
+			return false
+	return true
+
+func _raid_intro() -> void:
+	if is_instance_valid(intro_layer):
+		intro_layer.queue_free()
+	intro_layer = CanvasLayer.new()
+	intro_layer.layer = 60
+	intro_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	var cr := ColorRect.new()
+	cr.color = Color(0, 0, 0, 1)
+	cr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cr.mouse_filter = Control.MOUSE_FILTER_STOP
+	intro_layer.add_child(cr)
+	add_child(intro_layer)
+	get_tree().paused = true      # 연출 동안 기름이 줄거나 몬스터가 움직이지 않게
+	music.hold(INTRO_BLACK + INTRO_MUSIC_HOLD)
+	var tw := intro_layer.create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_interval(INTRO_BLACK)
+	tw.tween_callback(func() -> void: sfx.play("enter", 2.0))
+	tw.tween_property(cr, "color:a", 0.0, INTRO_FADE)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(intro_layer):
+			intro_layer.queue_free()
+		get_tree().paused = false
+		_announce_mods(true))
 
 ## 이번 미궁 특성 알리기
 ## first = 미궁에 막 들어섰을 때: 특성이 없어도 랜턴 안내는 꼭 보여 준다 (12-02 팀장님)
@@ -701,7 +744,8 @@ func _announce_mods(first := false) -> void:
 		tail = "\n\n험한 안개 속인 만큼 보상이 조금 붙습니다.\n골드 · 경험치 +%d%%" % int(roundf((rk - 1.0) * 100.0))
 	elif rk < 0.999:
 		tail = "\n\n편한 미궁이라 보상이 조금 줄어듭니다 (%d%%)." % int(roundf((rk - 1.0) * 100.0))
-	sfx.play("omen", -5.0)
+	if not (first and _intro_on()):      # 첫 입장은 입장 소리가 대신한다
+		sfx.play("omen", -5.0)
 	hud.show_dialog("미궁에 들어서며" if first else "%d층 미궁의 특성" % Game.depth(), "\n".join(lines) + tail, [["출발", Callable()]])
 
 # ───────── 층 이동: 내려가는 길 → 갈림길(미궁 / ?) → 다음 층 ─────────
@@ -5654,7 +5698,7 @@ func _bagcelltest() -> void:
 
 # ───────── 소리 점검 (--audiotest): 음원이 다 있는지 · 상황별 곡 전환 · 발소리 · 창 소리 · 짧은 곡 ─────────
 const AUDIO_NEED := ["alarm", "ambush", "arrow", "awaken", "block", "boss_roar", "bush", "buy", "charge", "chest", "coin", "craft", "crit",
-	"dash", "death", "drop", "dusk", "empower", "equip", "explosion", "extract", "fail", "fire", "fuse", "gas", "growl", "hit", "hit_heavy",
+	"dash", "death", "drop", "dusk", "empower", "equip", "enter", "explosion", "extract", "fail", "fire", "fuse", "gas", "growl", "hit", "hit_heavy",
 	"hurt", "inscribe", "kill", "lantern_out", "lantern_up", "laser", "levelup", "omen", "perfect", "perk", "pickup", "pickup_potion", "place",
 	"plate", "potion", "revive", "rune_set", "sell", "shout", "slam", "soul", "soul_bind", "spike", "spring", "stairs", "step", "step_swamp",
 	"step_water", "swing", "swing_heavy", "ui_click", "ui_close", "ui_deny", "ui_open", "wave", "wraith"]
@@ -5776,4 +5820,44 @@ func _audiotest() -> void:
 		sfx.play(nm)
 		await get_tree().process_frame
 	print("T 소리 점검 끝 — ", "모두 정상" if _audio_bad == 0 else "문제 %d건" % _audio_bad)
+	get_tree().quit()
+
+
+## 미궁 첫 입장 연출 점검 (--introtest): 검은 화면 → 소리 → 밝아짐 → 1.8초 뒤 안내 창. 그동안 게임은 멈춤.
+func _introtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	await _wait(0.3)
+	var shots := DisplayServer.get_name() != "headless"
+	sfx.last_ms.erase("enter")
+	sfx.last_ms.erase("omen")
+	start_raid("dungeon")
+	var oil0 := float(Game.raid.get("oil", 0.0))
+	await _wait(0.15)
+	_audio_expect("입장 0.15초: 검은 막", str(is_instance_valid(intro_layer)), "true")
+	_audio_expect("입장 0.15초: 게임 멈춤", str(get_tree().paused), "true")
+	_audio_expect("입장 0.15초: 소리 아직", str(sfx.last_ms.has("enter")), "false")
+	_audio_expect("입장 0.15초: 안내 창 아직", str(hud.has_modal()), "false")
+	await _wait(0.9)
+	_audio_expect("입장 1.05초: 소리 남", str(sfx.last_ms.has("enter")), "true")
+	_audio_expect("입장 1.05초: 배경 음악 쉼", music.cur, "")
+	_audio_expect("입장 1.05초: 안내 창 아직", str(hud.has_modal()), "false")
+	if shots:
+		await _shot("intro_mid")
+	await _wait(1.0)
+	_audio_expect("입장 2.05초: 안내 창 뜸", str(hud.has_modal()), "true")
+	_audio_expect("입장 2.05초: 검은 막 사라짐", str(is_instance_valid(intro_layer)), "false")
+	_audio_expect("첫 입장에 「불길한 기운」 소리 없음", str(sfx.last_ms.has("omen")), "false")
+	_audio_expect("연출 동안 기름 그대로", str(is_equal_approx(float(Game.raid.get("oil", 0.0)), oil0)), "true")
+	if shots:
+		await _shot("intro_end")
+	hud.close_modal()
+	await _wait(1.6)
+	_audio_expect("쉰 뒤 미궁 곡", music.cur, "dungeon_a")
+	_audio_expect("창 닫은 뒤 게임 진행", str(get_tree().paused), "false")
+	print("T 입장 연출 점검 끝 — ", "모두 정상" if _audio_bad == 0 else "문제 %d건" % _audio_bad)
 	get_tree().quit()

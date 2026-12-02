@@ -68,6 +68,12 @@ func sting(sname: String, hold_s: float) -> void:
 	_switch(decks, "music", "", 0.5)
 	cur = ""
 
+## sec 초 동안 배경 음악을 쉰다 (미궁 입장 소리처럼 혼자 울려야 하는 소리가 있을 때)
+func hold(sec: float) -> void:
+	hold_until = Time.get_ticks_msec() + int(sec * 1000.0)
+	_switch(decks, "music", "", 0.5)
+	cur = ""
+
 func _bgm() -> float:
 	return float(Game.settings.get("bgm", 0.6))
 
