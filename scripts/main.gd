@@ -103,6 +103,8 @@ func _ready() -> void:
 		_selltest()
 	elif OS.get_cmdline_user_args().has("--dbg2test"):
 		_dbg2test()
+	elif OS.get_cmdline_user_args().has("--walltest"):
+		_walltest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -4911,3 +4913,70 @@ func main_dbg_reset() -> void:
 	dbg_clear("traps")
 	Game.raid["mods"] = []
 	Game.raid["depth"] = 1
+
+
+## 벽·물건 겹침 점검 (12-02): 기둥·상자·내려가는 길 같은 「놓인 물건」 칸이 벽 덩어리로 그려지지 않는지, 상자가 기둥에서 떨어져 있는지
+func _walltest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	var bad_wall := 0
+	var near_pillar := 0
+	var chests := 0
+	var props := 0
+	var shot_pos := Vector3.INF
+	for run in 8:
+		start_raid("dungeon")
+		hud.close_modal()
+		await _wait(0.3)
+		var dz: DungeonZone = zone
+		# 방·통로를 판 뒤에 막힌 칸 = 놓인 물건
+		for zc in dz.gh:
+			for x in dz.gw:
+				var i := zc * dz.gw + x
+				if dz.blocked[i] != 0 and dz.wall_snap[i] == 0:
+					props += 1
+					if dz._is_wall_cell(x, zc):
+						bad_wall += 1
+		for it: Dictionary in dz.interactables:
+			if not it.get("chest", false) or it.has("bush"):
+				continue
+			chests += 1
+			var cp: Vector3 = it["pos"]
+			var cx := int(cp.x)
+			var cz := int(cp.z)
+			var touch := false
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+				var j := (cz + d.y) * dz.gw + cx + d.x
+				if dz.blocked[j] != 0 and dz.wall_snap[j] == 0:
+					touch = true
+			if touch:
+				near_pillar += 1
+			# 기둥이 있는 보물 방의 상자 앞에서 한 장 찍는다
+			if shot_pos == Vector3.INF and dz.blocked[(cz) * dz.gw + cx - 2] != 0 and dz.wall_snap[cz * dz.gw + cx - 2] == 0:
+				shot_pos = cp + Vector3(0.5, 0, 2.0)
+		if shot_pos != Vector3.INF and shot_pos != Vector3.ZERO:
+			player.invuln = 999.0
+			for m: Monster in zone.monsters.duplicate():
+				m.queue_free()
+			zone.monsters.clear()
+			player.position = shot_pos
+			cam_target = player.position
+			hud.close_modal()
+			get_tree().paused = false
+			hud._dbg_reveal()
+			await _wait(1.5)
+			hud.close_modal()
+			hud.logs.clear()
+			hud.title_t = 99.0
+			await _wait(0.3)
+			await _shot("wall_chest")
+			shot_pos = Vector3.ZERO   # 한 번만
+		give_up()
+		hud.close_modal()
+		await _wait(0.2)
+	print("T walltest runs=8 props=", props, " drawn_as_wall=", bad_wall, " chests=", chests, " chest_touching_prop=", near_pillar, " shot=", shot_pos == Vector3.ZERO)
+	get_tree().quit()

@@ -16,6 +16,7 @@ func build() -> void:
 	env_cfg["fog_density"] = 0.0
 	init_grid(ROOM + PAD * 2, ROOM + PAD * 2, true)
 	block_rect(PAD, PAD, PAD + ROOM, PAD + ROOM, false)
+	_snap_walls()
 	var mid := float(PAD) + float(ROOM) * 0.5
 	spawn = Vector3(mid, 0, mid)
 	# 지형 견본: 왼쪽 위 덤불 4×4 · 오른쪽 위 얕은 물 5×4 · 그 아래 흐르는 물 6×2

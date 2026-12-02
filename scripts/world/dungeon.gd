@@ -131,6 +131,7 @@ func _build_rooms() -> void:
 		var b := rooms[randi() % rooms.size()]
 		if a != b and _center(a).distance_to(_center(b)) < 45.0:
 			_corridor(_center(a), _center(b))
+	_snap_walls()
 	spawn = _center(rooms[0])
 	# 내려가는 길: 시작 방에서 가장 먼 방 (탈출구·보물 방·무덤지기와 겹치지 않게 이 방은 따로 비워 둔다)
 	var far := 1
@@ -174,7 +175,8 @@ func _build_rooms() -> void:
 	for ti: int in cand2.slice(0, 6 if Game.has_mod("bounty") else 4):   # 보물 방은 4곳(미궁이 넓어진 만큼), 방마다 상자 1~2개
 		var r2: Rect2i = rooms[ti]
 		# (12-02 버그) 방 모서리 한 칸 안쪽은 기둥 자리라 상자가 기둥과 겹쳤다 → 상자는 기둥 옆 칸에 놓는다
-		var spots := [Vector3(r2.position.x + 2.5, 0, r2.position.y + 1.5), Vector3(r2.end.x - 2.5, 0, r2.position.y + 1.5), Vector3(r2.position.x + r2.size.x * 0.5, 0, r2.position.y + 1.5)]
+		# (12-02 18시) 기둥 바로 옆 칸이면 붙어 보여서 한 칸 더 띄운다 (기둥에서 2칸)
+		var spots := [Vector3(r2.position.x + 3.5, 0, r2.position.y + 1.5), Vector3(r2.end.x - 3.5, 0, r2.position.y + 1.5), Vector3(r2.position.x + r2.size.x * 0.5, 0, r2.position.y + 1.5)]
 		var n_ch := randi_range(1, 2)
 		for ci in n_ch:
 			var cp: Vector3 = spots[ci]
@@ -185,7 +187,7 @@ func _build_rooms() -> void:
 		main.spawn_monster("skeleton" if randf() < 0.6 else "thief", floor_no + 1, _center(r2) + Vector3(0, 0, 1.0), false, true)
 	if boss_room >= 0:
 		var br: Rect2i = rooms[boss_room]
-		add_chest(Vector3(br.position.x + 2.5, 0, br.position.y + 1.5), 2)
+		add_chest(Vector3(br.position.x + 3.5, 0, br.position.y + 1.5), 2)
 	if boss_room >= 0:
 		main.spawn_monster("boss", floor_no, _center(rooms[boss_room]), false)
 		Game.message.emit("미궁 깊은 곳에서 무덤지기의 기척이 느껴진다…", Color(1.0, 0.7, 0.6))
@@ -672,6 +674,7 @@ func _build_boss() -> void:
 		for x in gw:
 			if Vector2(x + 0.5, z + 0.5).distance_to(c) < 10.5:
 				set_block(x, z, false)
+	_snap_walls()
 	spawn = Vector3(14.0, 0, 21.5)
 	# 무덤 장식
 	for a in 8:
@@ -777,7 +780,15 @@ func _build_meshes() -> void:
 	_multi(open_cells, Vector3(1, 0.1, 1), -0.05, Color(1.0, 1.0, 1.0) if textured else Color(0.34, 0.35, 0.42), 0.05 if textured else 0.14, "dfloor")
 	_multi(wall_cells, Vector3(1, 0.55, 1), 0.275, Color(1.0, 1.0, 1.0) if textured else Color(0.5, 0.52, 0.62), 0.04 if textured else 0.12, "dwall")
 
+## 방·통로를 다 판 직후의 벽 모양을 기억해 둔다. 그 뒤에 막히는 칸(기둥·상자·묘비 등)은 벽이 아니라 「놓인 물건」이다.
+## (12-02 버그) 예전에는 「사방이 열려 있으면 물건, 아니면 벽」으로 짐작해서, 기둥 옆 상자·벽 옆 물건이 벽 덩어리로 그려졌다
+var wall_snap := PackedByteArray()
+func _snap_walls() -> void:
+	wall_snap = blocked.duplicate()
+
 func _is_wall_cell(x: int, z: int) -> bool:
+	if wall_snap.size() == gw * gh:
+		return wall_snap[z * gw + x] != 0
 	# 사방이 모두 열려 있으면 방 안의 장식물(기둥 등)
 	var open_n := 0
 	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:

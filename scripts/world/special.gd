@@ -48,6 +48,7 @@ func _glow(pos: Vector3, c: Color, e: float, r: float) -> void:
 func _build_room() -> void:
 	init_grid(23, 23, true)
 	block_rect(6, 6, 17, 17, false)
+	_snap_walls()
 	spawn = Vector3(14.5, 0, 14.5)
 	cam_bias = Vector3(-1.6, 0, -1.6)   # 방 안쪽이 한눈에 들어오게 화면을 조금 올려 잡는다
 	var mid := Vector3(11.5, 0, 11.5)
