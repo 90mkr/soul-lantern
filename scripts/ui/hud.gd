@@ -1682,7 +1682,7 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			edge = ItemDB.SOUL_COLOR   # 혼은 푸른 테두리 (등급 색과 구분)
 	if on:
 		edge = Color(1.0, 0.92, 0.7)
-	var sb := _box(C_SLOT if has else C_SLOT_EMPTY, 9, edge, 0)
+	var sb := _box(C_SLOT if has else C_SLOT_EMPTY, 9 if drop.get("kind", "") != "grid" else 0, edge, 0)   # 격자 안 물건은 직각
 	for stn: String in ["normal", "hover", "pressed", "disabled"]:
 		b.add_theme_stylebox_override(stn, sb)
 	if has:
@@ -2070,29 +2070,51 @@ func _bag_drag_scroll(delta: float) -> void:
 		_bag_sc.scroll_vertical += int(420.0 * delta)
 
 ## 칸판 그림: 빈 칸(누르기·놓기) + 물건
+## 격자 칸 상자: 모서리 직각, 오른쪽·아래에만 1px 선 → 옆 칸과 선이 겹치지 않고 십자로 만난다
+func _grid_cell_box(bg: Color, line: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = line
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	return sb
+
 func _grid_canvas(src: String) -> Control:
 	var items: Array = Game._list(src)
 	var dims: Vector2i = Game._dims(src)
 	var canvas := Control.new()
 	canvas.custom_minimum_size = Vector2(dims.x * CELL, dims.y * CELL)
-	var cell_sb := _box(C_SLOT_EMPTY, 6, Color(0.27, 0.26, 0.24), 0) if src != "rune" else _box(Color(0.13, 0.115, 0.17), 6, Color(0.36, 0.3, 0.48), 0)
-	var cell_hv := _box(Color(0.22, 0.21, 0.19), 6, Color(0.6, 0.56, 0.45), 0)
+	# (12-02 팀장님) 칸 사이 여백·둥근 모서리 없이 1px 선이 십자로 만나는 격자
+	var line := Color(0.3, 0.285, 0.26) if src != "rune" else Color(0.36, 0.3, 0.48)
+	var cell_sb := _grid_cell_box(C_SLOT_EMPTY if src != "rune" else Color(0.13, 0.115, 0.17), line)
+	var cell_hv := _grid_cell_box(Color(0.22, 0.21, 0.19), line)
 	for y in dims.y:
 		for x in dims.x:
 			var cb := Button.new()
 			cb.focus_mode = Control.FOCUS_NONE
-			cb.position = Vector2(x * CELL + 1.0, y * CELL + 1.0)
-			cb.size = Vector2(CELL - 2.0, CELL - 2.0)
+			cb.position = Vector2(x * CELL, y * CELL)
+			cb.size = Vector2(CELL, CELL)
 			cb.add_theme_stylebox_override("normal", cell_sb)
 			cb.add_theme_stylebox_override("hover", cell_hv)
 			cb.add_theme_stylebox_override("pressed", cell_hv)
 			cb.pressed.connect(_cell_click.bind(src, x, y))
 			cb.set_drag_forwarding(Callable(), _drag_can, _drag_drop.bind({"kind": "grid", "src": src, "gx": x, "gy": y}))
 			canvas.add_child(cb)
+	# 왼쪽·위 바깥 선 (칸은 오른쪽·아래 선만 그린다)
+	var fr := Panel.new()
+	var fsb := StyleBoxFlat.new()
+	fsb.bg_color = Color(0, 0, 0, 0)
+	fsb.border_color = line
+	fsb.border_width_left = 1
+	fsb.border_width_top = 1
+	fr.add_theme_stylebox_override("panel", fsb)
+	fr.size = Vector2(dims.x * CELL, dims.y * CELL)
+	fr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(fr)
 	if src == "bag" and Game.perk("pack") > 0:
 		# 짐꾼 칸 = 맨 아래 한 줄 (이번 판만) → 금색 테두리
 		var pr := Panel.new()
-		pr.add_theme_stylebox_override("panel", _box(Color(0, 0, 0, 0), 7, Color(0.84, 0.67, 0.35), 0))
+		pr.add_theme_stylebox_override("panel", _box(Color(0, 0, 0, 0), 0, Color(0.84, 0.67, 0.35), 0))
 		pr.position = Vector2(0, (dims.y - 1) * CELL)
 		pr.size = Vector2(dims.x * CELL, CELL)
 		pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2100,8 +2122,8 @@ func _grid_canvas(src: String) -> Control:
 		canvas.add_child(pr)
 	for it: Dictionary in items:
 		var sz := ItemDB.size(it)
-		var ib := _slot(it, src, "", CELL, Vector2(sz.x * CELL - 2.0, sz.y * CELL - 2.0), {"kind": "grid", "src": src, "gx": int(it.get("gx", 0)), "gy": int(it.get("gy", 0))})
-		ib.position = Vector2(int(it.get("gx", 0)) * CELL + 1.0, int(it.get("gy", 0)) * CELL + 1.0)
+		var ib := _slot(it, src, "", CELL, Vector2(sz.x * CELL - 1.0, sz.y * CELL - 1.0), {"kind": "grid", "src": src, "gx": int(it.get("gx", 0)), "gy": int(it.get("gy", 0))})
+		ib.position = Vector2(int(it.get("gx", 0)) * CELL, int(it.get("gy", 0)) * CELL)
 		canvas.add_child(ib)
 	return canvas
 
@@ -2225,9 +2247,9 @@ func _drag_fill(it: Dictionary, off: Vector2) -> void:
 	for c in _drag_root.get_children():
 		c.queue_free()
 	var sz := ItemDB.size(it)
-	var px := Vector2(sz.x * CELL - 2.0, sz.y * CELL - 2.0)
+	var px := Vector2(sz.x * CELL - 1.0, sz.y * CELL - 1.0)
 	var pn := Panel.new()
-	pn.add_theme_stylebox_override("panel", _box(Color(0.24, 0.23, 0.2, 0.8), 9, Color(1.0, 0.92, 0.7), 0))
+	pn.add_theme_stylebox_override("panel", _box(Color(0.24, 0.23, 0.2, 0.8), 0, Color(1.0, 0.92, 0.7), 0))
 	pn.size = px
 	pn.position = -off
 	pn.mouse_filter = Control.MOUSE_FILTER_IGNORE
