@@ -2,7 +2,8 @@ class_name LanternView
 extends Control
 ## 소울 랜턴 창의 왼쪽 그림 (12-02 19:01 팀장님: 「판 위에 있는 느낌보다 랜턴 위로 다섯 영혼이 떠 있는 느낌」).
 ## 아래 가운데에 랜턴(본체)을 크게 세우고, 그 위로 다섯 부위 영혼이 부채꼴로 떠 있다.
-## 영혼은 장비 그림이 아니라 영혼 모양이고 부위마다 색이 다르다 (ui/soul_wisp_○○).
+## 영혼은 장비 그림이 아니라 혼이고, 부위마다 색도 생김새도 다르다 (ui/soul_wisp_○○ · 알비온풍 손그림).
+## 투구 = 뿔 달린 혼령 가면(초록) · 장갑 = 타오르는 발톱 손(붉은빛) · 갑옷 = 수호 결정(푸른빛) · 신발 = 날개 달린 불씨(주황) · 반지 = 고리 속 눈동자(금빛)
 ## 단계가 오를수록 영혼이 커지고 밝아진다. 영혼 아래에 단계 꼬리표 + 눈금 10칸(각인 단계는 마름모).
 ## 영혼이나 랜턴을 누르면 고른다. 넣기에 성공하면 랜턴에서 빛이 올라가 그 영혼이 타오른다.
 
@@ -20,8 +21,8 @@ const BASE := Vector2(540, 548)               # 이 크기를 기준으로 잰 �
 const LAMP_TOP := Vector2(270, 254)           # 랜턴 고리 맨 위 (가운데)
 const LAMP_H := 268.0
 ## 다섯 영혼은 랜턴 위에 부채꼴로 뜬다 (투구 맨 위 · 장갑·갑옷 그 양옆 · 신발·반지 바깥)
-const POS := {"helm": Vector2(270, 92), "gloves": Vector2(166, 118), "armor": Vector2(374, 118), "boots": Vector2(72, 186), "ring": Vector2(468, 186)}
-const SOUL_PX := 110.0                        # 영혼 그림 한 변 (1배일 때)
+const POS := {"helm": Vector2(270, 88), "gloves": Vector2(154, 122), "armor": Vector2(386, 122), "boots": Vector2(64, 198), "ring": Vector2(476, 198)}
+const SOUL_PX := 126.0                        # 영혼 그림 한 변 (1배일 때)
 const SOUL_COL := {"gloves": Color(1.0, 0.38, 0.35), "armor": Color(0.38, 0.58, 1.0), "helm": Color(0.4, 0.9, 0.62), "boots": Color(1.0, 0.62, 0.28), "ring": Color(1.0, 0.86, 0.38)}
 const C_CORE := Color(0.74, 0.56, 1.0)        # 랜턴 불꽃 (보랏빛)
 const C_GOLD := Color(0.96, 0.8, 0.42)        # 각인
@@ -67,7 +68,7 @@ func _id_at(p: Vector2) -> String:
 	var k := _k()
 	for id: String in Game.LANTERN_ORDER:
 		var q := (POS[id] as Vector2) * k
-		if p.distance_to(q) <= 50.0 * k or Rect2(q.x - 40.0 * k, q.y + 40.0 * k, 80.0 * k, 44.0 * k).has_point(p):
+		if p.distance_to(q) <= 56.0 * k or Rect2(q.x - 42.0 * k, q.y + 50.0 * k, 84.0 * k, 42.0 * k).has_point(p):
 			return id
 	var lr := _lamp_rect()
 	if lr.grow(6.0 * k).has_point(p) or Rect2(lr.get_center().x - 52.0 * k, lr.end.y - 4.0 * k, 104.0 * k, 30.0 * k).has_point(p):
@@ -122,7 +123,7 @@ func _draw() -> void:
 	for id: String in Game.LANTERN_ORDER:
 		var lv := Game.lantern(id)
 		var col: Color = SOUL_COL[id]
-		var p := _pos(id) + Vector2(0, 30.0 * k)
+		var p := _pos(id) + Vector2(0, 46.0 * k)
 		var mid := top.lerp(p, 0.5) + Vector2((p.x - top.x) * 0.3, 26.0 * k)
 		var pts := PackedVector2Array()
 		var cols := PackedColorArray()
@@ -176,12 +177,12 @@ func _draw_soul(id: String, flare: float) -> void:
 	var ph := float(Game.LANTERN_ORDER.find(id)) * 1.37
 	var sel := id == selected
 	var hov := id == _hover
-	var grow := (0.66 + 0.05 * float(lv)) * (1.0 + 0.3 * flare) * (1.05 if sel else 1.0)   # 0단계 0.66배 → 10단계 1.16배
-	var flick := 1.0 + 0.025 * sin(_t * 5.3 + ph * 2.0)
+	var grow := (0.8 + 0.022 * float(lv)) * (1.0 + 0.3 * flare) * (1.04 if sel else 1.0)   # 0단계 0.8배 → 10단계 1.02배
+	var flick := 1.0 + 0.012 * sin(_t * 4.1 + ph * 2.0)   # 숨 쉬듯 아주 조금
 	if lv > 0:
 		var ga := 0.05 + 0.009 * float(lv) + 0.02 * sin(_t * 2.6 + ph) + 0.25 * flare
-		draw_circle(p, 52.0 * k * grow, Color(col.r, col.g, col.b, ga * 0.6))
-		draw_circle(p, 34.0 * k * grow, Color(col.r, col.g, col.b, ga))
+		draw_circle(p, 62.0 * k * grow, Color(col.r, col.g, col.b, ga * 0.55))
+		draw_circle(p, 42.0 * k * grow, Color(col.r, col.g, col.b, ga))
 	var tex := Art.tex("ui/soul_wisp_" + id)
 	if tex:
 		var ds := Vector2(SOUL_PX * flick, SOUL_PX / flick) * grow * k
@@ -195,17 +196,17 @@ func _draw_soul(id: String, flare: float) -> void:
 		# 영혼 위로 피어오르는 불티
 		for i in 3:
 			var f := fposmod(_t * 0.45 + float(i) * 0.33 + ph, 1.0)
-			var sp := p + Vector2(sin(f * 6.0 + float(i) * 2.1 + ph) * 9.0, -30.0 * grow - f * 30.0) * k
+			var sp := p + Vector2(sin(f * 6.0 + float(i) * 2.1 + ph) * 12.0, -44.0 * grow - f * 30.0) * k
 			draw_circle(sp, (1.9 - f) * k, Color(col.r * 0.5 + 0.5, col.g * 0.5 + 0.5, col.b * 0.5 + 0.5, 0.75 * (1.0 - f)))
 	if sel:
 		# 고른 영혼: 천천히 도는 점선 고리
-		var rr := 50.0 * k
+		var rr := 60.0 * k
 		draw_arc(p, rr, 0, TAU, 72, Color(C_PICK.r, C_PICK.g, C_PICK.b, 0.1 + 0.05 * sin(_t * 3.0)), 5.0 * k, true)
 		var dash := 28
 		for i in dash:
 			var a0 := TAU * float(i) / float(dash) + _t * 0.25
 			draw_arc(p, rr, a0, a0 + TAU / float(dash) * 0.55, 4, Color(C_PICK.r, C_PICK.g, C_PICK.b, 0.95), 1.5 * k, true)
-	var bp := (POS[id] as Vector2) * k + Vector2(0, 58.0 * k)   # 꼬리표·눈금은 흔들리지 않는다
+	var bp := (POS[id] as Vector2) * k + Vector2(0, 68.0 * k)   # 꼬리표·눈금은 흔들리지 않는다
 	_badge(bp, "%s %d단계" % [String(Game.LANTERN[id]["stat"]), lv], lv >= Game.LANTERN_MAX, lv <= 0, sel)
 	_marks(bp + Vector2(0, 14.0 * k), lv, Game.LANTERN_MAX, id, col)
 

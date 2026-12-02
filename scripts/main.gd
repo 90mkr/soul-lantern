@@ -4464,6 +4464,16 @@ func _lanternuitest() -> void:
 	await _wait(0.4)
 	await _shot("u11_fresh")
 	hud.close_modal()
+	# 12) 다섯 혼이 모두 켜진 모습
+	Game.p["lantern"] = {"gloves": 10, "armor": 8, "helm": 6, "boots": 4, "ring": 2}
+	Game.p["lantern_core"] = 7
+	Game.p["inscribe"] = {"gloves": {"5": 0, "10": 1}, "armor": {"5": 1}}
+	Game.p["souls"] = 2400
+	hud._lv_sel = "helm"
+	hud.show_lantern()
+	await _wait(0.6)
+	await _shot("u12_all_lit")
+	hud.close_modal()
 	get_tree().quit()
 
 ## 글자가 들어간 단추 찾기 (단추 안 글 상자도 본다)
