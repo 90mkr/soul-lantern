@@ -1052,8 +1052,8 @@ func _open_modal(panel: Control, kind := "") -> void:
 	modal_kind = kind
 	_release_all()
 	modal = panel
-	if panel.has_meta("paper"):
-		HudSkin.fit_paper(panel)   # 종이 창: 단추 높이 46, 밝은 글자색은 잉크색으로
+	if panel.has_meta("slate"):
+		HudSkin.fit_panel(panel)   # 석판 창: 단추 높이 46
 	add_child(panel)
 	# 버리기 확인 상자는 새로 그린 창보다 항상 위 (창이 다시 그려지면 상자가 밑에 깔려 단추가 안 눌리던 것)
 	if is_instance_valid(_discard_box):
@@ -1091,24 +1091,24 @@ func _drop_modal() -> void:
 	modal_kind = ""
 	get_tree().paused = false
 
-## paper = true: (12-02 화면 개편 2단계, 이슈 #28) 남색 창 대신 종이 판 · 제목 짙은 잉크 24 · 안의 단추는 잉크 선 단추(높이 46)
-func _panel(title: String, min_w: float, paper := false) -> Array:
+## slate = true: (12-02 화면 개편 2단계, 이슈 #28) 남색 창 대신 황혼빛 석판 · 제목 놋쇠빛 24 · 안의 단추는 놋쇠 선 단추(높이 46)
+func _panel(title: String, min_w: float, slate := false) -> Array:
 	var pc := PanelContainer.new()
 	pc.custom_minimum_size = Vector2(min_w, 0)
-	if paper:
-		pc.theme = HudSkin.paper_theme(self)
-		pc.set_meta("paper", true)
+	if slate:
+		pc.theme = HudSkin.panel_theme(self)
+		pc.set_meta("slate", true)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12 if paper else 14)
+	vb.add_theme_constant_override("separation", 12 if slate else 14)
 	pc.add_child(vb)
 	var t := Label.new()
 	t.text = title
 	t.add_theme_font_override("font", font_b)
-	t.add_theme_font_size_override("font_size", 24 if paper else 26)
-	t.add_theme_color_override("font_color", HudSkin.INK_TITLE if paper else C_BLUE)
+	t.add_theme_font_size_override("font_size", 24 if slate else 26)
+	t.add_theme_color_override("font_color", HudSkin.PAN_TITLE if slate else C_BLUE)
 	vb.add_child(t)
 	var line := ColorRect.new()
-	line.color = Color(HudSkin.INK_LINE, 0.4) if paper else Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7)
+	line.color = Color(HudSkin.BRASS_LINE, 0.55) if slate else Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7)
 	line.custom_minimum_size = Vector2(0, 1)
 	vb.add_child(line)
 	return [pc, vb]
@@ -2607,7 +2607,7 @@ func _ask_discard(uid: int, src: String, it: Dictionary) -> void:
 func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: String, yes_cb: Callable) -> void:
 	_close_discard_box()
 	var pc := PanelContainer.new()
-	pc.theme = HudSkin.paper_theme(self)   # (12-02 화면 개편 2단계) 종이 쪽지
+	pc.theme = HudSkin.panel_theme(self)   # (12-02 화면 개편 2단계) 작은 석판
 	pc.z_index = 80
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
@@ -2620,7 +2620,7 @@ func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: Str
 	var sub := Label.new()
 	sub.text = sub_text
 	sub.add_theme_font_size_override("font_size", 14)
-	sub.add_theme_color_override("font_color", HudSkin.INK_DIM)
+	sub.add_theme_color_override("font_color", HudSkin.PAN_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
 	var hb := HBoxContainer.new()
@@ -2629,7 +2629,7 @@ func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: Str
 	vb.add_child(hb)
 	hb.add_child(_btn(yes_text, yes_cb, 120))
 	hb.add_child(_btn("그만둔다", _close_discard_box, 120))
-	HudSkin.fit_paper(pc)
+	HudSkin.fit_panel(pc)
 	add_child(pc)
 	_discard_box = pc
 	pc.reset_size()
@@ -3709,7 +3709,7 @@ func show_menu() -> void:
 		show_menu.call_deferred()))
 	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
 	var dbb := _btn("디버그 패널 열기  (F2)" if Game.debug_on else "디버그 모드", open_debug_panel if Game.debug_on else show_debug_pw)
-	dbb.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45) if Game.debug_on else HudSkin.INK_DIM)
+	dbb.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45) if Game.debug_on else HudSkin.PAN_DIM)
 	vb.add_child(dbb)
 	if Game.in_raid():
 		var gb := _btn("포기하고 탈출", _ask_give_up)
@@ -3719,7 +3719,7 @@ func show_menu() -> void:
 	var info := Label.new()
 	info.text = "진행 상황은 자동으로 저장됩니다."
 	info.add_theme_font_size_override("font_size", 13)
-	info.add_theme_color_override("font_color", HudSkin.INK_DIM)
+	info.add_theme_color_override("font_color", HudSkin.PAN_DIM)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(info)
 	_open_modal(pv[0], "menu")
@@ -3741,7 +3741,7 @@ func show_job_skills() -> void:
 	var sub := Label.new()
 	sub.text = "칼과 방패의 검사 기술 (지금은 모든 영웅이 같은 기술을 씁니다)"
 	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", HudSkin.INK_DIM)
+	sub.add_theme_color_override("font_color", HudSkin.PAN_DIM)
 	vb.add_child(sub)
 	var haste := Game.cd_mult()
 	var rows: Array = [
@@ -3767,7 +3767,7 @@ func show_job_skills() -> void:
 	for r: Array in rows:
 		var pc := PanelContainer.new()
 		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pc.add_theme_stylebox_override("panel", _box(Color(HudSkin.INK_LINE, 0.10), 7, Color(HudSkin.INK_LINE, 0.3), 10))   # 종이에 옅게 물든 칸
+		pc.add_theme_stylebox_override("panel", _box(Color(0.04, 0.05, 0.07, 0.42), 7, Color(HudSkin.BRASS_LINE, 0.28), 10))   # 돌에 얕게 판 칸
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 12)
 		pc.add_child(hb)
@@ -3783,7 +3783,7 @@ func show_job_skills() -> void:
 		kl.custom_minimum_size = Vector2(64, 0)
 		kl.add_theme_font_override("font", font_b)
 		kl.add_theme_font_size_override("font_size", 15)
-		kl.add_theme_color_override("font_color", Color(0.55, 0.36, 0.05))
+		kl.add_theme_color_override("font_color", C_PRICE)
 		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		hb.add_child(kl)
 		var tv := VBoxContainer.new()
@@ -3801,7 +3801,7 @@ func show_job_skills() -> void:
 		dl.custom_minimum_size = Vector2(330, 0)
 		dl.add_theme_font_size_override("font_size", 13)
 		dl.add_theme_constant_override("line_spacing", 2)
-		dl.add_theme_color_override("font_color", HudSkin.INK_DIM.darkened(0.15))
+		dl.add_theme_color_override("font_color", Color(0.78, 0.77, 0.76))
 		tv.add_child(dl)
 		grid.add_child(pc)
 	var cl := _btn("닫기%s" % ("   K" if pc_mode else ""), close_modal)
@@ -3823,7 +3823,7 @@ func _toggle_row(parent: Control, label: String, key: String) -> void:
 	var on := bool(Game.settings.get(key, false))
 	var b := _btn("켜짐" if on else "꺼짐", _toggle_setting.bind(key), 110)
 	b.custom_minimum_size = Vector2(110, 40)
-	HudSkin.toggle_style(self, b, on)   # 켜짐 = 놋쇠 판, 꺼짐 = 흐린 잉크 선
+	HudSkin.toggle_style(self, b, on)   # 켜짐 = 놋쇠 판, 꺼짐 = 돌에 판 홈
 	hb.add_child(b)
 	parent.add_child(hb)
 

@@ -160,23 +160,23 @@ static func draw_oil(h: Hud) -> void:
 			h.draw_texture_rect(t, Rect2(c.x - sz * 0.5, c.y + 8.0 - sz + drop + bob, sz, sz), false, Color(1, 1, 1, al))
 	h._txt(Vector2(x0 + total + 10.0, yc + 10.0), "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, oc, 0, true, 3)
 
-## 조작 안내: 회색 종이 쪽지 (폭 260 · 글자 13) — (12-02 20:01·20:30 팀장님) 안내는 종이 느낌으로, 황혼빛 회색지
+## 조작 안내: 작은 석판 (폭 260 · 글자 13) — 글 창과 같은 황혼빛 석판
 static func draw_guide(h: Hud, hh: float) -> void:
 	if not h.show_guide:
 		h._txt(Vector2(20, hh - 20), "F1  조작 안내", 13, TXT_DIM, 0, false, 3)
 		return
 	var rows: int = Hud.GUIDE.size()
 	var step := 21.0
-	var top := hh - 42.0 - rows * step
-	var box := Rect2(14, top - 32, 260, rows * step + 60)
-	h.draw_style_box(paper_box(), box)
-	h._txt(Vector2(34, top - 6), "조작 안내", 14, INK_TITLE, 0, true)
-	h._txt(Vector2(254, top - 6), "F1 숨기기", 11, INK_DIM, 2)
-	h.draw_rect(Rect2(34, top + 2, 220, 1), Color(INK_LINE, 0.35))
+	var top := hh - 44.0 - rows * step
+	var box := Rect2(14, top - 34, 260, rows * step + 64)
+	h.draw_style_box(panel_box(), box)
+	h._txt(Vector2(36, top - 6), "조작 안내", 14, PAN_TITLE, 0, true)
+	h._txt(Vector2(252, top - 6), "F1 숨기기", 11, PAN_DIM, 2)
+	h.draw_rect(Rect2(36, top + 2, 216, 1), Color(BRASS_LINE, 0.45))
 	for i in rows:
 		var y := top + 20.0 + i * step
-		h._txt(Vector2(34, y), String(Hud.GUIDE[i][0]), 13, INK_DIM)
-		h._txt(Vector2(110, y), String(Hud.GUIDE[i][1]), 13, INK_TXT, 0, true)
+		h._txt(Vector2(36, y), String(Hud.GUIDE[i][0]), 13, PAN_DIM)
+		h._txt(Vector2(112, y), String(Hud.GUIDE[i][1]), 13, PAN_TXT, 0, true)
 
 ## 오른쪽 위 둥근 놋쇠 그림 단추 (지름 44): 어두운 바닥 + 그림 + 놋쇠 테 + (PC) 단축키 딱지
 static func icon_button(h: Hud, b: Button, icon_key: String, key: String, tip: String) -> void:
@@ -265,58 +265,58 @@ static func brass_style(h: Hud, b: Button, fsize: int, padx := 10, pad_top := 3,
 	for cn: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(cn, INK)
 
-# ───────── 글 창: 황혼빛 회색 종이 판 (화면 개편 2단계) ─────────
-## (12-02 20:01 팀장님) 「너무너무 갈색인데 종이 느낌의 안내창도 좋을 것 같아」 → 글을 읽는 창은 가죽이 아니라 종이.
-## (12-02 20:30 팀장님) 「너무 구불구불해서 별론데 회색지로 해줘 · 뭔가 황혼의 느낌이 나게」
-##   → 가장자리가 반듯한 회색 종이. 위는 차가운 푸른 회색, 아래로 갈수록 옅은 노을빛(황혼의 하늘). 글자는 먹빛.
-## 재료 나눔: 가죽 = 장비·가방·상점 / 나무와 쇠 = 상자·창고·판매대 / 놋쇠 = 숫자·이름판·주 단추 / 종이 = 안내·대화·메뉴·설정
-const INK_TITLE := Color(0.12, 0.11, 0.15)    # 종이 위 제목 (짙은 먹빛)
-const INK_TXT := Color(0.17, 0.16, 0.20)      # 종이 위 글
-const INK_DIM := Color(0.38, 0.37, 0.42)      # 종이 위 흐린 글
-const INK_LINE := Color(0.22, 0.20, 0.27)     # 종이 위 선·단추 테
+# ───────── 글 창: 황혼빛 석판 (화면 개편 2단계) ─────────
+## 지나온 길 (12-02 팀장님): 가죽 판 「너무너무 갈색」 → 양피지 「너무 구불구불」 → 황혼빛 회색지 「너무 별론데 … 너가 어울릴 것 같은 걸로」
+## → 김부장 선택: 미궁의 돌과 같은 결의 어두운 석판. 가장자리 반듯, 안쪽에 가는 놋쇠 선, 아래쪽에만 옅은 노을빛(황혼).
+## 재료 나눔: 가죽 = 장비·가방·상점 / 나무와 쇠 = 상자·창고·판매대 / 놋쇠 = 숫자·이름판·주 단추 / 석판 = 안내·대화·메뉴·설정
+const PAN_TITLE := Color(0.97, 0.87, 0.66)    # 석판 위 제목 (놋쇠빛)
+const PAN_TXT := Color(0.92, 0.89, 0.83)      # 석판 위 글 (따뜻한 흰색)
+const PAN_DIM := Color(0.63, 0.62, 0.63)      # 석판 위 흐린 글
 static var _ptheme: Theme
-static var _paper: StyleBox
+static var _panel_sb: StyleBox
 
-## 늘어나는 종이 판 (가장자리 30은 그대로 두고 가운데만 늘어난다 — 위아래 황혼빛 번짐도 함께 늘어난다)
-static func paper_box() -> StyleBox:
-	if _paper == null:
-		var t: Texture2D = Art.tex("ui/ui_paper")
+## 늘어나는 석판 (가장자리 30은 그대로 두고 가운데만 늘어난다 — 놋쇠 선은 가장자리에서 14~18 안쪽)
+static func panel_box() -> StyleBox:
+	if _panel_sb == null:
+		var t: Texture2D = Art.tex("ui/ui_slate")
 		if t != null:
 			var sb := StyleBoxTexture.new()
 			sb.texture = t
 			sb.set_texture_margin_all(30.0)
-			_paper = sb
+			_panel_sb = sb
 		else:
 			var fb := StyleBoxFlat.new()
-			fb.bg_color = Color(0.78, 0.77, 0.79)
-			fb.border_color = INK_LINE
+			fb.bg_color = Color(0.17, 0.19, 0.23, 0.98)
+			fb.border_color = BRASS_LINE
 			fb.set_border_width_all(1)
 			fb.set_corner_radius_all(6)
-			_paper = fb
-	return _paper
+			_panel_sb = fb
+	return _panel_sb
 
-## 종이 창 안에서 쓰는 꾸밈 묶음: 창 바탕 = 회색 종이 판, 단추 = 먹 선 단추, 글자 = 먹빛
-static func paper_theme(_h: Hud) -> Theme:
+## 석판 창 안에서 쓰는 꾸밈 묶음: 창 바탕 = 석판, 단추 = 돌에 판 홈 + 놋쇠 선, 글자 = 따뜻한 흰색
+static func panel_theme(_h: Hud) -> Theme:
 	if _ptheme != null:
 		return _ptheme
 	var th := Theme.new()
-	var pb: StyleBox = paper_box().duplicate()
-	pb.content_margin_left = 38
-	pb.content_margin_right = 38
-	pb.content_margin_top = 30
-	pb.content_margin_bottom = 36
+	var pb: StyleBox = panel_box().duplicate()
+	pb.content_margin_left = 40
+	pb.content_margin_right = 40
+	pb.content_margin_top = 32
+	pb.content_margin_bottom = 38
 	th.set_stylebox("panel", "PanelContainer", pb)
 	for st: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(INK_LINE, 0.10)
-		sb.border_color = Color(INK_LINE, 0.85)
+		sb.bg_color = Color(0.04, 0.05, 0.07, 0.5)
+		sb.border_color = Color(BRASS_LINE, 0.9)
 		if st == "hover":
-			sb.bg_color = Color(INK_LINE, 0.22)
+			sb.bg_color = Color(0.62, 0.45, 0.28, 0.24)
+			sb.border_color = BRASS
 		elif st == "pressed":
-			sb.bg_color = Color(INK_LINE, 0.34)
+			sb.bg_color = Color(0.62, 0.45, 0.28, 0.38)
+			sb.border_color = BRASS
 		elif st == "disabled":
-			sb.bg_color = Color(INK_LINE, 0.04)
-			sb.border_color = Color(INK_LINE, 0.35)
+			sb.bg_color = Color(0.04, 0.05, 0.07, 0.3)
+			sb.border_color = Color(BRASS_LINE, 0.35)
 		sb.set_border_width_all(1)
 		sb.set_corner_radius_all(8)
 		sb.content_margin_left = 18
@@ -325,18 +325,18 @@ static func paper_theme(_h: Hud) -> Theme:
 		sb.content_margin_bottom = 9
 		if st == "focus":
 			sb.draw_center = false
-			sb.border_color = Color(BRASS_DK, 0.9)
+			sb.border_color = Color(BRASS_HI, 0.8)
 		th.set_stylebox(st, "Button", sb)
-	th.set_color("font_color", "Button", INK_TXT)
-	th.set_color("font_hover_color", "Button", INK_TITLE)
-	th.set_color("font_pressed_color", "Button", INK_TITLE)
-	th.set_color("font_focus_color", "Button", INK_TITLE)
-	th.set_color("font_disabled_color", "Button", Color(INK_DIM, 0.75))
-	th.set_color("font_color", "Label", INK_TXT)
-	# 밀대(설정): 잉크빛 홈 + 놋쇠 채움 + 놋쇠 손잡이
+	th.set_color("font_color", "Button", PAN_TXT)
+	th.set_color("font_hover_color", "Button", Color(1.0, 0.94, 0.80))
+	th.set_color("font_pressed_color", "Button", Color(1.0, 0.94, 0.80))
+	th.set_color("font_focus_color", "Button", Color(1.0, 0.94, 0.80))
+	th.set_color("font_disabled_color", "Button", Color(PAN_DIM, 0.7))
+	th.set_color("font_color", "Label", PAN_TXT)
+	# 밀대(설정): 돌에 판 홈 + 놋쇠 채움 + 놋쇠 손잡이
 	var groove := StyleBoxFlat.new()
-	groove.bg_color = Color(INK_LINE, 0.28)
-	groove.border_color = Color(INK_LINE, 0.55)
+	groove.bg_color = Color(0.03, 0.04, 0.05, 0.6)
+	groove.border_color = Color(BRASS_LINE, 0.6)
 	groove.set_border_width_all(1)
 	groove.set_corner_radius_all(4)
 	groove.content_margin_top = 4
@@ -344,7 +344,7 @@ static func paper_theme(_h: Hud) -> Theme:
 	th.set_stylebox("slider", "HSlider", groove)
 	for gn: String in ["grabber_area", "grabber_area_highlight"]:
 		var ga := StyleBoxFlat.new()
-		ga.bg_color = Color(0.70, 0.50, 0.20) if gn == "grabber_area" else BRASS
+		ga.bg_color = Color(0.70, 0.52, 0.24) if gn == "grabber_area" else BRASS
 		ga.set_corner_radius_all(4)
 		th.set_stylebox(gn, "HSlider", ga)
 	var knob := _knob(BRASS)
@@ -368,28 +368,14 @@ static func _knob(c: Color) -> ImageTexture:
 	img.resize(18, 18, Image.INTERPOLATE_LANCZOS)
 	return ImageTexture.create_from_image(img)
 
-## 밝은 글자색(어두운 창용)을 종이 위 잉크색으로: 색조는 살리고 어둡게. 무채색은 흐린 잉크
-static func ink_of(c: Color) -> Color:
-	if c.s < 0.25:
-		return Color(INK_DIM, c.a)
-	return Color.from_hsv(c.h, clampf(c.s * 1.2 + 0.25, 0.0, 1.0), 0.5, c.a)
-
-## 종이 창을 열 때 한 번 훑는다: 단추 높이 50 → 46, 어두운 창용으로 정해 둔 밝은 글자색은 잉크색으로
-static func fit_paper(n: Node) -> void:
+## 석판 창을 열 때 한 번 훑는다: 단추 높이 50 → 46
+static func fit_panel(n: Node) -> void:
 	for c: Node in n.get_children():
 		if c is Button and is_equal_approx((c as Button).custom_minimum_size.y, 50.0):
 			(c as Button).custom_minimum_size.y = 46.0
-		if c is Label or c is Button:
-			var ct := c as Control
-			if ct.has_theme_color_override("font_color"):
-				var col: Color = ct.get_theme_color("font_color")
-				if col.get_luminance() > 0.5:
-					var ink := ink_of(col)
-					for cn: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"] if c is Button else ["font_color"]:
-						ct.add_theme_color_override(cn, ink)
-		fit_paper(c)
+		fit_panel(c)
 
-## 설정의 켜짐/꺼짐 단추: 켜짐 = 놋쇠 판, 꺼짐 = 흐린 잉크 선 (둥글기는 다른 단추와 같은 8)
+## 설정의 켜짐/꺼짐 단추: 켜짐 = 놋쇠 판, 꺼짐 = 돌에 판 홈 + 흐린 선 (둥글기는 다른 단추와 같은 8)
 static func toggle_style(h: Hud, b: Button, on: bool) -> void:
 	for stn: String in ["normal", "hover", "pressed"]:
 		var sb := StyleBoxFlat.new()
@@ -397,8 +383,8 @@ static func toggle_style(h: Hud, b: Button, on: bool) -> void:
 			sb.bg_color = BRASS if stn == "normal" else BRASS_HI
 			sb.border_color = BRASS_DK
 		else:
-			sb.bg_color = Color(INK_LINE, 0.06) if stn == "normal" else Color(INK_LINE, 0.2)
-			sb.border_color = Color(INK_LINE, 0.45)
+			sb.bg_color = Color(0.04, 0.05, 0.07, 0.5) if stn == "normal" else Color(0.62, 0.45, 0.28, 0.24)
+			sb.border_color = Color(BRASS_LINE, 0.5)
 		sb.set_border_width_all(1)
 		sb.set_corner_radius_all(8)
 		sb.content_margin_left = 14
@@ -407,4 +393,4 @@ static func toggle_style(h: Hud, b: Button, on: bool) -> void:
 	if on:
 		b.add_theme_font_override("font", h.font_b)
 	for cn: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(cn, INK if on else INK_DIM)
+		b.add_theme_color_override(cn, INK if on else PAN_DIM)
