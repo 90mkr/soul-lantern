@@ -31,6 +31,8 @@ func setup(c: Dictionary) -> void:
 	add_child(body)
 	if String(c.get("kind", "human")) == "rat":
 		_build_rat()
+	elif String(c.get("kind", "human")) == "spider":
+		_build_spider()
 	else:
 		_build_human()
 	var s := float(c.get("scale", 1.0))
@@ -161,6 +163,96 @@ func _build_rat() -> void:
 		_add(body, Art.box(Vector3(0.1, 0.12, 0.04), fur.darkened(0.2)), Vector3(ex * 1.4, 0.4, 0.36))
 	_add(body, Art.box(Vector3(0.06, 0.06, 0.5), Color(0.7, 0.5, 0.5)), Vector3(0, 0.14, -0.52))
 
+# ───────── 강철 거미: 쇠 등딱지 + 다리 8개 + 등 위로 말려 올라간 꼬리(끝에 붉은 눈) ─────────
+var sp_legs: Array = []     # [pivot, 기본 각도, 번호]
+var sp_tail: Array = []     # 꼬리 마디 pivot
+var sp_eye: MeshInstance3D
+func _build_spider() -> void:
+	var steel := Color(0.23, 0.25, 0.3)
+	var dark := Color(0.12, 0.13, 0.16)
+	var brass := Color(0.5, 0.4, 0.24)
+	var red := Color(1.0, 0.2, 0.12)
+	# 몸통: 앞가슴 + 배 (등딱지 판을 겹쳐 얹는다)
+	_add(body, Art.box(Vector3(0.95, 0.42, 0.9), steel), Vector3(0, 0.85, 0.35))
+	_add(body, Art.box(Vector3(0.7, 0.14, 0.7), dark), Vector3(0, 1.1, 0.35))
+	_add(body, Art.box(Vector3(1.15, 0.6, 1.25), steel.darkened(0.12)), Vector3(0, 0.95, -0.7))
+	for i in 3:
+		_add(body, Art.box(Vector3(1.0 - 0.14 * i, 0.1, 0.3), brass.darkened(0.1 * i)), Vector3(0, 1.3 + 0.02 * i, -0.3 - 0.38 * i))
+	# 머리: 붉은 눈 여섯 + 집게
+	_add(body, Art.box(Vector3(0.6, 0.34, 0.4), dark), Vector3(0, 0.8, 0.95))
+	for ex: float in [-0.2, 0.0, 0.2]:
+		_add(body, Art.box(Vector3(0.09, 0.07, 0.04), red, 3.0), Vector3(ex, 0.9, 1.16))
+		_add(body, Art.box(Vector3(0.06, 0.05, 0.04), red, 3.0), Vector3(ex * 0.7, 0.78, 1.16))
+	for fx: float in [-0.18, 0.18]:
+		var fang := _add(body, Art.box(Vector3(0.07, 0.07, 0.4), brass), Vector3(fx, 0.64, 1.25))
+		fang.rotation.x = 0.5
+	# 다리 8개: 윗마디는 비스듬히 위로, 아랫마디는 무릎에서 땅으로
+	var n := 0
+	for side: float in [1.0, -1.0]:
+		for k in 4:
+			var yaw := deg_to_rad([55.0, 20.0, -18.0, -52.0][k])
+			var base := -yaw if side > 0.0 else PI + yaw
+			var pv := _pivot(Vector3(0.45 * side, 0.85, 0.5 - 0.42 * k))
+			pv.rotation.y = base
+			var up := _add(pv, Art.box(Vector3(1.0, 0.11, 0.11), steel), Vector3(0.41, 0.29, 0))
+			up.rotation.z = deg_to_rad(35.0)
+			_add(pv, Art.box(Vector3(0.17, 0.17, 0.17), brass), Vector3(0.82, 0.57, 0))
+			var lo := _add(pv, Art.box(Vector3(1.48, 0.085, 0.085), dark), Vector3(1.09, -0.12, 0))
+			lo.rotation.z = deg_to_rad(-68.0)
+			var tip := _add(pv, Art.box(Vector3(0.3, 0.05, 0.05), brass.lightened(0.15)), Vector3(1.4, -0.72, 0))
+			tip.rotation.z = deg_to_rad(-68.0)
+			sp_legs.append([pv, base, n])
+			n += 1
+	# 꼬리: 배 끝에서 등 위로 말려 올라와 앞을 겨눈다
+	var parent: Node3D = _pivot(Vector3(0, 1.15, -1.3))
+	parent.rotation.x = deg_to_rad(-62.0)
+	for i in 6:
+		_add(parent, Art.box(Vector3(0.26 - 0.025 * i, 0.22 - 0.02 * i, 0.5), steel if i % 2 == 0 else dark), Vector3(0, 0, 0.25))
+		_add(parent, Art.box(Vector3(0.3 - 0.025 * i, 0.06, 0.1), brass), Vector3(0, 0.12, 0.46))
+		sp_tail.append(parent)
+		var nx := Node3D.new()
+		nx.position = Vector3(0, 0, 0.5)
+		nx.rotation.x = deg_to_rad(33.0)
+		parent.add_child(nx)
+		parent = nx
+	_add(parent, Art.box(Vector3(0.2, 0.2, 0.34), dark), Vector3(0, 0, 0.17))
+	sp_eye = _add(parent, Art.box(Vector3(0.13, 0.13, 0.1), red, 3.0), Vector3(0, 0, 0.36))
+
+func _spider_anim(delta: float) -> void:
+	var tm := Time.get_ticks_msec() * 0.001
+	if dead:
+		dead_t += delta
+		body.position.y = lerpf(body.position.y, -0.5, minf(1.0, delta * 5.0))
+		for lg: Array in sp_legs:
+			(lg[0] as Node3D).rotation.z = lerpf((lg[0] as Node3D).rotation.z, 0.5, minf(1.0, delta * 5.0))
+		for tp: Node3D in sp_tail:
+			tp.rotation.x = lerpf(tp.rotation.x, 0.0, minf(1.0, delta * 3.0))
+		return
+	if moving:
+		walk_t += delta * 9.0
+	body.position.y = sin(tm * 2.0) * 0.03 + (absf(sin(walk_t)) * 0.04 if moving else 0.0)
+	for lg: Array in sp_legs:
+		var pv: Node3D = lg[0]
+		var ph := walk_t + (PI if int(lg[2]) % 2 == 0 else 0.0)
+		var k := 1.0 if moving else 0.0
+		pv.rotation.y = lerp_angle(pv.rotation.y, float(lg[1]) + sin(ph) * 0.24 * k, minf(1.0, delta * 14.0))
+		pv.rotation.z = lerpf(pv.rotation.z, maxf(0.0, cos(ph)) * 0.2 * k, minf(1.0, delta * 14.0))
+	# 꼬리: 느리게 일렁이다가, 공격을 준비하면 앞으로 바짝 겨눈다
+	var aim := 0.0
+	if attack_t >= 0.0:
+		attack_t += delta / attack_dur
+		aim = sin(clampf(attack_t, 0.0, 1.0) * PI * 0.5)
+		if attack_t >= 1.3:
+			attack_t = -1.0
+	for i in sp_tail.size():
+		var tp: Node3D = sp_tail[i]
+		if i > 0:
+			tp.rotation.x = lerpf(tp.rotation.x, deg_to_rad(33.0 + 9.0 * aim) + sin(tm * 1.7 + i * 0.6) * 0.04, minf(1.0, delta * 10.0))
+		tp.rotation.y = sin(tm * 1.1 + i * 0.5) * 0.05 * (1.0 - aim)
+	if sp_eye:
+		var s := 1.0 + aim * 1.4 + sin(tm * 6.0) * 0.08
+		sp_eye.scale = Vector3(s, s, s)
+
 func play_attack(dur: float) -> void:
 	attack_t = 0.0
 	attack_dur = maxf(0.08, dur)
@@ -172,7 +264,7 @@ func play_spin() -> void:
 	spin_t = 0.0
 
 func hit_react(power: float) -> void:
-	punch = maxf(punch, power)
+	punch = maxf(punch, power * (0.3 if not sp_legs.is_empty() else 1.0))
 
 func flash() -> void:
 	flash_t = 0.12
@@ -210,6 +302,9 @@ func _proc_body(delta: float) -> void:
 		punch = maxf(0.0, punch - delta * 6.5)
 		var pw := punch * punch
 		scale = Vector3(base_s * (1.0 + 0.3 * pw), base_s * (1.0 - 0.22 * pw), base_s * (1.0 + 0.3 * pw))
+	if not sp_legs.is_empty():
+		_spider_anim(delta)
+		return
 	if dead:
 		dead_t += delta
 		body.rotation.x = lerpf(body.rotation.x, -PI * 0.5, minf(1.0, delta * 8.0))

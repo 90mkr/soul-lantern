@@ -14,6 +14,9 @@ const TYPES := {
 		"vis": {"skin": Color(0.78, 0.82, 0.7), "body": Color(0.35, 0.42, 0.3), "sleeve": Color(0.4, 0.46, 0.34), "legs": Color(0.3, 0.33, 0.28), "boots": Color(0.22, 0.22, 0.2), "eyes": Color(0.6, 1.0, 0.4), "eye_glow": 3.0, "scale": 0.92}},
 	"wraith": {"name": "황혼의 혼령", "hp": 30.0, "atk": 17.0, "def": 1.0, "speed": 4.3, "range": 1.4, "windup": 0.42, "cd": 1.25, "exp": 7.0, "gold": [1, 4], "radius": 0.33, "aggro": 30.0, "angle": 110.0,
 		"vis": {"skin": Color(0.6, 0.55, 0.85), "body": Color(0.3, 0.26, 0.45), "hood": Color(0.25, 0.2, 0.38), "cloak": Color(0.25, 0.2, 0.38), "legs": Color(0.2, 0.18, 0.3), "boots": Color(0.2, 0.18, 0.3), "eyes": Color(0.9, 0.7, 1.0), "eye_glow": 4.0, "hunch": 0.3, "scale": 0.9}},
+	# (12-02 팀장님) 강철 거미: 3층부터 넓은 방을 지키는 대형 기계 거미. 꼬리 끝 붉은 눈에서 레이저를 쏜다
+	"spider": {"name": "강철 거미", "hp": 600.0, "atk": 20.0, "def": 6.0, "speed": 3.0, "range": 3.0, "windup": 0.75, "cd": 1.7, "exp": 120.0, "gold": [0, 0], "radius": 0.9, "aggro": 13.0, "angle": 120.0,
+		"vis": {"kind": "spider", "scale": 1.0}},
 	"boss": {"name": "무덤지기", "hp": 1500.0, "atk": 26.0, "def": 8.0, "speed": 2.3, "range": 3.4, "windup": 0.95, "cd": 2.3, "exp": 200.0, "gold": [90, 130], "radius": 0.49, "aggro": 40.0, "angle": 130.0,
 		"vis": {"skin": Color(0.38, 0.48, 0.46), "body": Color(0.2, 0.2, 0.27), "robe": Color(0.2, 0.2, 0.27), "hood": Color(0.15, 0.15, 0.21), "cloak": Color(0.15, 0.15, 0.21), "legs": Color(0.14, 0.14, 0.18), "boots": Color(0.14, 0.14, 0.18), "eyes": Color(0.5, 0.85, 1.0), "eye_glow": 4.0, "hunch": 0.22, "weapon": "shovel", "stolen_lanterns": true, "scale": 2.4}},
 }
@@ -63,6 +66,7 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 	t = TYPES[tid]
 	level = maxi(1, lv)
 	is_boss = tid == "boss"
+	heavy = tid == "spider"
 	# 층이 깊어지면 표시 레벨은 오르지만, 강함은 「층 배율」로 따로 곱한다:
 	# 생명·공격에 각각 √층수 → 둘을 곱한 전투의 무게가 2층 2배, 3층 3배…
 	var dk: float = Game.depth_power()   # = √(층수 × 출격 보상 배율)
@@ -125,6 +129,15 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 const LURK_TRIGGER := 3.4
 var lurker := false
 var stalker := false
+# 강철 거미
+const LASER_CD := 6.0        # 레이저 간격
+const LASER_WINDUP := 1.0    # 붉은 조준선이 보이는 시간
+const LASER_LEN := 12.0      # 레이저 길이 (벽에 막힌다)
+const LASER_MULT := 1.6      # 레이저 피해 = 공격 × 1.6 (1층 기준 32)
+const TAIL_MULT := 1.2       # 꼬리 휘두르기 = 공격 × 1.2 (24)
+var heavy := false           # 덩치가 커서 밀리지도 멈칫하지도 않는다
+var laser_cd := 2.5
+var laser_len := 12.0
 var quick_first := false   # 덮칠 때 첫 공격은 예고가 짧다
 var stare_t := 0.0
 
@@ -225,7 +238,7 @@ func _move(dir: Vector3, speed: float, delta: float) -> void:
 		var min_d := radius + o.radius + 0.25
 		if dist < min_d and dist > 0.001:
 			push += d / dist * (min_d - dist) * 3.0
-	var v := dir * speed * spd_mul + push
+	var v := dir * speed * spd_mul * zone.move_mult_at(position, dir) + push + zone.flow_push(position)
 	position = zone.slide(position, v * delta, radius)
 	position.y = 0.0
 
@@ -250,6 +263,7 @@ func _proc_body(delta: float) -> void:
 		return
 	show_hp_t -= delta
 	cd -= delta
+	laser_cd -= delta
 	if boss_light:
 		boss_light.global_position = global_position + Vector3(0, 4.0, 2.5)
 	if knock.length() > 0.05:
@@ -303,7 +317,8 @@ func _proc_body(delta: float) -> void:
 		return
 	match state:
 		"idle":
-			if not pl.dead and dist < float(t["aggro"]) * (1.0 - 0.01 * Game.perk_val("stealth")):   # 고요한 발걸음
+			# 덤불에 숨은 플레이어는 새로 알아차리지 못한다 (같은 덤불 안이거나 바로 옆이면 들킨다)
+			if not pl.dead and dist < float(t["aggro"]) * (1.0 - 0.01 * Game.perk_val("stealth")) and not zone.bush_hides(pl.position, position):   # 고요한 발걸음
 				state = "chase"
 			else:
 				wander_wait -= delta
@@ -339,6 +354,10 @@ func _proc_body(delta: float) -> void:
 				else:
 					_move(facing, float(t["speed"]), delta)
 					vis.moving = true
+			elif heavy and laser_cd <= 0.0 and dist > 2.2 and dist <= LASER_LEN and zone.line_clear(position, pl.position, 0.1):
+				# 강철 거미: 멀리서 멈춰 서서 레이저를 조준한다
+				facing = to_p / dist
+				_start_attack(pl)
 			else:
 				if dist > 0.01:
 					facing = to_p / dist
@@ -416,8 +435,24 @@ func _start_attack(pl: Player) -> void:
 			attack_kind = "slam"
 			cur_windup = 1.15
 			slam_pos = pl.position
+	if heavy and laser_cd <= 0.0 and pl.position.distance_to(position) > 2.2:
+		attack_kind = "laser"
+		cur_windup = LASER_WINDUP
+		laser_cd = LASER_CD
 	_clear_tele()
-	if bool(t.get("ranged", false)):
+	if attack_kind == "laser":
+		# 조준선은 예고가 시작될 때 정해진다 → 옆으로 비키면 피한다. 벽에 막힌다
+		shot_dir = pl.position - position
+		shot_dir.y = 0
+		shot_dir = shot_dir.normalized() if shot_dir.length() > 0.01 else facing
+		laser_len = 1.0
+		while laser_len < LASER_LEN and zone.can_stand(position + shot_dir * (laser_len + 0.5), 0.05):
+			laser_len += 0.5
+		tele = Art.box(Vector3(0.22, 0.02, laser_len), Color(1.0, 0.12, 0.08, 0.3))
+		tele.position = position + shot_dir * (laser_len * 0.5) + Vector3(0, 0.09, 0)
+		tele.rotation.y = atan2(shot_dir.x, shot_dir.z)
+		main.sfx.play("wave", -8.0, 1.8)
+	elif bool(t.get("ranged", false)):
 		# 쏘는 방향은 예고가 시작될 때 정해진다 → 옆으로 비키면 피할 수 있다
 		attack_kind = "shot"
 		shot_dir = (pl.position - position)
@@ -443,6 +478,17 @@ func _resolve_attack(pl: Player) -> void:
 	cd = float(t["cd"])
 	if pl.dead:
 		return
+	if attack_kind == "laser":
+		main.fx_laser(position + Vector3(0, 1.0, 0), shot_dir, laser_len)
+		main.add_shake(0.3)
+		main.sfx.play("slam", -3.0, 1.7)
+		var rel := pl.position - position
+		rel.y = 0
+		var along := rel.dot(shot_dir)
+		var side := (rel - shot_dir * along).length()
+		if along > -0.2 and along <= laser_len + 0.3 and side <= 0.3 + 0.35:
+			pl.take_damage(atk * LASER_MULT, self, false)
+		return
 	if attack_kind == "shot":
 		main.spawn_arrow(position + shot_dir * 0.6, shot_dir, atk, self)
 		main.sfx.play("swing", -2.0)
@@ -460,7 +506,7 @@ func _resolve_attack(pl: Player) -> void:
 	if dist <= float(t["range"]) + 0.5 + 0.3 and _clear_to(pl):
 		var ang := rad_to_deg(facing.angle_to(to_p.normalized())) if dist > 0.01 else 0.0
 		if ang <= float(t["angle"]) * 0.5 + 8.0:
-			pl.take_damage(atk, self, true)
+			pl.take_damage(atk * (TAIL_MULT if heavy else 1.0), self, true)
 	if is_boss:
 		main.add_shake(0.2)
 
@@ -474,7 +520,9 @@ func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock
 	vis.flash()
 	vis.hit_react(1.0 if (crit or knock_power >= 5.0) else 0.7)
 	main.add_floater(position + Vector3(randf_range(-0.35, 0.35), 1.3 * vis.base_s, 0), (str(int(dmg)) + "!") if crit else str(int(dmg)), Color(1.0, 0.8, 0.25) if crit else Color(1, 1, 1), crit)
-	if not is_boss:
+	if heavy:
+		pass   # 강철 거미: 밀리지도 멈칫하지도 않는다
+	elif not is_boss:
 		knock += from_dir * knock_power
 		stun = maxf(stun, 0.13)
 		if stun_t > 0.0:
@@ -496,7 +544,7 @@ func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock
 	if hp <= 0.0:
 		dead = true
 		_clear_tele()
-		knock = from_dir * maxf(6.0, knock_power * 1.6) if not is_boss else Vector3.ZERO
+		knock = from_dir * maxf(6.0, knock_power * 1.6) if not (is_boss or heavy) else Vector3.ZERO
 		vis.die()
 		zone.monsters.erase(self)
 		main.on_monster_dead(self)

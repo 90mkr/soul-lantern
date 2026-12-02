@@ -199,6 +199,197 @@ func init_grid(w: int, h: int, fill: bool) -> void:
 	blocked.resize(w * h)
 	blocked.fill(1 if fill else 0)
 
+# ───────── 지형 (12-02 팀장님): 덤불 · 얕은 물 · 흐르는 물 ─────────
+## 덤불: 안에 숨으면 밖에서 안 보인다 / 얕은 물: 느려진다 / 흐르는 물: 물길 쪽으로 밀린다
+const T_BUSH := 1
+const T_SHALLOW := 2
+const T_STREAM := 3
+const SHALLOW_SLOW := 0.75     # 얕은 물: 이동 속도 ×0.75
+const STREAM_PUSH := 1.5       # 흐르는 물: 초당 이만큼 밀린다
+const STREAM_AGAINST := 0.6    # 거슬러 가면 ×0.6
+const STREAM_WITH := 1.2       # 따라가면 ×1.2
+const BUSH_SPOT := 2.0         # 덤불 속 몬스터는 이 거리 안에 와야 보인다
+var terrain := PackedByteArray()
+var bush_ids := PackedInt32Array()   # 칸 → 덤불 덩어리 번호 (-1 없음)
+var flows := {}                      # 칸 → 물길 방향 (Vector3)
+var bush_mats := {}                  # 덩어리 번호 → 재질 [밝은 것, 어두운 것]
+var bush_n := 0
+static var _water_shader: Shader
+static var _bush_meshes: Array = []
+static var _water_mesh: Mesh
+var _water_mats := {}
+
+func _terrain_ready() -> void:
+	if terrain.size() != gw * gh:
+		terrain.resize(gw * gh)
+		terrain.fill(0)
+		bush_ids.resize(gw * gh)
+		bush_ids.fill(-1)
+
+func terrain_at(p: Vector3) -> int:
+	var x := int(floorf(p.x))
+	var zc := int(floorf(p.z))
+	if terrain.is_empty() or x < 0 or zc < 0 or x >= gw or zc >= gh:
+		return 0
+	return terrain[zc * gw + x]
+
+## 그 자리의 덤불 덩어리 번호 (-1 = 덤불 밖)
+func bush_at(p: Vector3) -> int:
+	var x := int(floorf(p.x))
+	var zc := int(floorf(p.z))
+	if bush_ids.is_empty() or x < 0 or zc < 0 or x >= gw or zc >= gh:
+		return -1
+	return bush_ids[zc * gw + x]
+
+func flow_at(p: Vector3) -> Vector3:
+	if terrain_at(p) != T_STREAM:
+		return Vector3.ZERO
+	return flows.get(int(floorf(p.z)) * gw + int(floorf(p.x)), Vector3.ZERO)
+
+## 그 자리에서 dir 쪽으로 걸을 때의 속도 배율
+func move_mult_at(p: Vector3, dir: Vector3) -> float:
+	var tk := terrain_at(p)
+	if tk == T_SHALLOW:
+		return SHALLOW_SLOW
+	if tk == T_STREAM:
+		var f := flow_at(p)
+		var d := dir.normalized().dot(f) if dir.length() > 0.01 else 0.0
+		if d > 0.35:
+			return STREAM_WITH
+		if d < -0.35:
+			return STREAM_AGAINST
+		return 0.85
+	return 1.0
+
+## 흐르는 물에 서 있으면 밀리는 속도
+func flow_push(p: Vector3) -> Vector3:
+	return flow_at(p) * STREAM_PUSH
+
+## 덤불 속에 숨은 것이 안 보이는가 (보는 쪽이 같은 덤불 안이거나 바로 옆이면 보인다)
+func bush_hides(target: Vector3, viewer: Vector3) -> bool:
+	var b := bush_at(target)
+	if b < 0:
+		return false
+	return bush_at(viewer) != b and target.distance_to(viewer) > BUSH_SPOT
+
+func set_terrain(x: int, zc: int, kind: int, flow := Vector3.ZERO, bid := -1) -> void:
+	_terrain_ready()
+	var ci := zc * gw + x
+	terrain[ci] = kind
+	if kind == T_BUSH:
+		bush_ids[ci] = bid
+		_bush_node(x, zc, bid)
+	else:
+		if kind == T_STREAM:
+			flows[ci] = flow
+
+func _bush_node(x: int, zc: int, bid: int) -> void:
+	if _bush_meshes.is_empty():
+		for i in 3:
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.02
+			cm.bottom_radius = [0.15, 0.19, 0.12][i]
+			cm.height = [0.9, 0.7, 1.1][i]
+			cm.radial_segments = 5
+			cm.rings = 1
+			_bush_meshes.append(cm)
+	if not bush_mats.has(bid):
+		var pair: Array = []
+		for c: Color in [Color(0.3, 0.52, 0.26), Color(0.17, 0.38, 0.22)]:
+			var m := StandardMaterial3D.new()
+			m.albedo_color = c
+			m.roughness = 1.0
+			m.metallic_specular = 0.0
+			pair.append(m)
+		bush_mats[bid] = pair
+	var root := Node3D.new()
+	var h := x * 73 + zc * 151
+	for i in 11:
+		var mi := MeshInstance3D.new()
+		var mesh: CylinderMesh = _bush_meshes[(h + i) % 3]
+		mi.mesh = mesh
+		mi.material_override = bush_mats[bid][(h + i) % 2]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ox := float((h * (i + 3) * 37) % 100) / 100.0 - 0.5
+		var oz := float((h * (i + 5) * 53) % 100) / 100.0 - 0.5
+		mi.position = Vector3(ox * 1.0, mesh.height * 0.5 - 0.04, oz * 1.0)
+		mi.rotation = Vector3(oz * 0.7, float(i) * 1.3, -ox * 0.7)
+		root.add_child(mi)
+	put(root, Vector3(x + 0.5, 0.0, zc + 0.5))
+
+## 덤불 덩어리를 비쳐 보이게 (내가 안에 들어가 있을 때)
+func set_bush_clear(bid: int, on: bool) -> void:
+	if not bush_mats.has(bid):
+		return
+	for m: StandardMaterial3D in bush_mats[bid]:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if on else BaseMaterial3D.TRANSPARENCY_DISABLED
+		m.albedo_color.a = 0.42 if on else 1.0
+
+## 물 그림: 지형을 다 놓은 뒤 한 번 부른다. 칸마다 판 하나, 물이 아닌 칸과 맞닿은 가장자리는 서서히 옅어진다
+func finish_terrain() -> void:
+	if terrain.is_empty():
+		return
+	if _water_shader == null:
+		_water_shader = Shader.new()
+		_water_shader.code = """shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_back, specular_disabled;
+uniform vec2 flow = vec2(0.0);
+uniform vec4 tint : source_color = vec4(0.1, 0.3, 0.42, 0.6);
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 uv = wp.xz - flow * TIME * 1.6;
+	float a = sin(uv.x * 3.1 + sin(uv.y * 2.3 + TIME * 0.9) * 1.4) * 0.5 + 0.5;
+	float b = sin(uv.y * 4.3 + sin(uv.x * 1.7 - TIME * 0.7) * 1.2) * 0.5 + 0.5;
+	float moving = step(0.1, length(flow));
+	float streak = smoothstep(0.7, 0.97, a * b + moving * 0.14 * sin(dot(uv, flow) * 5.0));
+	float edge = smoothstep(0.08, 0.5, COLOR.a + (a - 0.5) * 0.16);
+	float rim = smoothstep(0.5, 0.2, COLOR.a) * edge;
+	ALBEDO = tint.rgb + vec3(0.3, 0.42, 0.46) * (streak + rim * 0.5);
+	EMISSION = tint.rgb * 0.12 + vec3(0.1, 0.16, 0.2) * streak;
+	ROUGHNESS = 0.3;
+	ALPHA = edge * (tint.a + streak * 0.25 + rim * 0.15);
+}"""
+	for zc in gh:
+		for x in gw:
+			var k: int = terrain[zc * gw + x]
+			if k < T_SHALLOW:
+				continue
+			var flow: Vector3 = flows.get(zc * gw + x, Vector3.ZERO)
+			var key := Vector2i(roundi(flow.x), roundi(flow.z))
+			if not _water_mats.has(key):
+				var sm := ShaderMaterial.new()
+				sm.shader = _water_shader
+				sm.set_shader_parameter("flow", Vector2(flow.x, flow.z))
+				if flow.length() > 0.1:
+					sm.set_shader_parameter("tint", Color(0.09, 0.3, 0.5, 0.68))
+				_water_mats[key] = sm
+			# 3×3 꼭짓점: 그 꼭짓점을 함께 쓰는 칸이 모두 물이면 1, 아니면 0
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var vs: Array = []
+			for j in 3:
+				for i in 3:
+					var wet := 1.0
+					for dz in ([-1, 0] if j == 0 else ([0, 1] if j == 2 else [0])):
+						for dx in ([-1, 0] if i == 0 else ([0, 1] if i == 2 else [0])):
+							var nx: int = x + int(dx)
+							var nz: int = zc + int(dz)
+							if nx < 0 or nz < 0 or nx >= gw or nz >= gh or terrain[nz * gw + nx] < T_SHALLOW:
+								wet = 0.0
+					vs.append([Vector3(float(i) * 0.5 - 0.5, 0, float(j) * 0.5 - 0.5), wet])
+			for j in 2:
+				for i in 2:
+					for id: int in [j * 3 + i, j * 3 + i + 1, (j + 1) * 3 + i + 1, j * 3 + i, (j + 1) * 3 + i + 1, (j + 1) * 3 + i]:
+						st.set_color(Color(1, 1, 1, float(vs[id][1])))
+						st.set_normal(Vector3.UP)
+						st.add_vertex(vs[id][0])
+			var mi := MeshInstance3D.new()
+			mi.mesh = st.commit()
+			mi.material_override = _water_mats[key]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			put(mi, Vector3(x + 0.5, 0.07, zc + 0.5))
+
 func set_block(x: int, z: int, v: bool) -> void:
 	if x >= 0 and z >= 0 and x < gw and z < gh:
 		blocked[z * gw + x] = 1 if v else 0

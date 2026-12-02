@@ -181,10 +181,14 @@ func _proc_body(delta: float) -> void:
 		if dir.length() > 1.0:
 			dir = dir.normalized()
 		var speed := (2.2 if blocking else 5.4) * Game.move_mult() * (1.15 if hunt_t > 0.0 else 1.0) * (0.55 if slow_t > 0.0 else 1.0)
+		speed *= zone.move_mult_at(position, dir)   # 얕은 물·흐르는 물
 		position = zone.slide(position, dir * speed * delta, RADIUS)
 		if not blocking or (intent["aim"] as Vector3).length() < 0.1:
 			facing = dir.normalized()
 	vis.moving = moving
+	var fp := zone.flow_push(position)   # 흐르는 물: 서 있어도 물길 쪽으로 밀린다
+	if fp != Vector3.ZERO:
+		position = zone.slide(position, fp * delta, RADIUS)
 
 	var sk := int(intent["skill"])
 	intent["skill"] = -1

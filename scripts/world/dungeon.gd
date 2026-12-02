@@ -231,6 +231,7 @@ func _build_rooms() -> void:
 		if can_stand(rp, 0.45):
 			_make_rift(rp)
 	_place_hazards(exit_rooms + [far])
+	_place_terrain(exit_rooms + [far])
 	_place_lurkers()
 	# 몬스터
 	for i in range(1, rooms.size()):
@@ -243,6 +244,30 @@ func _build_rooms() -> void:
 			if not can_stand(mp, 0.45) or mp.distance_to(stairs_pos) < 3.0:
 				continue
 			main.spawn_monster(_pick_type(), floor_no, mp, false)
+	_place_spider(exit_rooms + [far, boss_room])
+
+## 강철 거미 (12-02 팀장님): 3층부터 넓은 방 하나를 지킨다 — 3층 30% / 4층 50% / 5층부터 70%, 층당 최대 1마리
+var spider_room := -1
+func _place_spider(skip_rooms: Array) -> void:
+	var dp := Game.depth()
+	if dp < 3 or randf() >= [0.3, 0.5, 0.7][clampi(dp - 3, 0, 2)]:
+		return
+	var best := -1
+	for i in range(1, rooms.size()):
+		if skip_rooms.has(i) or rooms[i].size.x < 11 or rooms[i].size.y < 9:
+			continue
+		if best < 0 or rooms[i].get_area() > rooms[best].get_area():
+			best = i
+	if best < 0:
+		return
+	var c := _center(rooms[best])
+	for tries in 20:
+		var sp := c + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)) if tries > 0 else c
+		if can_stand(sp, 1.0):
+			main.spawn_monster("spider", floor_no, sp, false)
+			spider_room = best
+			Game.message.emit("어디선가 쇠다리가 바닥을 긁는 소리가 들린다…", Color(1.0, 0.7, 0.55))
+			return
 
 func _pick_type() -> String:
 	var x := randf()
@@ -347,6 +372,98 @@ func _place_lurkers() -> void:
 var lurker_count := 0
 
 ## 함정과 매복 지점 놓기
+# ───────── 지형 놓기 (12-02 팀장님): 덤불 · 얕은 물 · 흐르는 물 ─────────
+## 덤불: 방의 40%에 덩어리 1~2개(3~8칸) / 얕은 물: 방의 30%에 웅덩이(6~14칸)
+## 흐르는 물: 층마다 1줄(2층 50%, 3층부터 100%), 방 1~2개를 폭 2칸으로 가로지른다
+var terrain_count := {"bush": 0, "shallow": 0, "stream": 0}
+func _terrain_free(x: int, zc: int) -> bool:
+	if is_blocked(x, zc) or (not terrain.is_empty() and terrain[zc * gw + x] != 0):
+		return false
+	var c := Vector3(x + 0.5, 0, zc + 0.5)
+	if c.distance_to(spawn) < 4.0 or c.distance_to(stairs_pos) < 2.5:
+		return false
+	for tr: Trap in traps:
+		if tr.position.distance_to(c) < 1.6:
+			return false
+	for it: Dictionary in interactables:
+		if (it["pos"] as Vector3).distance_to(c) < 2.2:
+			return false
+	for ab: Dictionary in ambushes:
+		if (ab["pos"] as Vector3).distance_to(c) < 1.6:
+			return false
+	return true
+
+## 방 안에서 한 칸씩 번져 나가는 덩어리
+func _terrain_blob(r: Rect2i, n: int) -> Array:
+	var out: Array = []
+	for tries in 12:
+		var s := Vector2i(randi_range(r.position.x + 1, r.end.x - 2), randi_range(r.position.y + 1, r.end.y - 2))
+		if not _terrain_free(s.x, s.y):
+			continue
+		out = [s]
+		var guard := 0
+		while out.size() < n and guard < 200:
+			guard += 1
+			var b: Vector2i = out[randi() % out.size()]
+			var nb: Vector2i = b + [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)][randi() % 4]
+			if out.has(nb) or not r.has_point(nb) or not _terrain_free(nb.x, nb.y):
+				continue
+			out.append(nb)
+		if out.size() >= 3:
+			return out
+	return []
+
+func _place_terrain(skip_rooms: Array) -> void:
+	_terrain_ready()
+	var ids: Array = []
+	for i in range(1, rooms.size()):
+		if not skip_rooms.has(i):
+			ids.append(i)
+	ids.shuffle()
+	# 흐르는 물
+	var d := Game.depth()
+	if d >= 2 and (d >= 3 or randf() < 0.5):
+		var made := 0
+		var want := 1 + (1 if randf() < 0.5 else 0)
+		for ri: int in ids:
+			if made >= want:
+				break
+			var r: Rect2i = rooms[ri]
+			if r.size.x < 8 or r.size.y < 7:
+				continue
+			var along_x := r.size.x >= r.size.y
+			var sgn := 1.0 if randf() < 0.5 else -1.0
+			var flow := Vector3(sgn, 0, 0) if along_x else Vector3(0, 0, sgn)
+			var off := randi_range(2, (r.size.y if along_x else r.size.x) - 4)
+			var cnt := 0
+			for a in (r.size.x if along_x else r.size.y):
+				for w in 2:
+					var x := (r.position.x + a) if along_x else (r.position.x + off + w)
+					var zc := (r.position.y + off + w) if along_x else (r.position.y + a)
+					if _terrain_free(x, zc):
+						set_terrain(x, zc, T_STREAM, flow)
+						cnt += 1
+			if cnt >= 6:
+				made += 1
+				terrain_count["stream"] += 1
+	# 얕은 물 · 덤불
+	for ri: int in ids:
+		var r: Rect2i = rooms[ri]
+		if randf() < 0.3:
+			for c: Vector2i in _terrain_blob(r, randi_range(6, 14)):
+				set_terrain(c.x, c.y, T_SHALLOW)
+				terrain_count["shallow"] += 1
+		if randf() < 0.4:
+			for k in randi_range(1, 2):
+				var cells := _terrain_blob(r, randi_range(3, 8))
+				if cells.is_empty():
+					continue
+				bush_n += 1
+				for c: Vector2i in cells:
+					set_terrain(c.x, c.y, T_BUSH, Vector3.ZERO, bush_n)
+				terrain_count["bush"] += 1
+	finish_terrain()
+
 func _place_hazards(skip_rooms: Array) -> void:
 	var many := Game.has_mod("traps")
 	# (12-02 팀장님) 층이 깊을수록 함정이 늘어난다 — 1층 17 → 2층 21 → 3층 24 → 4층부터 26 (예전엔 1층부터 26)

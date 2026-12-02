@@ -915,7 +915,7 @@ func _draw_body() -> void:
 		else:
 			_bar(Rect2(bx, 60, 250, 12), oil_k, oc)
 			_txt(Vector2(bx + 300, 73), "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, oc, 1, true, 3)
-			# 랜턴 시간 기믹 눈금 (10분·5분·3분): 지난 것은 붉게
+			# 랜턴 시간 기믹 눈금 (2분): 지난 것은 붉게
 			var om := maxf(1.0, float(Game.raid.get("oil_max", 1.0)))
 			for ti in Game.TIME_STAGES.size():
 				var at := float(Game.TIME_STAGES[ti]["at"])
@@ -3227,7 +3227,7 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	var top := HBoxContainer.new()
 	vb.add_child(top)
 	var sub := Label.new()
-	sub.text = "영혼은 장비가 아니라 부위에 깃듭니다. 그 부위에 낀 장비 능력이 % 오르고, 죽어도 사라지지 않습니다.\n좋은 장비를 낄수록 더 강해집니다.  단계가 오를수록 중형·대형 영혼, 7단계부터는 영혼 구슬도 필요합니다."
+	sub.text = "영혼은 장비가 아니라 부위에 깃들고, 죽어도 사라지지 않습니다. 1~3단계는 깡수치, 4단계부터는 낀 장비 능력 %도 오릅니다.\n최대 20단계 · 4단계부터는 실패할 수 있습니다 (단계는 그대로, 실패할 때마다 다음 확률 +5%)."
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.add_theme_color_override("font_color", C_DIM)
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL

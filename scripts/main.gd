@@ -83,6 +83,8 @@ func _ready() -> void:
 		_dbgtest()
 	elif OS.get_cmdline_user_args().has("--geartest"):
 		_geartest()
+	elif OS.get_cmdline_user_args().has("--terraintest"):
+		_terraintest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -545,7 +547,7 @@ func _vision_tick(delta: float) -> void:
 		if not is_instance_valid(m):
 			continue
 		# 지형지물에 가리지 않고 보일 때만 바로 나타난다 (서서히 드러나는 효과 없음)
-		m.visible = m.dead or can_see(m.position, m.radius + 0.5)
+		m.visible = m.dead or (can_see(m.position, m.radius + 0.5) and not zone.bush_hides(m.position, player.position))
 		# 안 보이는 몬스터는 그림 그리기를 쉰다 (렉 줄이기)
 		if m.vis is ModelActor:
 			(m.vis as ModelActor).set_active(m.visible)
@@ -836,6 +838,28 @@ func _creep_tick(delta: float) -> void:
 			if randf() < 0.25:
 				add_floater(player.position + Vector3(0, 2.2, 0), "독안개!", Color(0.6, 1.0, 0.45), false)
 
+# ───────── 지형: 내가 든 덤불은 비쳐 보이고, 물에서는 물결이 인다 ─────────
+var cur_bush := -1
+var splash_t := 0.0
+var _terrain_zone: Zone
+func _terrain_tick(delta: float) -> void:
+	if _terrain_zone != zone:
+		_terrain_zone = zone
+		cur_bush = -1
+	var b: int = zone.bush_at(player.position)
+	if b != cur_bush:
+		if cur_bush >= 0:
+			zone.set_bush_clear(cur_bush, false)
+		if b >= 0:
+			zone.set_bush_clear(b, true)
+			sfx.play("item", -14.0, 0.6)
+		cur_bush = b
+	splash_t -= delta
+	var tk: int = zone.terrain_at(player.position)
+	if tk >= Zone.T_SHALLOW and splash_t <= 0.0 and (player.vis.moving or tk == Zone.T_STREAM):
+		splash_t = 0.32
+		fx_ring(player.position + Vector3(0, 0.03, 0), 0.55, Color(0.75, 0.9, 1.0, 0.45), 0.4)
+
 # ───────── 랜턴 시간 기믹 (2분: 달라붙는 혼령) ─────────
 var hunter_t := 8.0
 func _time_stage_tick(oil: float, delta: float) -> void:
@@ -897,6 +921,7 @@ func _raid_tick(delta: float) -> void:
 	Game.raid["oil"] = oil
 	_time_stage_tick(oil, delta)
 	_creep_tick(delta)
+	_terrain_tick(delta)
 	if oil <= 0.0:
 		if not bool(Game.raid.get("dark", false)):
 			Game.raid["dark"] = true
@@ -916,7 +941,9 @@ func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite :
 	var m := Monster.new()
 	zone.add_child(m)
 	# 출격 중이면 일정 확률로 정예가 섞여 나온다
-	if not elite and Game.in_raid() and tid != "boss" and tid != "wraith":
+	if tid == "spider":
+		elite = false
+	elif not elite and Game.in_raid() and tid != "boss" and tid != "wraith":
 		elite = randf() < minf(0.55, (0.4 if Game.has_mod("elites") else (0.16 if zone.is_dark else 0.1)) + 0.03 * float(Game.depth() - 1))
 	m.setup(self, zone, tid, lv, pos, do_respawn, elite)
 	zone.monsters.append(m)
@@ -1136,11 +1163,21 @@ func on_monster_dead(m: Monster) -> void:
 		Game.raid["kills"] = int(Game.raid.get("kills", 0)) + 1
 		# 영혼: 일반 1 · 정예 5 · 무덤지기 30 · 성난 무덤지기 60 (불려 나온 것·되살아난 것은 없음)
 		if not m.no_soul and not m.respawn:
-			var sn := Game.SOUL_MEGA if m.mega else (Game.SOUL_BOSS if m.is_boss else (Game.SOUL_ELITE if m.elite else Game.SOUL_NORMAL))
+			var sn := Game.SOUL_MEGA if m.mega else (Game.SOUL_BOSS if m.is_boss else (Game.SOUL_SPIDER if m.heavy else (Game.SOUL_ELITE if m.elite else Game.SOUL_NORMAL)))
 			Game.add_raid_souls(sn)
 			soul_wisp(m.position, sn)
 		if m.elite:
 			Game.raid["elites"] = int(Game.raid.get("elites", 0)) + 1
+	if m.heavy:
+		# 강철 거미: 정예의 핵 1개 확정 · 장비 12% ×배율(상한 60%, 고급 60% — 정예의 2배) · 물약 30%
+		spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))
+		if randf() < minf(0.6, 0.12 * Game.depth_mult()):
+			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.6, Game.next_uid(), clampf(0.02 * Game.depth_mult(), 0.0, 0.1)))
+		if randf() < 0.3:
+			spawn_drop("potion", m.position, 1)
+		add_shake(0.35)
+		Game.message.emit("강철 거미가 멈춰 섰습니다.", Color(1.0, 0.8, 0.5))
+		return
 	if m.elite:
 		# (12-01 대폭 하향) 장비 6% ×배율(상한 30%, 고급 30% · 희귀 1%) · 물약 15% · 귀중품 4% · 정예의 핵 8% · 잡동사니 15% (골드 없음)
 		if randf() < minf(0.3, 0.06 * Game.depth_mult()):
@@ -1370,6 +1407,19 @@ func fx_slash(pos: Vector3, dir: Vector3, radius: float, angle: float, c: Color,
 	arc2.position = pos + Vector3(0, 1.0, 0)
 	zone.add_child(arc2)
 	fxs.append({"node": arc2, "t": 0.0, "dur": 0.12, "grow": false, "a": c.a, "s0": 0.9, "s1": 1.12, "r0": base + sweep * 0.5, "r1": base - sweep * 0.5})
+
+## 강철 거미의 레이저: 붉은 빛줄기가 잠깐 번쩍이고 가늘어지며 사라진다
+func fx_laser(from: Vector3, dir: Vector3, length: float) -> void:
+	for spec: Array in [[0.34, Color(1.0, 0.15, 0.08, 0.5)], [0.12, Color(1.0, 0.85, 0.7, 0.95)]]:
+		var b := Art.box(Vector3(float(spec[0]), float(spec[0]), length), spec[1], 3.0)
+		b.material_override = Art.glow_mat(spec[1])
+		b.position = from + dir * (length * 0.5)
+		b.rotation.y = atan2(dir.x, dir.z)
+		zone.add_child(b)
+		var tw := create_tween()
+		tw.tween_property(b, "scale", Vector3(0.05, 0.05, 1.0), 0.28).set_delay(0.08)
+		tw.tween_callback(b.queue_free)
+	fx_sparks(from + dir * length, -dir, 10, Color(1.0, 0.5, 0.3), 5.0)
 
 func fx_ring(pos: Vector3, radius: float, c: Color, dur: float) -> void:
 	var n := Art.fan(radius, 360.0, c)
@@ -3583,3 +3633,143 @@ func _geartest() -> void:
 	await _shot("g5_debug")
 	get_tree().quit()
 
+
+# ───────── 점검: 랜턴 2분 기믹만 · 강화 확률 · 지형(덤불·물) · 강철 거미 ─────────
+func _terraintest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	# 강화 확률: 4단계(90%) 2000번
+	var ch: Array = []
+	for n in [1, 4, 10, 20]:
+		Game.p["lantern"] = {"gloves": n - 1}
+		ch.append(Game.lantern_chance("gloves"))
+	Game.p["lantern"] = {"gloves": 9}
+	Game.p["lantern_fail"] = {}
+	Game.p["soul_big"] = 2
+	Game._place("bag", ItemDB.make_orb(Game.next_uid()))
+	Game._place("bag", ItemDB.make_orb(Game.next_uid()))
+	Game._place("bag", ItemDB.make_orb(Game.next_uid()))
+	seed(7)
+	var o0 := Game.orbs()
+	var r1 := Game.lantern_up("gloves")
+	print("T chance(1,4,10,20)=", ch, " try10 ok=", r1, " result=", Game.lantern_result, " lv=", Game.lantern("gloves"), " orbs ", o0, "->", Game.orbs(), " big=", Game.soul_big(), " next=", Game.lantern_chance("gloves"))
+	Game.p["lantern"] = {"gloves": 20, "armor": 20, "helm": 20, "boots": 20, "ring": 20}
+	print("T lv20 atk=", Game.atk(), " def=", Game.defense(), " hp=", Game.max_hp(), " crit=", Game.crit_chance(), " text=", Game.lantern_text("gloves", 20), " | ", Game.lantern_text("gloves", 3))
+	Game.p["lantern"] = {"gloves": 12, "armor": 4}
+	Game.p["soul_big"] = 0
+	hud.show_lantern("")
+	await _wait(0.4)
+	await _shot("n1_lantern20")
+	hud.close_modal()
+	randomize()
+	# 지형: 3층
+	start_raid("dungeon")
+	hud.close_modal()
+	Game.raid["depth"] = 3
+	var dz: DungeonZone
+	for k in 12:
+		goto_zone("dungeon", floor_level())
+		hud.close_modal()
+		await _wait(0.2)
+		dz = zone as DungeonZone
+		print("T terrain d3 ", dz.terrain_count, " spider_room=", dz.spider_room)
+		if dz.spider_room >= 0 and dz.terrain_count["stream"] > 0 and dz.terrain_count["bush"] > 0:
+			break
+	player.invuln = 999.0
+	var first := {}
+	for zc in zone.gh:
+		for x in zone.gw:
+			var tk: int = zone.terrain[zc * zone.gw + x]
+			if tk != 0 and not first.has(tk):
+				first[tk] = Vector3(x + 0.5, 0, zc + 0.5)
+	for m: Monster in zone.monsters.duplicate():
+		if m.type_id != "spider":
+			m.queue_free()
+			zone.monsters.erase(m)
+	# 덤불
+	var bp: Vector3 = first[Zone.T_BUSH]
+	player.position = bp + Vector3(3.0, 0, 0) if zone.can_stand(bp + Vector3(3.0, 0, 0), 0.4) else bp + Vector3(-3.0, 0, 0)
+	var sk := spawn_monster("skeleton", 3, bp, false)
+	sk.stun = 99.0
+	await _wait(0.8)
+	print("T bush outside: mon visible=", sk.visible, " state=", sk.state, " dist=", snappedf(sk.position.distance_to(player.position), 0.1))
+	await _shot("n2_bush_outside")
+	player.position = bp
+	await _wait(0.6)
+	print("T bush inside: mon visible=", sk.visible, " cur_bush=", cur_bush)
+	await _shot("n3_bush_inside")
+	sk.queue_free()
+	zone.monsters.erase(sk)
+	# 물
+	var wp: Vector3 = first[Zone.T_SHALLOW] if first.has(Zone.T_SHALLOW) else first[Zone.T_STREAM]
+	player.position = wp
+	await _wait(0.6)
+	print("T shallow mult=", zone.move_mult_at(wp, Vector3(1, 0, 0)))
+	await _shot("n4_shallow")
+	var st: Vector3 = first[Zone.T_STREAM]
+	player.position = st
+	var f: Vector3 = zone.flow_at(st)
+	await _wait(1.0)
+	print("T stream flow=", f, " pushed=", snappedf((player.position - st).dot(f), 0.01), "m in 1s  with=", zone.move_mult_at(st, f), " against=", zone.move_mult_at(st, -f))
+	await _shot("n5_stream")
+	# 강철 거미
+	var spd: Monster = null
+	for m: Monster in zone.monsters:
+		if m.type_id == "spider":
+			spd = m
+	print("T spider hp=", spd.max_hp, " atk=", snappedf(spd.atk, 0.1), " def=", snappedf(spd.def, 0.1), " elite=", spd.elite)
+	player.invuln = 0.0
+	Game.p["hp"] = Game.max_hp()
+	var pp := spd.position + Vector3(5.0, 0, 0)
+	for a in 16:
+		var c2 := spd.position + Vector3(cos(a * 0.4) * 5.0, 0, sin(a * 0.4) * 5.0)
+		if zone.can_stand(c2, 0.4) and zone.line_clear(spd.position, c2, 0.1):
+			pp = c2
+			break
+	player.position = pp
+	spd.laser_cd = 0.0
+	print("T paused=", get_tree().paused, " modal=", hud.has_modal(), " dist=", spd.position.distance_to(pp), " pl.dead=", player.dead, " hides=", zone.bush_hides(pp, spd.position))
+	hud.close_modal()
+	await _wait(0.6)
+	print("T spider state=", spd.state, " kind=", spd.attack_kind, " laser_len=", spd.laser_len)
+	await _shot("n6_spider_aim")
+	var hp0 := float(Game.p["hp"])
+	await _wait(0.5)
+	await _shot("n7_spider_fire")
+	await _wait(0.9)
+	print("T laser hit dmg=", snappedf(hp0 - float(Game.p["hp"]), 0.1), " (atk x1.6=", snappedf(spd.atk * 1.6, 0.1), " before def)")
+	player.invuln = 999.0
+	player.position = spd.position + (pp - spd.position).normalized() * 2.2
+	await _wait(1.2)
+	await _shot("n8_spider_close")
+	var s0 := Game.raid_souls()
+	spd.take_damage(99999.0, false, Vector3(1, 0, 0), 0.0, 0.0)
+	await _wait(0.8)
+	print("T spider dead souls ", s0, "->", Game.raid_souls())
+	await _shot("n9_spider_dead")
+	# 랜턴 2분만
+	hud.close_modal()
+	Game.raid["oil"] = 481.0
+	await _wait(0.5)
+	hud.close_modal()
+	var st1 := Game.time_stage()
+	Game.raid["oil"] = 241.0
+	await _wait(0.5)
+	hud.close_modal()
+	var st2 := Game.time_stage()
+	Game.raid["oil"] = 119.0
+	for k in 30:
+		hud.close_modal()
+		hunter_t = minf(hunter_t, 0.05)
+		await _wait(0.1)
+	var hn := 0
+	for m: Monster in zone.monsters:
+		if m.hunter:
+			hn += 1
+	print("T time stage at8m=", st1, " at4m=", st2, " at2m=", Game.time_stage(), " creep_on=", Game.creep_on(), " hunters=", hn)
+	await _shot("n10_time")
+	get_tree().quit()

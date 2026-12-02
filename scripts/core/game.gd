@@ -136,6 +136,7 @@ const ORB_FROM := 7             # 이 단계부터는 영혼 구슬도 넣어야
 const SOUL_NORMAL := 1
 const SOUL_ELITE := 5
 const SOUL_BOSS := 30
+const SOUL_SPIDER := 25       # 강철 거미
 const SOUL_MEGA := 60
 const SOUL_FLOOR := 10          # 2층부터 새 층 처음 도착: 10 × 층수 (1층은 없음)
 
