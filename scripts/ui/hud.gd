@@ -924,7 +924,8 @@ func _draw_body() -> void:
 		_txt(Vector2(w * 0.5, h * 0.3), zone_title, 46, Color(HudSkin.TXT, ta), 1, true, 8)
 		draw_rect(Rect2(w * 0.5 - 150, h * 0.3 + 16, 300, 1), Color(HudSkin.BRASS, ta * 0.8))
 	for m: Monster in z.monsters:
-		if m.is_boss and m.state != "idle":
+		# (12-03 팀장님) 무덤지기 이름·생명 막대는 거의 코앞(7m 안)에 와야 보인다
+		if m.is_boss and not m.dead and m.state != "idle" and m.position.distance_to(p.position) < 7.0:
 			var by := 68.0 if Game.in_raid() else 0.0   # 층·특성 안내 줄을 가리지 않게
 			_txt(Vector2(w * 0.5, 74 + by), m.display_name(), 20, Color(1.0, 0.8, 0.7), 1, true, 5)
 			_bar(Rect2(w * 0.5 - 230, 84 + by, 460, 14), m.hp / m.max_hp, Color(0.75, 0.2, 0.3))

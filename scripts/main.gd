@@ -1530,9 +1530,10 @@ func on_monster_dead(m: Monster) -> void:
 	var fk := 0.25 if Game.depth() <= 1 else 1.0
 	if m.elite:
 		# 혼령의 재 3~5개 묶음 (12-02 23:17: 중형 영혼 재료가 50개로 늘어서)
-		if not m.no_soul and not m.respawn:
+		if not m.no_soul and not m.respawn and Game.depth() >= 2:
+			# (12-03) 정예의 재 묶음: 1층 없음 · 2층 1~2개 · 3층부터 3~5개
 			var ash := ItemDB.make_mat("spirit_ash", Game.next_uid())
-			ash["n"] = randi_range(3, 5)
+			ash["n"] = randi_range(1, 2) if Game.depth() == 2 else randi_range(3, 5)
 			spawn_drop("item", m.position, 0, ash)
 		# (12-01 대폭 하향) 장비 6% ×배율(상한 30%, 고급 30% · 희귀 1%) · 물약 15% · 귀중품 4% · 정예의 핵 8% · 잡동사니 15% (골드 없음)
 		if randf() < minf(0.3, 0.06 * Game.depth_mult()) * fk:
@@ -1578,7 +1579,7 @@ func on_monster_dead(m: Monster) -> void:
 		spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
 	if randf() < minf(0.02, 0.003 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))) * fk:
 		spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
-	if not m.no_soul and not m.respawn and randf() < 0.06:   # 혼령의 재 1.5% → 6% (12-02 23:17)
+	if not m.no_soul and not m.respawn and randf() < Game.ash_chance():   # 혼령의 재: 층마다 (12-03) 1층 1% … 3층 3% … 6층부터 8%
 		spawn_drop("item", m.position, 0, ItemDB.make_mat("spirit_ash", Game.next_uid()))
 	var item_chance := minf(0.03, 0.004 * Game.depth_mult()) * fk   # 장비는 주로 상자에서
 	if randf() < item_chance:
@@ -2167,15 +2168,15 @@ func pick_monster(screen_pos: Vector2) -> Monster:
 			best = m
 	return best
 
-## 스페이스 공격 대상: 14m 안, 보이는 몬스터 중 가장 가까운 것
+## 스페이스 공격 대상: 내 기본 사거리(근접 1.55m · 마법사 6.8m) 안, 보이는 몬스터 중 가장 가까운 것
 func _space_target() -> Monster:
 	var best: Monster = null
-	var bd := 14.0
+	var bd := player.reach() + 0.05
 	for m: Monster in zone.monsters:
 		if m.dead:
 			continue
 		var d := m.position.distance_to(player.position) - m.radius
-		if d < bd and can_see(m.position) and zone.line_clear(player.position, m.position, 0.05):
+		if d <= bd and can_see(m.position) and zone.line_clear(player.position, m.position, 0.05):
 			bd = d
 			best = m
 	return best
@@ -2279,21 +2280,15 @@ func _update_intent() -> void:
 			# (12-02 23:41 팀장님) 스페이스 = 기본 공격: 가까운 적을 알아서 노린다. 손을 떼고 땅을 찍어 물러나면 카이팅
 			var sm := _space_target()
 			manual = true
-			if sm == null:
-				attack = true   # 보이는 적이 없으면 마우스 쪽으로 휘두른다
-				move_path.clear()
-				attack_target = null
-				it["aim_atk"] = aim
-			else:
+			if sm != null:
+				# (12-03 팀장님) 사거리 안에 적이 있을 때만 친다 · 정한 적은 반드시 맞는다. 없으면 아무 동작 안 함 (카이팅)
 				var sd := sm.position - player.position
 				sd.y = 0
-				if sd.length() - sm.radius <= player.reach() and (not player.is_mage() or zone.line_clear(player.position, sm.position, 0.05)):
-					attack = true
-					move_path.clear()
-					attack_target = null
-					it["aim_atk"] = sd.normalized() if sd.length() > 0.05 else aim
-				elif attack_target != sm:
-					attack_target = sm   # 닿지 않으면 다가가서 친다
+				attack = true
+				move_path.clear()
+				attack_target = null
+				player.basic_target = sm
+				it["aim_atk"] = sd.normalized() if sd.length() > 0.05 else aim
 		if block:
 			move_path.clear()
 			manual = true
@@ -6321,7 +6316,31 @@ func _gatetest() -> void:
 	print("T floor1 levels=", lv1, " mods=", Game.raid["mods"], " chests=", _count_chests())
 	# 스페이스 대상
 	var st := _space_target()
-	print("T space target=", st != null)
+	print("T space target(none near)=", st != null)
+	# 스페이스 평타: 사거리 밖이면 아무 동작 안 함 · 안이면 반드시 맞음
+	for m0: Monster in zone.monsters.duplicate():
+		m0.dead = true
+	zone.monsters.clear()
+	var far_m := spawn_monster("skeleton", 1, player.position + Vector3(4.0, 0, 0), false, false, true)
+	far_m.state = "idle"
+	far_m.set_physics_process(false)
+	far_m.set_process(false)
+	var p0 := player.position
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_SPACE
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _wait(0.6)
+	print("T space far: hit=", far_m.hp < far_m.max_hp, " player_moved=", snappedf(player.position.distance_to(p0), 0.01), " swung=", player.combo_i != 0)
+	var near_m := spawn_monster("skeleton", 1, player.position + Vector3(-1.2, 0, 0.6), false, false, true)
+	near_m.state = "idle"
+	await _wait(0.8)
+	print("T space near: hit=", near_m.hp < near_m.max_hp, " far_still_full=", is_equal_approx(far_m.hp, far_m.max_hp))
+	var ev2 := InputEventKey.new()
+	ev2.physical_keycode = KEY_SPACE
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	await _wait(0.2)
 	# 5층 → 무덤지기의 관문 → 빛의 길 → 6층
 	Game.raid["depth"] = 5
 	goto_zone("dungeon", floor_level())

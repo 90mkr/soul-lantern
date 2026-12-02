@@ -311,7 +311,13 @@ func _basic_attack() -> void:
 		lunge = facing * (2.6 if near == null else 0.9)
 	_after(t_hit, _hit_basic.bind(facing, step))
 
+## (12-03) 스페이스 평타가 정한 적: 휘두르는 사이 조금 움직여도 반드시 맞는다
+var basic_target: Monster = null
+
 func _hit_basic(f: Vector3, step: int) -> void:
+	var tg := basic_target
+	basic_target = null
+	var tg_hp := tg.hp if tg != null and is_instance_valid(tg) and not tg.dead else -1.0
 	var n := 0
 	if step == 2:
 		main.fx_slash(position, f, 2.8, 150.0, Color(1.0, 0.92, 0.7, 0.95), 1.0, true)
@@ -319,6 +325,12 @@ func _hit_basic(f: Vector3, step: int) -> void:
 	else:
 		main.fx_slash(position, f, 2.4, 115.0, Color(0.85, 0.93, 1.0, 0.8), 1.0 if step == 0 else -1.0, false)
 		n = main.hit_cone(position, f, 2.4, 115.0, 1.0, 0.0, 3.2)
+	if tg_hp > 0.0 and is_instance_valid(tg) and not tg.dead and is_equal_approx(tg.hp, tg_hp) and tg.position.distance_to(position) - tg.radius < 4.0:
+		# 휘두른 방향 밖으로 빠졌어도 정한 적은 맞힌다
+		var dv := tg.position - position
+		dv.y = 0
+		main.deal(tg, 1.7 if step == 2 else 1.0, dv.normalized() if dv.length() > 0.05 else f, 0.25 if step == 2 else 0.0, 7.0 if step == 2 else 3.2)
+		n += 1
 	if n > 0:
 		gain_orb((0.12 if step == 2 else 0.07) * minf(2.0, float(n)))
 	if awaken_t > 0.0:

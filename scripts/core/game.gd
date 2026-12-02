@@ -747,6 +747,11 @@ func roll_mon_level() -> int:
 	var d := depth()
 	return 2 if randf() < float(LV2_CHANCE[clampi(d, 1, LV2_CHANCE.size()) - 1]) else 1
 
+## (12-03 팀장님) 일반 몬스터가 혼령의 재를 떨어뜨릴 확률: 1층 1% · 2층 2% · 3층 3% · 4층 4.5% · 5층 6% · 6층부터 8%
+const ASH_CHANCE := [0.01, 0.02, 0.03, 0.045, 0.06, 0.08]
+func ash_chance() -> float:
+	return float(ASH_CHANCE[clampi(depth(), 1, ASH_CHANCE.size()) - 1])
+
 ## (12-02 23:17) 잡은 경험치가 메인 경험치로 넘어가는 비율: 층이 깊을수록 많이 (1층 0.35 · 2층 0.8 · 3층 1.2 · 그 뒤로 층마다 +0.4)
 func depth_xp_k() -> float:
 	var d := depth()
