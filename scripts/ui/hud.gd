@@ -4784,9 +4784,9 @@ func _dbg_descend() -> void:
 # ───────── 상점·상자 창 개편 (12-02 팀장님: 가방 창과 같은 갈색 가죽·놋쇠 톤) ─────────
 const C_PRICE := Color(0.98, 0.8, 0.4)      # 값 (놋쇠빛)
 const C_PRICE_NO := Color(0.92, 0.48, 0.38) # 골드가 모자란 값
-## 상자 그림: 등급과 상관없이 낡은 나무 상자 하나 (12-02 18:35 팀장님: 하나로 통일). 등급은 아래 이름판 글씨로만 구분
-## 그림은 2배 크기, 안쪽 창 폭 300 = 5칸 + 여백. size: 화면 크기 · in: 그림 속 어두운 안쪽 · plates: 아래 놋쇠 이름판 두 개 (오른쪽 판은 삐뚤게 달림)
-const LOOT_FRAME := {"tex": "ui/inv_loot", "size": Vector2(380.5, 384.0), "in": Rect2(39.5, 98.0, 300.0, 236.0), "plates": [Rect2(70, 342, 102, 27), Rect2(208, 343, 102, 27)], "rot": [0.0, -4.0]}
+## 상자 그림: 등급과 상관없이 나무 상자 하나 (12-02 18:35 팀장님: 하나로 통일 · 18:39 박음질·가죽·낡은 느낌 없이 나무와 쇠만). 등급은 아래 이름판 글씨로만 구분
+## 그림은 2배 크기, 안쪽 창 폭 300 = 5칸 + 여백. size: 화면 크기 · in: 그림 속 어두운 안쪽 · plates: 아래 놋쇠 이름판 두 개
+const LOOT_FRAME := {"tex": "ui/inv_loot", "size": Vector2(371.5, 409.0), "in": Rect2(35.5, 145.0, 300.0, 217.0), "plates": [Rect2(72, 372, 88, 23), Rect2(210, 372, 90, 23)]}
 
 ## 가죽 빛깔 단추 (상점·상자 공용)
 func _leather_btn(text: String, fn: Callable, w := 0.0, h := 42.0, strong := false) -> Button:
@@ -5151,14 +5151,9 @@ func _show_loot_b() -> void:
 		pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pl.add_theme_font_override("font", font_b)
 		pl.add_theme_font_size_override("font_size", 12)
-		# 낡아 어두워진 놋쇠 판: 짙은 글씨는 묻혀서, 밝은 글씨에 어두운 테두리
-		pl.add_theme_color_override("font_color", Color(0.99, 0.91, 0.72))
-		pl.add_theme_color_override("font_outline_color", Color(0.13, 0.08, 0.04, 0.9))
-		pl.add_theme_constant_override("outline_size", 4)
+		pl.add_theme_color_override("font_color", C_BRASS_TXT)   # 밝은 놋쇠 판에 새긴 짙은 갈색 글씨 (가방 창과 같음)
 		pl.position = r.position
 		pl.size = r.size
-		pl.pivot_offset = r.size * 0.5
-		pl.rotation = deg_to_rad(float((lf["rot"] as Array)[pi]))
 		pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hold.add_child(pl)
 	if used == 0:
