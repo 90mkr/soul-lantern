@@ -2013,7 +2013,7 @@ var _bag_sc: ScrollContainer = null
 var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
 
 ## (12-02 16:15 팀장님) 가방 그림 통일: 낀 가방에 따라 겉 그림이 바뀌지 않는다. 틀 크기도 고정
-## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (699×969, 내용물에 맞춘 날씬한 가방, 절반 크기로 그림 · 황혼·영혼 컨셉)
+## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (699×969, 내용물에 맞춘 날씬한 가방, 절반 크기로 그림 · 12-02 17:23 갈색 가죽·놋쇠로 색만 바꿈)
 const BAG_U_SIZE := Vector2(349.5, 484.5)
 const BAG_U_IN := Rect2(31.5, 123.5, 284.0, 274.5)   # 그림 속 어두운 안쪽
 const BAG_U_ROWS := 5
@@ -2897,9 +2897,9 @@ func _inv_foot(eq: Dictionary, in_home: bool) -> PanelContainer:
 
 # ───────── 가방·장비 창 개편 (12-02 팀장님 가안 B): 검은 창 없이, 펼친 가죽 두루마리(장비) + 가방 그림(인벤토리) ─────────
 const INV_ROLL := Vector2(600, 650)
-const C_LEATHER_TXT := Color(0.88, 0.84, 0.97)   # 황혼빛 가죽 위 글자 (옅은 은보라)
-const C_LEATHER_DIM := Color(0.63, 0.57, 0.74)
-const C_BRASS_TXT := Color(0.22, 0.15, 0.3)   # 꼬리표 위 글자 (짙은 자주)
+const C_LEATHER_TXT := Color(0.9, 0.78, 0.58)   # 갈색 가죽 위 글자 (12-02 17:23 팀장님: 갈색 톤으로 되돌림)
+const C_LEATHER_DIM := Color(0.66, 0.55, 0.42)
+const C_BRASS_TXT := Color(0.2, 0.13, 0.06)   # 꼬리표·놋쇠 판 위 글자 (짙은 갈색)
 
 func _tex_rect(key: String, sz: Vector2) -> TextureRect:
 	var t := TextureRect.new()
@@ -2912,7 +2912,7 @@ func _tex_rect(key: String, sz: Vector2) -> TextureRect:
 
 ## 가죽 꼬리표 (가방 칸 수 · 골드 등)
 func _leather_tag(text: String, w := 150.0, strong := "") -> Control:
-	var h := w * 208.0 / 512.0
+	var h := w * 193.0 / 512.0
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(w, h)
 	c.add_child(_tex_rect("ui/inv_tag", Vector2(w, h)))
@@ -2926,7 +2926,7 @@ func _leather_tag(text: String, w := 150.0, strong := "") -> Control:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", 13)
-	l.add_theme_color_override("font_color", Color(0.36, 0.28, 0.46))
+	l.add_theme_color_override("font_color", Color(0.36, 0.24, 0.13))
 	row.add_child(l)
 	if strong != "":
 		var l2 := Label.new()
@@ -2961,108 +2961,6 @@ func _leather_slot(b: Button, it: Dictionary) -> void:
 
 var inv_recipes := false   # 조합표를 보는 중인가 (가죽 판 위에 덮어 보여 준다)
 
-## 영혼의 글씨 (12-02 17:13 팀장님): 레이저로 가죽을 지져 판 「탄 홈」 안에서 영혼의 빛이 새어 나온다. 글자 테두리 선은 없다
-## 글자마다 두 겹: 아래 = 굵은 글자를 까맣게 (탄 홈 + 둘레 그을음), 위 = 같은 글자를 가는 굵기로 밝게 (홈 속의 빛)
-## glow_k: 번지는 불빛 세기. motes: 빛 알갱이가 천천히 피어오름
-static var _soul_glow_tex: GradientTexture2D = null
-func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 0)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in text.length():
-		var ch := text[i]
-		var w := font_b.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
-		var hgt := font_b.get_height(fsize)
-		var cell := Control.new()
-		cell.custom_minimum_size = Vector2(w, hgt)
-		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(cell)
-		if ch == " ":
-			continue
-		var burn := Label.new()
-		burn.text = ch
-		burn.add_theme_font_override("font", font_b)
-		burn.add_theme_font_size_override("font_size", fsize)
-		burn.add_theme_color_override("font_color", Color(0.05, 0.03, 0.07))
-		burn.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.07, 0.9))   # 홈을 글자보다 조금 넓게 판다
-		burn.add_theme_constant_override("outline_size", 4 if fsize >= 24 else 3)
-		burn.add_theme_color_override("font_shadow_color", Color(0.04, 0.025, 0.05, 0.3))   # 둘레 가죽의 옅은 그을음
-		burn.add_theme_constant_override("shadow_outline_size", maxi(8, fsize / 2))
-		burn.add_theme_constant_override("shadow_offset_x", 0)
-		burn.add_theme_constant_override("shadow_offset_y", 0)
-		burn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		burn.size = Vector2(w, hgt)
-		burn.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_child(burn)
-		var lit := Label.new()
-		lit.text = ch
-		lit.add_theme_font_override("font", font)
-		lit.add_theme_font_size_override("font_size", fsize)
-		lit.add_theme_color_override("font_color", Color(0.82, 0.79, 1.0))
-		lit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lit.size = Vector2(w, hgt)
-		lit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_child(lit)
-	# 홈에서 번져 나오는 부드러운 불빛 (더하기 섞기)
-	if _soul_glow_tex == null:
-		var g := Gradient.new()
-		g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-		g.colors = PackedColorArray([Color(0.62, 0.57, 1.0, 0.68), Color(0.5, 0.45, 1.0, 0.22), Color(0.45, 0.4, 1.0, 0.0)])
-		_soul_glow_tex = GradientTexture2D.new()
-		_soul_glow_tex.gradient = g
-		_soul_glow_tex.fill = GradientTexture2D.FILL_RADIAL
-		_soul_glow_tex.fill_from = Vector2(0.5, 0.5)
-		_soul_glow_tex.fill_to = Vector2(1.0, 0.5)
-		_soul_glow_tex.width = 128
-		_soul_glow_tex.height = 128
-	var tw_all := font_b.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
-	var glow := TextureRect.new()
-	glow.texture = _soul_glow_tex
-	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	glow.stretch_mode = TextureRect.STRETCH_SCALE
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var gm := CanvasItemMaterial.new()
-	gm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	glow.material = gm
-	glow_k *= 0.7
-	glow.modulate = Color(1, 1, 1, glow_k)
-	var hgt_all := font_b.get_height(fsize)
-	var box := Control.new()
-	box.custom_minimum_size = Vector2(tw_all.x, hgt_all)
-	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	glow.size = Vector2(tw_all.x + float(fsize) * 3.0, hgt_all + float(fsize) * 1.5)
-	glow.position = Vector2(tw_all.x, hgt_all) * 0.5 - glow.size * 0.5
-	box.add_child(glow)
-	row.size = Vector2(tw_all.x, hgt_all)
-	box.add_child(row)
-	var tw := glow.create_tween().set_loops()
-	tw.tween_property(glow, "modulate:a", glow_k * 0.5, 1.9).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(glow, "modulate:a", glow_k, 1.9).set_trans(Tween.TRANS_SINE)
-	if motes:
-		var ps := CPUParticles2D.new()
-		ps.amount = 9
-		ps.lifetime = 2.4
-		ps.preprocess = 2.4
-		ps.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-		ps.emission_rect_extents = Vector2(tw_all.x * 0.42, 3.0)
-		ps.direction = Vector2(0, -1)
-		ps.spread = 18.0
-		ps.gravity = Vector2(0, -6)
-		ps.initial_velocity_min = 5.0
-		ps.initial_velocity_max = 11.0
-		ps.scale_amount_min = 1.2
-		ps.scale_amount_max = 2.4
-		var pg := Gradient.new()
-		pg.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
-		pg.colors = PackedColorArray([Color(0.75, 0.72, 1.0, 0.0), Color(0.78, 0.75, 1.0, 0.75), Color(0.6, 0.55, 1.0, 0.0)])
-		ps.color_ramp = pg
-		ps.material = gm
-		ps.position = Vector2(tw_all.x, hgt_all) * 0.5
-		box.add_child(ps)
-	return box
-
 func _show_inv_b() -> void:
 	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
 	var eq: Dictionary = Game.p["equip"]
@@ -3084,8 +2982,8 @@ func _show_inv_b() -> void:
 	roll.add_child(_tex_rect("ui/inv_roll", INV_ROLL))
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 6)
-	lv.position = Vector2(116, 34)
-	lv.size = Vector2(450, 582)
+	lv.position = Vector2(132, 34)
+	lv.size = Vector2(434, 582)   # 갈색 가죽 판은 왼쪽 말린 부분이 더 두껍다
 	roll.add_child(lv)
 	var hname := String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"))
 	var head := HBoxContainer.new()
@@ -3097,12 +2995,13 @@ func _show_inv_b() -> void:
 	t1.add_theme_color_override("font_color", C_LEATHER_TXT)
 	t1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t1)
-	if Game.in_raid():
-		var t2 := Label.new()
-		t2.text = "쓰러지면 잃음"
-		t2.add_theme_font_size_override("font_size", 13)
-		t2.add_theme_color_override("font_color", C_LEATHER_DIM)
-		head.add_child(t2)
+	# (12-02 17:23 팀장님) 전투력은 맨 처음 방식대로: 제목 줄 오른쪽에 작게
+	var powv := int(Game.atk() * 10.0 + Game.defense() * 8.0 + Game.max_hp())
+	var t2 := Label.new()
+	t2.text = "전투력 %d%s" % [powv, "   ·   쓰러지면 잃음" if Game.in_raid() else ""]
+	t2.add_theme_font_size_override("font_size", 13)
+	t2.add_theme_color_override("font_color", C_LEATHER_DIM)
+	head.add_child(t2)
 	var erow := HBoxContainer.new()
 	erow.add_theme_constant_override("separation", 22)
 	erow.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3118,7 +3017,7 @@ func _show_inv_b() -> void:
 	stage.custom_minimum_size = Vector2(190, 222)
 	erow.add_child(stage)
 	var glow := Panel.new()
-	glow.add_theme_stylebox_override("panel", _box(Color(0.55, 0.5, 0.95, 0.07), 100, Color(0.62, 0.56, 0.9, 0.22), 0))
+	glow.add_theme_stylebox_override("panel", _box(Color(1.0, 0.85, 0.6, 0.05), 100, Color(0.85, 0.66, 0.42, 0.2), 0))
 	glow.size = Vector2(178, 206)
 	glow.position = Vector2(6, 6)
 	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3176,7 +3075,7 @@ func _show_inv_b() -> void:
 	rb.custom_minimum_size = Vector2(0, 26)
 	rb.add_theme_font_size_override("font_size", 12)
 	for stn4: String in ["normal", "hover", "pressed"]:
-		rb.add_theme_stylebox_override(stn4, _box(Color(0.16, 0.11, 0.21, 0.9) if stn4 == "normal" else Color(0.27, 0.2, 0.36, 0.98), 6, Color(1.0, 0.82, 0.45) if can_n > 0 else Color(0.55, 0.47, 0.72), 8))
+		rb.add_theme_stylebox_override(stn4, _box(Color(0.2, 0.13, 0.09, 0.9) if stn4 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 6, Color(1.0, 0.82, 0.45) if can_n > 0 else Color(0.62, 0.45, 0.28), 8))
 	rb.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5) if can_n > 0 else C_LEATHER_TXT)
 	crow.add_child(rb)
 	# (12-02 16:47 팀장님) 룬 고리 없이, 8칸 전체를 룬 판 테두리(룬이 새겨진 황혼석 판)로 감싼다
@@ -3217,26 +3116,47 @@ func _show_inv_b() -> void:
 	rsum.add_theme_font_size_override("font_size", 12)
 	rsum.add_theme_color_override("font_color", C_LEATHER_DIM)
 	lv.add_child(rsum)
-	# 능력치: 가죽 위에 영혼의 글씨 (12-02 16:32 팀장님 — 책·판 없이 가죽에 그대로 쓰인 느낌)
-	var soul := VBoxContainer.new()
-	soul.add_theme_constant_override("separation", 0)
-	soul.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
-	lv.add_child(soul)
-	var powv := int(Game.atk() * 10.0 + Game.defense() * 8.0 + Game.max_hp())
-	soul.add_child(_soul_text("전투력  %d" % powv, 26, 1.0, true))
-	var sline := ColorRect.new()
-	sline.color = Color(0.62, 0.6, 1.0, 0.45)
-	sline.custom_minimum_size = Vector2(250, 1)
-	sline.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	soul.add_child(sline)
-	var sgrid := GridContainer.new()
-	sgrid.columns = 2
-	sgrid.add_theme_constant_override("h_separation", 56)
-	sgrid.add_theme_constant_override("v_separation", -2)
-	sgrid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	soul.add_child(sgrid)
-	for sv2: Array in [["공격", str(int(Game.atk()))], ["생명", str(int(Game.max_hp()))], ["방어", str(int(Game.defense()))], ["공격 속도", "+%d%%" % int(Game.aspd_bonus())]]:
-		sgrid.add_child(_soul_text("%s  %s" % [String(sv2[0]), String(sv2[1])], 19, 0.45))
+	# 능력치: 놋쇠 판 하나 (12-02 17:23 팀장님 — 맨 처음 방식으로 되돌림)
+	var plate := PanelContainer.new()
+	var pst := StyleBoxTexture.new()
+	pst.texture = Art.tex("ui/inv_plate")
+	pst.texture_margin_left = 70
+	pst.texture_margin_right = 70
+	pst.content_margin_left = 26
+	pst.content_margin_right = 26
+	pst.content_margin_top = 11
+	pst.content_margin_bottom = 11
+	plate.add_theme_stylebox_override("panel", pst)
+	plate.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	lv.add_child(plate)
+	var stats := HBoxContainer.new()
+	stats.add_theme_constant_override("separation", 0)
+	plate.add_child(stats)
+	var stat_list: Array = [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())], ["공격 속도", "+%d%%" % int(Game.aspd_bonus())]]
+	for si in stat_list.size():
+		if si > 0:
+			var dv := ColorRect.new()
+			dv.color = Color(0.25, 0.16, 0.06, 0.45)
+			dv.custom_minimum_size = Vector2(1, 0)
+			stats.add_child(dv)
+		var sv2: Array = stat_list[si]
+		var sl3 := VBoxContainer.new()
+		sl3.add_theme_constant_override("separation", -2)
+		sl3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats.add_child(sl3)
+		var a1 := Label.new()
+		a1.text = String(sv2[0])
+		a1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a1.add_theme_font_size_override("font_size", 11)
+		a1.add_theme_color_override("font_color", Color(0.36, 0.25, 0.1))
+		sl3.add_child(a1)
+		var a2 := Label.new()
+		a2.text = str(sv2[1])
+		a2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a2.add_theme_font_override("font", font_b)
+		a2.add_theme_font_size_override("font_size", 19)
+		a2.add_theme_color_override("font_color", C_BRASS_TXT)
+		sl3.add_child(a2)
 	# 소울 랜턴: 가죽 판 옆에 세워 둔다
 	var lt := _tex_rect("ui/inv_lantern", Vector2(100, 214))
 	lt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
@@ -3265,7 +3185,7 @@ func _show_inv_b() -> void:
 		bk.custom_minimum_size = Vector2(0, 30)
 		bk.add_theme_font_size_override("font_size", 13)
 		for stn5: String in ["normal", "hover", "pressed"]:
-			bk.add_theme_stylebox_override(stn5, _box(Color(0.16, 0.11, 0.21, 0.9) if stn5 == "normal" else Color(0.27, 0.2, 0.36, 0.98), 6, Color(0.55, 0.47, 0.72), 8))
+			bk.add_theme_stylebox_override(stn5, _box(Color(0.2, 0.13, 0.09, 0.9) if stn5 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 6, Color(0.62, 0.45, 0.28), 8))
 		bk.add_theme_color_override("font_color", C_LEATHER_TXT)
 		rh.add_child(bk)
 		var rt2 := Label.new()
@@ -3297,7 +3217,7 @@ func _show_inv_b() -> void:
 	xb.position = Vector2(BAG_U_SIZE.x - 34.0, 4)
 	xb.add_theme_font_size_override("font_size", 18)
 	for stn2: String in ["normal", "hover", "pressed"]:
-		xb.add_theme_stylebox_override(stn2, _box(Color(0.17, 0.12, 0.22, 0.95) if stn2 == "normal" else Color(0.27, 0.2, 0.36, 0.98), 20, Color(0.55, 0.47, 0.72), 0))
+		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 20, Color(0.62, 0.45, 0.28), 0))
 	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
 	hold.add_child(xb)
 	# 골드·물약: 가방 앞 놋쇠 판에 새긴 글씨
@@ -3308,9 +3228,7 @@ func _show_inv_b() -> void:
 		pl_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pl_l.add_theme_font_override("font", font_b)
 		pl_l.add_theme_font_size_override("font_size", 12)
-		pl_l.add_theme_color_override("font_color", Color(0.93, 0.9, 1.0))
-		pl_l.add_theme_color_override("font_outline_color", Color(0.1, 0.07, 0.14, 0.8))
-		pl_l.add_theme_constant_override("outline_size", 3)
+		pl_l.add_theme_color_override("font_color", C_BRASS_TXT)   # 놋쇠 판에 새긴 짙은 갈색 글씨
 		pl_l.position = Vector2(float(pl[2]), 415.0)
 		pl_l.size = Vector2(84, 30)
 		pl_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3322,7 +3240,7 @@ func _show_inv_b() -> void:
 		for fb0: Node in foot.get_child(0).get_children():
 			if fb0 is Button:
 				for stn3: String in ["normal", "hover", "pressed"]:
-					(fb0 as Button).add_theme_stylebox_override(stn3, _box(Color(0.17, 0.12, 0.22, 0.96) if stn3 == "normal" else Color(0.27, 0.2, 0.36, 0.98), 8, Color(0.55, 0.47, 0.72), 10))
+					(fb0 as Button).add_theme_stylebox_override(stn3, _box(Color(0.22, 0.14, 0.09, 0.96) if stn3 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 8, Color(0.62, 0.45, 0.28), 10))
 				(fb0 as Button).add_theme_color_override("font_color", C_LEATHER_TXT)
 				(fb0 as Button).custom_minimum_size.y = 42
 	else:
