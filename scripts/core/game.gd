@@ -114,21 +114,23 @@ func sell_mult() -> float:
 
 # ───────── 소울 랜턴: 장비 부위에 영혼을 넣어 그 부위에 낀 장비의 능력을 % 올린다 (모든 레이더스 공용) ─────────
 ## 영혼은 장비가 아니라 「부위」에 들어간다 → 죽어서 장비를 잃어도 남고, 더 좋은 장비를 낄수록 더 강해진다
-## base: 1단계 % / 단계마다 1.15배 복리, 10단계까지 (무기 +122% · 갑옷·투구 +81% · 반지 +61%)
-## 영혼 제련사 모르칸은 돈을 밝힌다 → 새길 때마다 영혼과 함께 골드(보수)도 받는다
+## (12-02 팀장님) 최대 20단계 · 강화 확률. 1~3단계는 깡수치만, 4단계부터 낀 장비 능력 %도 함께 오른다
+## flat: 단계마다 붙는 깡수치 (장비를 안 껴도 붙는다) / pct: 4단계부터 단계마다 붙는 %
 const LANTERN_ORDER := ["gloves", "armor", "helm", "boots", "ring"]
 const LANTERN := {
-	"gloves": {"name": "장갑의 영혼", "stat": "장갑", "on": "낀 장갑의 공격·공격 속도", "base": 6.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "gloves"},
-	"armor": {"name": "갑옷의 영혼", "stat": "갑옷", "on": "낀 갑옷의 방어·생명", "base": 4.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.62, 0.92), "icon": "armor"},
-	"helm": {"name": "투구의 영혼", "stat": "투구", "on": "낀 투구의 방어·생명", "base": 4.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.78, 0.55), "icon": "helm"},
-	"boots": {"name": "신발의 영혼", "stat": "신발", "on": "낀 신발의 방어·이동 속도", "base": 4.0, "fmt": "+%.0f%%", "color": Color(0.82, 0.62, 0.4), "icon": "boots"},
-	"ring": {"name": "반지의 영혼", "stat": "반지", "on": "낀 반지의 능력 (치명·이속·흡혈·기술 대기·빛)", "base": 3.0, "fmt": "+%.0f%%", "color": Color(0.86, 0.72, 0.4), "icon": "ring"},
+	"gloves": {"name": "장갑의 영혼", "stat": "장갑", "on": "공격력 + 낀 장갑의 공격·공격 속도", "flat": 1.0, "flat_label": "공격력", "flat_fmt": "+%.0f", "pct": 4.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "gloves"},
+	"armor": {"name": "갑옷의 영혼", "stat": "갑옷", "on": "방어 + 낀 갑옷의 방어·생명", "flat": 0.5, "flat_label": "방어", "flat_fmt": "+%.1f", "pct": 3.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.62, 0.92), "icon": "armor"},
+	"helm": {"name": "투구의 영혼", "stat": "투구", "on": "최대 생명 + 낀 투구의 방어·생명", "flat": 8.0, "flat_label": "최대 생명", "flat_fmt": "+%.0f", "pct": 3.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.78, 0.55), "icon": "helm"},
+	"boots": {"name": "신발의 영혼", "stat": "신발", "on": "방어 + 낀 신발의 방어·이동 속도", "flat": 0.3, "flat_label": "방어", "flat_fmt": "+%.1f", "pct": 3.0, "fmt": "+%.0f%%", "color": Color(0.82, 0.62, 0.4), "icon": "boots"},
+	"ring": {"name": "반지의 영혼", "stat": "반지", "on": "치명타 확률 + 낀 반지의 능력", "flat": 0.3, "flat_label": "치명타 확률", "flat_fmt": "+%.1f%%", "pct": 2.0, "fmt": "+%.0f%%", "color": Color(0.86, 0.72, 0.4), "icon": "ring"},
 }
 ## 옛 각인 → 부위 영혼 (같은 단계로 옮김)
 const LANTERN_OLD := {"atk": "gloves", "def": "armor", "hp": "helm", "weapon": "gloves"}   # (12-02) 무기의 영혼 → 장갑의 영혼
-const LANTERN_MAX := 10
-const LANTERN_GROW := 0.15     # 단계마다 1.15배 복리
-const LANTERN_COST := 30        # n단계로 올리는 값 = 30 × n 영혼
+const LANTERN_MAX := 20
+const LANTERN_PCT_FROM := 4     # 이 단계부터 %가 붙는다
+## n단계에 도전할 때 성공 확률(%). 실패해도 단계는 안 내려간다
+const LANTERN_CHANCE := [100, 100, 100, 90, 85, 80, 70, 65, 60, 50, 45, 40, 35, 30, 27, 24, 20, 17, 14, 10]
+const LANTERN_PITY := 5         # 같은 부위에서 실패할 때마다 다음 확률 +5%p (성공하면 초기화)
 const ORB_FROM := 7             # 이 단계부터는 영혼 구슬도 넣어야 새겨진다
 # 영혼 얻기 (탈출해야 확정, 죽으면 이번 판 영혼 0)
 const SOUL_NORMAL := 1
@@ -140,11 +142,39 @@ const SOUL_FLOOR := 10          # 2층부터 새 층 처음 도착: 10 × 층수
 func lantern(id: String) -> int:
 	return int((p.get("lantern", {}) as Dictionary).get(id, 0))
 
+## n단계의 % (4단계부터)
 func lantern_value_at(id: String, n: int) -> float:
-	return float(LANTERN[id]["base"]) * (pow(1.0 + LANTERN_GROW, float(n)) - 1.0) / LANTERN_GROW
+	return float(LANTERN[id]["pct"]) * float(maxi(0, n - LANTERN_PCT_FROM + 1))
 
 func lantern_val(id: String) -> float:
 	return lantern_value_at(id, lantern(id))
+
+## n단계의 깡수치
+func lantern_flat_at(id: String, n: int) -> float:
+	return float(LANTERN[id]["flat"]) * float(n)
+
+func lantern_flat(id: String) -> float:
+	return lantern_flat_at(id, lantern(id)) if LANTERN.has(id) else 0.0
+
+## n단계 효과 글: 「공격력 +5 · 장갑 +8%」
+func lantern_text(id: String, n: int) -> String:
+	if n <= 0:
+		return "없음"
+	var lt: Dictionary = LANTERN[id]
+	var s := "%s %s" % [String(lt["flat_label"]), String(lt["flat_fmt"]) % lantern_flat_at(id, n)]
+	if n >= LANTERN_PCT_FROM:
+		s += " · %s %s" % [String(lt["stat"]), String(lt["fmt"]) % lantern_value_at(id, n)]
+	return s
+
+## 다음 단계 성공 확률(%) — 실패 보정 포함
+func lantern_fails(id: String) -> int:
+	return int((p.get("lantern_fail", {}) as Dictionary).get(id, 0))
+
+func lantern_chance(id: String) -> int:
+	var n := lantern(id) + 1
+	if n > LANTERN_MAX:
+		return 0
+	return mini(100, int(LANTERN_CHANCE[n - 1]) + LANTERN_PITY * lantern_fails(id))
 
 ## 그 부위 배율 (1.0 = 강화 없음)
 func soul_mult(id: String) -> float:
@@ -157,6 +187,9 @@ const LANTERN_NEED := {
 	4: {"mid": 1}, 5: {"mid": 1}, 6: {"mid": 2},
 	7: {"big": 1, "orb": 1}, 8: {"big": 1, "orb": 1}, 9: {"big": 2, "orb": 2},
 	10: {"big": 2, "orb": 3},
+	11: {"big": 2, "orb": 2}, 12: {"big": 2, "orb": 2}, 13: {"big": 2, "orb": 2}, 14: {"big": 2, "orb": 2}, 15: {"big": 2, "orb": 2},
+	16: {"big": 3, "orb": 3}, 17: {"big": 3, "orb": 3}, 18: {"big": 3, "orb": 3}, 19: {"big": 3, "orb": 3},
+	20: {"big": 4, "orb": 4},
 }
 ## 모르칸의 제련 (돈 밝히는 제련사: 수수료는 여기서 받는다)
 ## 중형 영혼 = 영혼 100 + 혼령의 재 3 + 50골드 / 대형 영혼 = 중형 영혼 3 + 정예의 핵 2 + 200골드
@@ -313,21 +346,36 @@ func can_any_lantern() -> bool:
 			return true
 	return false
 
-## 각인 새기기: 성공하면 true
+## 영혼 넣기: 성공하면 true. 결과는 lantern_result 에 ("ok" 성공 / "fail" 실패 / "no" 못 함)
+## 실패: 단계 그대로, 영혼류 재료만 사라지고 영혼 구슬은 돌려준다. 다음 확률 +5%p
+var lantern_result := "no"
+var lantern_sure := false   # 점검용: 켜면 항상 성공
 func lantern_up(id: String) -> bool:
+	lantern_result = "no"
 	if in_raid() or lantern(id) >= LANTERN_MAX or not has_need(lantern_need(id)):
 		return false
 	var hp_before := max_hp()
 	var nd := lantern_need(id)
+	var win := lantern_sure or randf() * 100.0 < float(lantern_chance(id))
 	p["souls"] = souls() - int(nd.get("souls", 0))
 	p["soul_mid"] = soul_mid() - int(nd.get("mid", 0))
 	p["soul_big"] = soul_big() - int(nd.get("big", 0))
+	if not p.has("lantern_fail"):
+		p["lantern_fail"] = {}
+	if not win:
+		p["lantern_fail"][id] = lantern_fails(id) + 1
+		lantern_result = "fail"
+		save()
+		changed.emit()
+		return false
 	use_base("soul_orb", int(nd.get("orb", 0)))
+	p["lantern_fail"][id] = 0
 	if not p.has("lantern"):
 		p["lantern"] = {}
 	p["lantern"][id] = lantern(id) + 1
 	p["hp"] = float(p["hp"]) + maxf(0.0, max_hp() - hp_before)
 	p["hp"] = minf(float(p["hp"]), max_hp())
+	lantern_result = "ok"
 	save()
 	changed.emit()
 	return true
@@ -415,16 +463,11 @@ const MODS := {
 	"quiet": {"name": "고요한 미궁", "desc": "몬스터가 적습니다", "bad": false, "reward": 0.0},
 }
 
-# ───────── 랜턴 시간 기믹: 기름이 줄수록 미궁이 사나워진다 (8분·4분·1분 30초 남았을 때) ─────────
-## (12-01 팀장님 「너무 빡빡하다」 → 늦게·약하게 조정: 예전 10분·5분·3분, 빛 -20%, 독안개 전체, 혼령 20초마다 2~3)
+# ───────── 랜턴 시간 기믹: 2분 남으면 혼령이 달라붙는다 ─────────
+## (12-02 팀장님: 「2분에만」 → 8분 짙어지는 어둠 · 4분 번지는 독안개 삭제. 미궁 특성 「몰려오는 독안개」는 그대로)
 const TIME_STAGES := [
-	{"at": 480.0, "name": "짙어지는 어둠", "desc": "랜턴 빛이 약해져 내 둘레 빛이 10% 줄어듭니다"},
-	{"at": 240.0, "name": "번지는 독안개", "desc": "들어온 곳에서부터 독안개가 천천히 퍼집니다"},
 	{"at": 120.0, "name": "달라붙는 혼령", "desc": "혼령들이 랜턴 냄새를 맡고 하나둘 달라붙습니다"},
 ]
-const TIME_LIGHT := 0.9          # 짙어지는 어둠: 빛 배율
-const TIME_CREEP_SLACK := 180.0  # 번지는 독안개: 기름이 다 떨어지고도 이만큼 더 지나야 미궁을 다 덮는다
-const TIME_CREEP_DMG := 0.02     # 번지는 독안개 피해 (0.5초마다 최대 생명의 2%, 미궁 특성 독안개는 3.5%)
 const HUNTER_MAX := 5   # 달라붙는 혼령: 한 번에 살아 있는 최대 수 (잡으면 다시 나온다)
 ## 달라붙는 혼령이 나오는 간격 (12-02 팀장님: 2분 남음 15초 → 1분 남음 10초 → 30초 남음 7초)
 func hunter_every(oil: float) -> float:
@@ -434,13 +477,13 @@ func hunter_every(oil: float) -> float:
 		return 10.0
 	return 7.0
 
-## 지금 단계 (0 = 아직 없음, 1~3)
+## 지금 단계 (0 = 아직 없음, 1 = 달라붙는 혼령)
 func time_stage() -> int:
-	return int(raid.get("tstage", 0)) if in_raid() else 0
+	return mini(int(raid.get("tstage", 0)), TIME_STAGES.size()) if in_raid() else 0
 
-## 독안개가 퍼지는 중인가 (미궁 특성 「몰려오는 독안개」 또는 랜턴 5분 아래)
+## 독안개가 퍼지는 중인가 (미궁 특성 「몰려오는 독안개」만)
 func creep_on() -> bool:
-	return has_mod("creep") or time_stage() >= 2
+	return has_mod("creep")
 
 ## 포기하고 탈출: 죽은 것과 같이 들고 간 것을 모두 잃고 보상도 없다. 대신 메인 경험치는 깎이지 않는다
 func give_up_raid() -> Dictionary:
@@ -1660,17 +1703,17 @@ func hero_base() -> Dictionary:
 	return ItemDB.HERO_BASE.get(String(p.get("hero", "knight")), ItemDB.HERO_BASE["knight"])
 
 func max_hp() -> float:
-	return roundf((100.0 + _equip_sum("hp")) * (1.0 + 0.01 * perk_val("vital") - (PACT_HP if perk("pact") > 0 else 0.0)) * tox_hp_mult())
+	return roundf((100.0 + _equip_sum("hp") + lantern_flat("helm")) * (1.0 + 0.01 * perk_val("vital") - (PACT_HP if perk("pact") > 0 else 0.0)) * tox_hp_mult())
 
 ## 영웅 기본 공격 (장비·룬 빼고)
 func base_atk() -> float:
 	return float(hero_base()["atk"])
 
 func atk() -> float:
-	return (base_atk() + _equip_sum("atk")) * (1.0 + 0.01 * perk_val("blade") + (PACT_ATK if perk("pact") > 0 else 0.0))
+	return (base_atk() + lantern_flat("gloves") + _equip_sum("atk")) * (1.0 + 0.01 * perk_val("blade") + (PACT_ATK if perk("pact") > 0 else 0.0))
 
 func defense() -> float:
-	return float(hero_base()["def"]) + _equip_sum("def")
+	return float(hero_base()["def"]) + lantern_flat("armor") + lantern_flat("boots") + _equip_sum("def")
 
 # ───────── 반지 능력 (반지의 영혼 % 포함). 미궁 레벨 능력과 합치되 상한을 둔다 ─────────
 func ring_stat(key: String) -> float:
@@ -1682,7 +1725,7 @@ func ring_special() -> String:
 
 ## 치명타 확률 (최대 60%) — 기본 10% + 급소 찌르기 + 영의 룬
 func crit_chance() -> float:
-	return minf(0.6, 0.1 + 0.01 * perk_val("crit") + 0.01 * ring_stat("crit"))
+	return minf(0.6, 0.1 + 0.01 * perk_val("crit") + 0.01 * ring_stat("crit") + 0.01 * lantern_flat("ring"))
 
 ## 치명타 피해 배율 (기본 1.6배, 치명 일격 %만큼 더)
 func crit_mult() -> float:

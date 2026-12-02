@@ -203,11 +203,6 @@ func goto_zone(id: String, fl := 0) -> void:
 		creep_el = 0.0
 		creep_warned = false
 		creep_span = maxf(120.0, float(Game.raid.get("oil", 0.0)) - CREEP_START)
-		if Game.time_stage() >= 2 and not Game.has_mod("creep"):
-			# 랜턴 4분 아래로 내려온 뒤의 새 층: 독안개가 번지기 시작한다
-			creep_el = CREEP_START
-			creep_warned = true
-			creep_span = maxf(60.0, float(Game.raid.get("oil", 0.0))) + Game.TIME_CREEP_SLACK
 		hunter_t = 8.0
 		hunt_spawn_t = 30.0
 	hud.on_zone(zone)
@@ -337,7 +332,7 @@ func _dusk_tick(delta: float) -> void:
 ## 다음 안개 자리: 절반은 내 근처(내가 안에 들게), 절반은 미궁 아무 데나. 랜턴 2분 남은 뒤엔 내 근처에 안 생긴다.
 func _dusk_begin() -> void:
 	var pos := Vector3.INF
-	if randf() < 0.5 and Game.time_stage() < 3:
+	if randf() < 0.5 and Game.time_stage() < 1:
 		for tries in 30:
 			var a := randf() * TAU
 			var d := randf_range(0.0, 3.5)
@@ -347,7 +342,7 @@ func _dusk_begin() -> void:
 				pos = sp
 				break
 	if pos == Vector3.INF:
-		var avoid := Game.time_stage() >= 3
+		var avoid := Game.time_stage() >= 1
 		for tries in 40:
 			var sp := zone.random_open(0.0)
 			if not avoid or sp.distance_to(player.position) > DUSK_R + 8.0:
@@ -446,7 +441,7 @@ var _view_zone: Zone = null
 func light_radius() -> float:
 	if in_dusk:
 		return DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
-	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + Game.perk_val("eye") + Game.skill_val("light") + Game.ring_stat("light")) * (Game.TIME_LIGHT if Game.time_stage() >= 1 else 1.0)
+	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + Game.perk_val("eye") + Game.skill_val("light") + Game.ring_stat("light"))
 
 # ───────── 횃불 빛: 화면에 들어온 횃불 둘레 칸은 살짝 보인다 (그 안의 몬스터·지형도) ─────────
 var lit_cells: Dictionary = {}       # 지금 횃불 빛이 닿아 보이는 칸
@@ -525,7 +520,7 @@ func _vision_tick(delta: float) -> void:
 	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
 	_dusk_tick(delta)
 	_torch_tick(delta)
-	var vkey := Vector4(px, pz, view_ang, (Game.perk_val("eye") + Game.skill_val("light")) * 3.0 + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (10000.0 if Game.time_stage() >= 1 else 0.0) + (1000.0 if in_dusk else 0.0))
+	var vkey := Vector4(px, pz, view_ang, (Game.perk_val("eye") + Game.skill_val("light")) * 3.0 + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (1000.0 if in_dusk else 0.0))
 	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
 	_view_key = vkey
 	_view_zone = zone
@@ -837,11 +832,11 @@ func _creep_tick(delta: float) -> void:
 		creep_tick_t = 0.5
 		if player.position.distance_to(zone.spawn) < creep_r and not player.dead:
 			player.slow_t = 0.6
-			player.take_damage(Game.max_hp() * (0.035 if Game.has_mod("creep") else Game.TIME_CREEP_DMG), null, false)
+			player.take_damage(Game.max_hp() * 0.035, null, false)
 			if randf() < 0.25:
 				add_floater(player.position + Vector3(0, 2.2, 0), "독안개!", Color(0.6, 1.0, 0.45), false)
 
-# ───────── 랜턴 시간 기믹 (10분·5분·3분) ─────────
+# ───────── 랜턴 시간 기믹 (2분: 달라붙는 혼령) ─────────
 var hunter_t := 8.0
 func _time_stage_tick(oil: float, delta: float) -> void:
 	var st := Game.time_stage()
@@ -853,14 +848,9 @@ func _time_stage_tick(oil: float, delta: float) -> void:
 		add_floater(player.position + Vector3(0, 2.6, 0), String(ts["name"]), Color(1.0, 0.6, 0.4), true)
 		sfx.play("wave", -4.0, 0.8)
 		add_shake(0.25)
-		if st == 2 and not Game.has_mod("creep"):
-			creep_el = CREEP_START
-			creep_warned = true
-			creep_span = maxf(60.0, oil) + Game.TIME_CREEP_SLACK
-		if st == 3:
-			hunter_t = 5.0
+		hunter_t = 5.0
 		Game.changed.emit()
-	if st >= 3 and zone.zone_id == "dungeon":
+	if st >= 1 and zone.zone_id == "dungeon":
 		hunter_t -= delta
 		if hunter_t <= 0.0:
 			hunter_t = Game.hunter_every(oil)
@@ -1801,6 +1791,7 @@ func _key(kc: Key) -> void:
 
 ## 이번 보완(능력 선택창·시야·잠복꾼·추적자·복리 능력·K 설명·보상 배율·귀중품) 점검
 func _updtest() -> void:
+	Game.lantern_sure = true
 	await _wait(0.5)
 	hud.close_modal()
 	Game.new_character("모험가", "knight", 0)
@@ -3003,6 +2994,7 @@ func _lighttest() -> void:
 
 # ───────── 점검: 영혼·소울 랜턴·모르칸 ─────────
 func _lanterntest() -> void:
+	Game.lantern_sure = true
 	await _wait(0.5)
 	hud.close_modal()
 	# 옛 저장 흉내: 전투 능력을 찍어 둔 캐릭터 → 랜턴으로 옮겨지는지

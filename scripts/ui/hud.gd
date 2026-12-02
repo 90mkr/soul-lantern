@@ -3286,14 +3286,14 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	ln.custom_minimum_size = Vector2(0, 1)
 	sv.add_child(ln)
 	var fmt := String(lt["fmt"])
-	var now_v := fmt % Game.lantern_value_at(id, lv) if lv > 0 else "없음"
-	var nxt_v := fmt % Game.lantern_value_at(id, mini(lv + 1, mx))
+	var now_v := Game.lantern_text(id, lv)
+	var nxt_v := Game.lantern_text(id, mini(lv + 1, mx))
 	var st := RichTextLabel.new()
 	st.bbcode_enabled = true
 	st.fit_content = true
 	st.scroll_active = false
-	st.add_theme_font_size_override("normal_font_size", 17)
-	st.text = "%s   [color=#e6e9f2]%s[/color]   →   [color=#8fe0a4]%s[/color]" % [String(lt["stat"]), now_v, nxt_v] if lv < mx else "%s   [color=#8fe0a4]%s[/color]" % [String(lt["stat"]), now_v]
+	st.add_theme_font_size_override("normal_font_size", 15)
+	st.text = "[color=#e6e9f2]%s[/color]\n→  [color=#8fe0a4]%s[/color]" % [now_v, nxt_v] if lv < mx else "[color=#8fe0a4]%s[/color]" % now_v
 	sv.add_child(st)
 	# 지금 낀 장비 기준으로 실제로 얼마나 오르는지
 	var now_t := _soul_effect_text(id, lv)
@@ -3305,7 +3305,7 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	eff.add_theme_color_override("font_color", Color(0.85, 0.87, 0.92))
 	sv.add_child(eff)
 	var gl := Label.new()
-	gl.text = "단계마다 효과가 15%%씩 커집니다. 최대 %d단계: %s" % [mx, fmt % Game.lantern_value_at(id, mx)]
+	gl.text = "1~3단계는 %s만, 4단계부터 낀 %s 능력 %%도 함께 오릅니다.\n최대 %d단계: %s" % [String(lt["flat_label"]), String(lt["stat"]), mx, Game.lantern_text(id, mx)]
 	gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gl.add_theme_font_size_override("font_size", 12)
 	gl.add_theme_color_override("font_color", C_DIM)
@@ -3331,8 +3331,8 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 		nl.add_theme_color_override("font_color", kc.lightened(0.1) if k == id else Color(0.78, 0.8, 0.86))
 		row.add_child(nl)
 		var vl := Label.new()
-		vl.text = String(Game.LANTERN[k]["fmt"]) % Game.lantern_val(k) if Game.lantern(k) > 0 else "-"
-		vl.add_theme_font_size_override("font_size", 14)
+		vl.text = Game.lantern_text(k, Game.lantern(k)) if Game.lantern(k) > 0 else "-"
+		vl.add_theme_font_size_override("font_size", 12)
 		vl.add_theme_color_override("font_color", C_TEXT if Game.lantern(k) > 0 else C_DIM)
 		row.add_child(vl)
 	var sp := Control.new()
@@ -3350,6 +3350,11 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 			var need_n := int(nd.get(String(nk[0]), 0))
 			if need_n > 0:
 				lines.append("필요한 %s  %s   (가진 것 %s)%s" % [String(nk[1]), _comma(need_n), _comma(int(nk[2])), "" if int(nk[2]) >= need_n else "  ✕"])
+		var ch := Game.lantern_chance(id)
+		var fl := Game.lantern_fails(id)
+		lines.append("성공 확률  %d%%%s" % [ch, ("   (실패 보정 +%d%%)" % (Game.LANTERN_PITY * fl)) if fl > 0 and ch < 100 else ""])
+		if ch < 100:
+			lines.append("실패해도 단계는 그대로 · 영혼 구슬은 돌려받음")
 		cost.text = "\n".join(lines)
 		cost.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0) if enough else Color(1.0, 0.5, 0.45))
 	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3363,7 +3368,7 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 		vn.add_theme_color_override("font_color", C_DIM)
 		sv.add_child(vn)
 	else:
-		var go := _btn("영혼 넣기", _lantern_up.bind(id), 0)
+		var go := _btn("영혼 넣기  (%d%%)" % Game.lantern_chance(id) if lv < mx else "영혼 넣기", _lantern_up.bind(id), 0)
 		go.add_theme_font_override("font", font_b)
 		go.add_theme_font_size_override("font_size", 20)
 		go.disabled = lv >= mx or not enough or Game.in_raid()
@@ -3421,7 +3426,7 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	var parts: Array[String] = []
 	for k: String in Game.LANTERN_ORDER:
 		if Game.lantern(k) > 0:
-			parts.append("%s %s" % [String(Game.LANTERN[k]["stat"]), String(Game.LANTERN[k]["fmt"]) % Game.lantern_val(k)])
+			parts.append(Game.lantern_text(k, Game.lantern(k)))
 	tot.text = ""   # 총 각인은 오른쪽 판에 보인다
 	tot.add_theme_font_size_override("font_size", 14)
 	tot.add_theme_color_override("font_color", C_TEXT)
@@ -3461,6 +3466,10 @@ func _lantern_up(id: String) -> void:
 		main.add_shake(0.12)
 		Game.message.emit("%s %d단계를 넣었습니다." % [String(Game.LANTERN[id]["name"]), Game.lantern(id)], Color(0.82, 0.68, 1.0))
 		show_lantern(id)
+	elif Game.lantern_result == "fail":
+		main.sfx.play("hurt", -6.0, 0.7)
+		Game.message.emit("실패 — 영혼이 흩어졌습니다. 단계는 그대로, 다음 성공 확률 %d%%" % Game.lantern_chance(id), Color(1.0, 0.55, 0.45))
+		show_lantern()
 
 func _comma(n: int) -> String:
 	var s := str(absi(n))

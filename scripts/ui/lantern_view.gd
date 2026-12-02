@@ -146,12 +146,12 @@ func _draw_slot(id: String) -> void:
 	_draw_icon(String(lt["icon"]), cp + Vector2(0, -24), col)
 	_text(cp + Vector2(0, 8), String(lt["name"]), 15, col.lightened(0.15), true)
 	_text(cp + Vector2(0, 28), "%d / %d" % [lv, Game.LANTERN_MAX], 14, Color(0.9, 0.92, 0.96), false)
-	# 단계 알갱이 10개
+	# 단계 알갱이 20개 (10개씩 두 줄)
 	var w := 4.6
-	var x0 := cp.x - w * 4.5 - 0.0
+	var x0 := cp.x - w * 4.5
 	for i in Game.LANTERN_MAX:
-		var dp := Vector2(x0 + float(i) * w, cp.y + 40.0)
-		# 4단계부터(영혼 구슬 필요) 알갱이는 조금 크게
+		var dp := Vector2(x0 + float(i % 10) * w, cp.y + 40.0 + float(i / 10) * 5.0)
+		# 영혼 구슬이 드는 단계의 알갱이는 조금 크게
 		draw_circle(dp, 1.5 if i + 1 < Game.ORB_FROM else 1.9, Color(col.r, col.g, col.b, 0.95) if i < lv else (Color(0.78, 0.6, 1.0, 0.3) if i + 1 >= Game.ORB_FROM else Color(1, 1, 1, 0.16)))
 
 ## 얇은 선 아이콘 (두 칼·불꽃·방패·하트)
