@@ -1836,6 +1836,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			attack_target = null
 			pending_interact = {}
 		KEY_B, KEY_I, KEY_TAB: hud.show_inventory()
+		KEY_U: hud.show_equipment()
 		KEY_F1: hud.show_guide = not hud.show_guide
 		KEY_K: hud.show_job_skills()
 		KEY_L: hud.show_lantern("", true)   # 소울 랜턴 보기 (강화는 모르칸에게서만)
@@ -4112,4 +4113,34 @@ func _invwtest() -> void:
 		await _wait(0.3)
 		print("T inv width none=", w0, " sel=", hud.modal.get_child(0).size.x)
 		await _shot("w_sel_%d" % int(it["rarity"]))
+	# 가방(I) · 장비(U) 따로 열기
+	hud.close_modal()
+	hud.show_inventory()
+	await _wait(0.3)
+	print("T bag only: eq=", hud.inv_eq, " bag=", hud.inv_bag, " w=", hud.modal.get_child(0).size.x)
+	await _shot("w_bag")
+	hud._select_item(int(r2["uid"]), "bag")
+	await _wait(0.3)
+	await _shot("w_bag_sel")
+	hud.close_modal()
+	hud.show_equipment()
+	await _wait(0.3)
+	print("T equip only: eq=", hud.inv_eq, " bag=", hud.inv_bag, " w=", hud.modal.get_child(0).size.x)
+	await _shot("w_equip")
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_I
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _wait(0.4)
+	print("T both: eq=", hud.inv_eq, " bag=", hud.inv_bag, " w=", hud.modal.get_child(0).size.x)
+	await _shot("w_both")
+	var ev2 := InputEventKey.new()
+	ev2.physical_keycode = KEY_U
+	ev2.pressed = true
+	Input.parse_input_event(ev2)
+	await _wait(0.4)
+	print("T after U: eq=", hud.inv_eq, " bag=", hud.inv_bag, " modal=", hud.modal != null)
+	Input.parse_input_event(ev)
+	await _wait(0.4)
+	print("T after I: modal=", hud.modal != null)
 	get_tree().quit()

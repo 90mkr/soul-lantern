@@ -24,6 +24,7 @@ var btn_touch: Dictionary = {}     # 터치 번호 → 단추 이름
 var logs: Array = []               # {text, color, t}
 var modal: Control = null
 var btn_bag: Button
+var btn_equip: Button
 var btn_auto: Button
 var btn_return: Button
 var btn_prompt: Button
@@ -59,6 +60,7 @@ func _ready() -> void:
 	btn_menu = _top_button("메뉴", show_menu)
 	show_guide = bool(Game.settings.get("guide", true))
 	btn_bag = _top_button("가방", show_inventory)
+	btn_equip = _top_button("장비", show_equipment)
 	btn_auto = _top_button("자동 사냥", _toggle_auto)
 	btn_return = _top_button("귀환", _ask_return)
 	btn_map = _top_button("지도", toggle_map)
@@ -86,6 +88,7 @@ func _ready() -> void:
 	if pc_mode:
 		btn_map.custom_minimum_size.x = 104
 		btn_bag.custom_minimum_size.x = 116
+		btn_equip.custom_minimum_size.x = 116
 		btn_auto.custom_minimum_size.x = 136
 	btn_prompt = Button.new()
 	btn_prompt.add_theme_font_override("font", font_b)
@@ -580,8 +583,19 @@ func _input(event: InputEvent) -> void:
 			close_modal()
 			get_viewport().set_input_as_handled()
 			return
-		if modal != null and modal_kind == "inventory" and (kc == KEY_B or kc == KEY_I or kc == KEY_TAB):
-			close_modal()
+		if modal != null and modal_kind == "inventory" and (kc == KEY_B or kc == KEY_I or kc == KEY_TAB or kc == KEY_U):
+			# (12-02 팀장님) 가방 창 I · 장비 창 U 따로: 열려 있는 쪽 키를 누르면 그 창만 닫히고, 다른 쪽 키를 누르면 옆에 함께 열린다
+			if inv_mode == "char":
+				if kc == KEY_U:
+					inv_eq = not inv_eq
+				else:
+					inv_bag = not inv_bag
+				if inv_eq or inv_bag:
+					_show_inv()
+				else:
+					close_modal()
+			elif kc != KEY_U:
+				close_modal()
 			get_viewport().set_input_as_handled()
 			return
 		if modal != null and modal_kind == "inventory" and (kc == KEY_R or kc == KEY_E or kc == KEY_Q):
@@ -612,7 +626,7 @@ func _input(event: InputEvent) -> void:
 					btn_touch[e.index] = bname
 					_press(bname)
 					return
-			for rb: Button in [btn_menu, btn_bag, btn_auto, btn_return, btn_prompt, btn_perk, btn_map]:
+			for rb: Button in [btn_menu, btn_bag, btn_equip, btn_auto, btn_return, btn_prompt, btn_perk, btn_map]:
 				if rb.visible and rb.get_global_rect().grow(6).has_point(e.position):
 					return
 			if pc_mode:
@@ -712,6 +726,7 @@ func _proc_body(delta: float) -> void:
 		var pk2 := 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.008)
 		btn_perk.modulate = Color(1, 1, 1, pk2)
 	btn_bag.visible = playing and modal == null
+	btn_equip.visible = btn_bag.visible
 	btn_menu.visible = playing and modal == null
 	btn_auto.visible = false   # 탈출형으로 바뀌며 자동 사냥은 뺐다
 	btn_return.visible = false # 귀환 주문서 대신 탈출구로 나간다
@@ -719,7 +734,8 @@ func _proc_body(delta: float) -> void:
 		btn_auto.text = "자동 켜짐" if main.auto_hunt else "자동 사냥"
 		if pc_mode:
 			btn_auto.text += "  T"
-			btn_bag.text = "가방  B"
+			btn_bag.text = "가방  I"
+			btn_equip.text = "장비  U"
 		btn_map.visible = playing and modal == null and main.view_on
 		if pc_mode:
 			btn_map.text = "지도  M"
@@ -729,7 +745,7 @@ func _proc_body(delta: float) -> void:
 		if map_open:
 			map_view.queue_redraw()
 		var x := size.x - 20.0
-		for b: Button in [btn_menu, btn_bag, btn_map, btn_return, btn_auto]:
+		for b: Button in [btn_menu, btn_bag, btn_equip, btn_map, btn_return, btn_auto]:
 			if b.visible:
 				b.size = b.custom_minimum_size
 				x -= b.size.x
@@ -2411,7 +2427,15 @@ func _find_sel() -> Dictionary:
 				return eq[k]
 	return {}
 
-func show_inventory(stash := false) -> void:
+var inv_eq := false    # 장비 창(U)이 열려 있나
+var inv_bag := true    # 가방 창(I)이 열려 있나
+## 장비 창 (U): 장비·룬 판·능력치만. 가방(I)과 따로 열고, 둘 다 열면 나란히 보인다
+func show_equipment() -> void:
+	show_inventory(false, true)
+
+func show_inventory(stash := false, equip := false) -> void:
+	inv_eq = equip
+	inv_bag = not equip
 	inv_mode = "stash" if stash else "char"
 	inv_stash = stash
 	_show_inv()
@@ -2441,7 +2465,7 @@ func _show_inv() -> void:
 	root.add_child(head)
 	var hname := String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"))
 	var t1 := Label.new()
-	t1.text = "레벨 %d  %s" % [Game.level(), hname] if inv_mode == "char" else ("창고" if inv_mode == "stash" else ("상인에게 팔기" if inv_mode == "sell" else String(Zone.CHEST_NAMES[loot_tier])))
+	t1.text = ("가방" if not inv_eq else "레벨 %d  %s" % [Game.level(), hname]) if inv_mode == "char" else ("창고" if inv_mode == "stash" else ("상인에게 팔기" if inv_mode == "sell" else String(Zone.CHEST_NAMES[loot_tier])))
 	t1.add_theme_font_override("font", font_b)
 	t1.add_theme_font_size_override("font_size", 24)
 	head.add_child(t1)
@@ -2483,7 +2507,7 @@ func _show_inv() -> void:
 		body.add_child(_grid_view("상자 속", "loot", 330.0, "모두 담기 [F]" if pc_mode else "모두 담기", _take_all))
 	elif inv_mode == "sell":
 		pass   # 미궁 떠돌이 상인: 가방만 보여 준다 (창고는 못 씀, 창이 화면을 넘지 않게)
-	else:
+	elif inv_eq:
 		var lp := PanelContainer.new()
 		lp.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 14))
 		var lv := VBoxContainer.new()
@@ -2580,7 +2604,8 @@ func _show_inv() -> void:
 			sl2.add_child(a2)
 			stats.add_child(sp)
 		body.add_child(lp)
-	body.add_child(_grid_view("가방  (쓰러지면 잃음)" if Game.in_raid() else "가방  (출격 때 들고 감)", "bag", grid_h))
+	if inv_mode != "char" or inv_bag:
+		body.add_child(_grid_view("가방  (쓰러지면 잃음)" if Game.in_raid() else "가방  (출격 때 들고 감)", "bag", grid_h))
 	if inv_mode == "sell":
 		var vr := HBoxContainer.new()
 		vr.add_theme_constant_override("separation", 10)
@@ -2619,6 +2644,13 @@ func _show_inv() -> void:
 	# 긴 설명이 창을 옆으로 밀어 넓히지 않게 (가방 오른쪽에 빈 자리가 생기던 버그): 창 너비 안에서 줄을 바꾼다
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	fr.add_child(detail)
+	# (12-02 팀장님) PC는 올려 보면 설명 창이 뜨므로 아래 설명 글을 뺀다. 고른 물건의 단추만 오른쪽에 남는다 (터치는 그대로)
+	var no_desc: bool = pc_mode and inv_mode != "sell"
+	if no_desc:
+		detail.visible = false
+		var fsp := Control.new()
+		fsp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fr.add_child(fsp)
 	if sel.is_empty() and inv_mode == "sell":
 		detail.text = "팔 물건을 아래 「일괄 판매」 칸으로 끌어다 놓고(우클릭·두 번 누르기도 됨) 「모두 판매」를 누르세요.\n창을 닫으면 팔지 않은 물건은 가방으로 돌아갑니다."
 		detail.add_theme_color_override("font_color", C_DIM)
@@ -2679,6 +2711,8 @@ func _show_inv() -> void:
 			"equip":
 				fr.add_child(_btn("벗기", _inv_act.bind("unequip"), 90))
 	detail.text = _keep_words(detail.text)
+	if no_desc and fr.get_child_count() <= 2:
+		foot.visible = false   # 단추도 없으면 아래 띠 자체를 숨긴다
 	for fc: Node in fr.get_children():
 		if fc is Button:
 			(fc as Button).size_flags_vertical = Control.SIZE_SHRINK_CENTER   # 설명이 여러 줄이어도 단추는 늘어나지 않게
@@ -2768,7 +2802,8 @@ func show_menu() -> void:
 	var pv := _panel("메뉴", 380)
 	var vb: VBoxContainer = pv[1]
 	vb.add_child(_btn("계속하기", close_modal))
-	vb.add_child(_btn("가방", show_inventory))
+	vb.add_child(_btn("가방%s" % ("   I" if pc_mode else ""), show_inventory))
+	vb.add_child(_btn("장비%s" % ("   U" if pc_mode else ""), show_equipment))
 	vb.add_child(_btn("능력 (포인트 %d)" % Game.skill_points(), show_skills))
 	vb.add_child(_btn("직업 기술 설명%s" % ("   K" if pc_mode else ""), show_job_skills))
 	vb.add_child(_btn("전체 화면 끄기   Alt+Enter" if fs_is() else "전체 화면   Alt+Enter", func() -> void:
