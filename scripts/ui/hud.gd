@@ -1774,7 +1774,7 @@ func _recipe_list(big := false) -> Control:
 	hd.add_theme_color_override("font_color", Color(0.8, 0.74, 0.95, 0.75))
 	v.add_child(hd)
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(214, 104) if not big else Vector2(430, 408)
+	sc.custom_minimum_size = Vector2(214, 104) if not big else Vector2(430, 456)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
 	var lv := VBoxContainer.new()
@@ -2153,16 +2153,6 @@ func _grid_canvas(src: String) -> Control:
 	var line := Color(0.3, 0.285, 0.26) if src != "rune" else Color(0.36, 0.3, 0.48)
 	var cell_sb: StyleBox = _grid_cell_box(C_SLOT_EMPTY if src != "rune" else Color(0.13, 0.115, 0.17), line)
 	var cell_hv: StyleBox = _grid_cell_box(Color(0.22, 0.21, 0.19), line)
-	var sock := Art.tex("ui/inv_socket") if (src == "rune" and inv_mode == "char") else null
-	if sock:
-		# 가죽 판 위 룬 판(가방·장비 화면): 칸마다 놋쇠 테 달린 룬 고리 그림
-		var st := StyleBoxTexture.new()
-		st.texture = sock
-		cell_sb = st
-		var sh := StyleBoxTexture.new()
-		sh.texture = sock
-		sh.modulate_color = Color(1.25, 1.2, 1.1)
-		cell_hv = sh
 	for y in dims.y:
 		for x in dims.x:
 			var cb := Button.new()
@@ -2866,7 +2856,7 @@ func _inv_foot(eq: Dictionary, in_home: bool) -> PanelContainer:
 	return foot
 
 # ───────── 가방·장비 창 개편 (12-02 팀장님 가안 B): 검은 창 없이, 펼친 가죽 두루마리(장비) + 가방 그림(인벤토리) ─────────
-const INV_ROLL := Vector2(600, 600)
+const INV_ROLL := Vector2(600, 650)
 const C_LEATHER_TXT := Color(0.9, 0.78, 0.58)
 const C_LEATHER_DIM := Color(0.66, 0.55, 0.42)
 const C_BRASS_TXT := Color(0.2, 0.13, 0.06)
@@ -2975,7 +2965,7 @@ func _show_inv_b() -> void:
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 6)
 	lv.position = Vector2(116, 34)
-	lv.size = Vector2(450, 530)
+	lv.size = Vector2(450, 582)
 	roll.add_child(lv)
 	var hname := String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"))
 	var head := HBoxContainer.new()
@@ -3069,9 +3059,30 @@ func _show_inv_b() -> void:
 		rb.add_theme_stylebox_override(stn4, _box(Color(0.2, 0.13, 0.09, 0.9) if stn4 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 6, Color(1.0, 0.82, 0.45) if can_n > 0 else Color(0.62, 0.45, 0.28), 8))
 	rb.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5) if can_n > 0 else C_LEATHER_TXT)
 	crow.add_child(rb)
+	# (12-02 16:47 팀장님) 룬 고리 없이, 8칸 전체를 룬 판 테두리(룬이 새겨진 황혼석 판)로 감싼다
 	var rwrap := CenterContainer.new()
 	lv.add_child(rwrap)
-	rwrap.add_child(_grid_canvas("rune"))
+	var rb_k := 0.2
+	var rb_in := Vector2(4.0 * CELL, 2.0 * CELL)
+	var rb_m := Vector4(141, 150, 138, 163)   # 그림 테두리 두께 (왼·위·오른·아래, 원본 1288×680)
+	var rboard := Control.new()
+	rboard.custom_minimum_size = rb_in + Vector2(rb_m.x + rb_m.z, rb_m.y + rb_m.w) * rb_k
+	rwrap.add_child(rboard)
+	var rtex := Art.tex("ui/inv_runeboard")
+	if rtex:
+		var np := NinePatchRect.new()
+		np.texture = rtex
+		np.patch_margin_left = int(rb_m.x)
+		np.patch_margin_top = int(rb_m.y)
+		np.patch_margin_right = int(rb_m.z)
+		np.patch_margin_bottom = int(rb_m.w)
+		np.size = rboard.custom_minimum_size / rb_k
+		np.scale = Vector2(rb_k, rb_k)
+		np.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rboard.add_child(np)
+	var rgrid := _grid_canvas("rune")
+	rgrid.position = Vector2(rb_m.x, rb_m.y) * rb_k
+	rboard.add_child(rgrid)
 	var rparts: Array[String] = []
 	for rk: String in ItemDB.RUNE_STATS:
 		var rv := Game.rune_sum(rk) + Game.recipe_bonus(rk)
@@ -3121,7 +3132,7 @@ func _show_inv_b() -> void:
 		var rv2 := VBoxContainer.new()
 		rv2.add_theme_constant_override("separation", 8)
 		rv2.position = Vector2(116, 34)
-		rv2.size = Vector2(450, 530)
+		rv2.size = Vector2(450, 582)
 		roll.add_child(rv2)
 		var rh := HBoxContainer.new()
 		rv2.add_child(rh)
