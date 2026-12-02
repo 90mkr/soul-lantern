@@ -99,6 +99,8 @@ func _ready() -> void:
 		_invbtest()
 	elif OS.get_cmdline_user_args().has("--frosttest"):
 		_frosttest()
+	elif OS.get_cmdline_user_args().has("--shopchesttest"):
+		_shopchesttest()
 	elif OS.get_cmdline_user_args().has("--selltest"):
 		_selltest()
 
@@ -4539,4 +4541,46 @@ func _selltest() -> void:
 	await _shot("sell_all_ask")
 	await _click_box_btn(0)
 	print("T sell_all confirm gold_up=", int(Game.p["gold"]) > g0, " left=", Game.sell_items.size())
+	get_tree().quit()
+
+
+## 상점·상자 창 미리보기 점검 (12-02): 잡화점 · 판매 · 상자 3등급 · 떠돌이 상인
+func _shopchesttest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	var eq: Dictionary = Game.p["equip"]
+	eq["bag"] = ItemDB.make("bag_raider", 0, 1, Game.next_uid())
+	Game._place("bag", ItemDB.make_gear("boots", 1, 4, Game.next_uid()))
+	Game._place("bag", ItemDB.make_rune("rune_yeong", 2, Game.next_uid()))
+	Game._place("bag", ItemDB.random_junk(Game.next_uid()))
+	Game.p["gold"] = 1280
+	hud.show_shop()
+	await _wait(0.5)
+	await _shot("s1_shop")
+	hud._shop_sell_open()
+	await _wait(0.5)
+	await _shot("s2_sell")
+	hud.close_modal()
+	start_raid("dungeon")
+	await _wait(0.4)
+	hud.close_modal()
+	for t in [0, 1, 2]:
+		hud.show_loot(roll_chest(player.position, t), t)
+		await _wait(0.5)
+		await _shot("c%d_loot" % (t + 1))
+		if t == 2 and Game.loot.size() > 0:
+			hud._select_item(int(Game.loot[0]["uid"]), "loot")
+			await _wait(0.4)
+			await _shot("c4_loot_sel")
+		hud.close_modal()
+	Game.raid["special"] = "shop"
+	enter_special()
+	await _wait(0.8)
+	hud.show_deep_shop(zone as SpecialZone)
+	await _wait(0.5)
+	await _shot("s3_deepshop")
 	get_tree().quit()
