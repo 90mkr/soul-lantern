@@ -4388,23 +4388,21 @@ func show_lantern(flash_id := "", view_only := false) -> void:
 	led.size = LV_LEDGER
 	win.add_child(led)
 	led.add_child(_tex_rect("ui/soul_ledger", LV_LEDGER))
-	var tag := _leather_tag("", 140.0, "소울 랜턴" if view_only else "영혼 제련소")
-	tag.position = Vector2(LV_ALTAR + LV_GAP - 62.0, 26)
-	tag.rotation = deg_to_rad(-8.0)
-	win.add_child(tag)
+	# (12-02 19:55 팀장님: 「저기 이름표는 쓰지 말자, 다른 걸로」) 기울어진 가죽 이름표 삭제
+	# → 장부 첫 줄: 왼쪽에 창 이름(금박 글자), 오른쪽에 가진 영혼 재료
 	var sv := VBoxContainer.new()
 	sv.position = Vector2(22, 68)
 	sv.size = Vector2(LV_LEDGER.x - 44.0, 432)
 	sv.add_theme_constant_override("separation", 7)
 	led.add_child(sv)
-	sv.add_child(_lv_wallet())
+	sv.add_child(_lv_head("소울 랜턴" if view_only else "영혼 제련소"))
 	if soul_page:
 		_lv_soul_page(sv)
 	else:
 		_lv_part_page(sv, id, is_core, lv, mx, nd, enough, nm, lt)
-	# 창 윗부분(장부 쇠 막대 · 꼬리표)을 잡고 끌면 창이 움직인다 (PC만)
+	# 창 윗부분(장부 쇠 막대)을 잡고 끌면 창이 움직인다 (PC만)
 	if pc_mode:
-		for gr2: Rect2 in [Rect2(LV_ALTAR + LV_GAP, 0, LV_LEDGER.x - 36.0, 60), Rect2(LV_ALTAR + LV_GAP - 62.0, 4, 100, 60)]:
+		for gr2: Rect2 in [Rect2(LV_ALTAR + LV_GAP, 0, LV_LEDGER.x - 36.0, 60)]:
 			var g := Control.new()
 			g.position = gr2.position
 			g.size = gr2.size
@@ -4743,15 +4741,35 @@ func _lv_icon(key: String, px: float) -> TextureRect:
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return ic
 
-## 가진 것 한 줄: 영혼 · 중형 · 대형 · 구슬 (그림 + 수)
+## 장부 첫 줄: 왼쪽에 창 이름(가죽에 찍은 금박 글자), 오른쪽에 가진 영혼 재료
+func _lv_head(title: String) -> Control:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 0)
+	var t := _lv_lab(title, 16, C_LV_GOLD, false, false)
+	var fv := FontVariation.new()
+	fv.base_font = font_b
+	fv.spacing_glyph = 1
+	t.add_theme_font_override("font", fv)
+	t.add_theme_color_override("font_shadow_color", Color(0.06, 0.035, 0.02, 0.9))
+	t.add_theme_constant_override("shadow_offset_x", 0)
+	t.add_theme_constant_override("shadow_offset_y", 1)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(t)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(sp)
+	hb.add_child(_lv_wallet())
+	return hb
+
+## 가진 것: 영혼 · 중형 · 대형 · 구슬 (그림 + 수) — 수 길이만큼만 자리를 쓴다
 func _lv_wallet() -> Control:
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 4)
+	hb.add_theme_constant_override("separation", 10)
 	var have := {"souls": Game.souls(), "mid": Game.soul_mid(), "big": Game.soul_big(), "orb": Game.orbs()}
 	for nk: Array in LV_NEED:
 		var one := HBoxContainer.new()
 		one.add_theme_constant_override("separation", 3)
-		one.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		one.tooltip_text = "가진 %s" % String(nk[1])
 		one.mouse_filter = Control.MOUSE_FILTER_PASS
 		one.add_child(_lv_icon(String(nk[2]), 22))
