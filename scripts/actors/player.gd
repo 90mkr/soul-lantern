@@ -17,7 +17,7 @@ var zone: Zone
 var vis: Humanoid
 var light: OmniLight3D
 
-var intent := {"move": Vector2.ZERO, "attack": false, "block": false, "skill": -1, "awaken": false, "potion": false, "aim": Vector3.ZERO, "aim_atk": Vector3.ZERO}
+var intent := {"move": Vector2.ZERO, "attack": false, "block": false, "skill": -1, "awaken": false, "potion": false, "aim": Vector3.ZERO, "aim_atk": Vector3.ZERO, "aim_pt": Vector3.ZERO, "aim_pt_ok": false}
 var facing := Vector3(0, 0, 1)
 var atk_cd := 0.0
 var lock_t := 0.0
@@ -39,6 +39,34 @@ var combo_t := 0.0
 var lunge := Vector3.ZERO
 var pending: Array = []   # 예약된 타격 {t, fn}
 var waves: Array = []     # 검기 {node, dir, t, hit}
+var kit: MageKit = null   # 마법사 전용 기술 (마법사일 때만)
+
+func is_mage() -> bool:
+	return String(Game.p.get("hero", "knight")) == "mage"
+
+## 지금 영웅의 기술 4개 (마법사만 따로)
+func skill_list() -> Array:
+	return MageKit.SKILLS if is_mage() else SKILLS
+
+## 기술 단추 그림 (마법사 그림은 아직 없어 글자로 보인다)
+func skill_icon(i: int) -> Texture2D:
+	return Art.tex("icons/mage_skill_%d" % i) if is_mage() else Art.tex("icons/skill_%d" % i)
+
+## 공격하러 다가가는 거리 (마법사는 멀리서 쏜다)
+func reach() -> float:
+	return MageKit.BASIC_RANGE - 0.7 if is_mage() else 1.55
+
+## 자동 사냥: 이 기술을 지금 써도 되나
+func auto_skill_ok(i: int, dist: float) -> bool:
+	if skill_cd[i] > 0.0:
+		return false
+	if is_mage():
+		match i:
+			0: return dist <= MageKit.Q_RANGE - 1.0
+			1: return dist <= MageKit.W_RANGE - 0.5
+			2: return dist < 1.6   # 붙으면 빠져나간다
+			3: return dist <= MageKit.R_RANGE - 1.0
+	return i != 1 or dist > 0.8
 
 func setup(m: Node) -> void:
 	main = m
@@ -142,6 +170,13 @@ func _proc_body(delta: float) -> void:
 			pending.erase(e)
 			(e["fn"] as Callable).call()
 	_update_waves(delta)
+	if is_mage():
+		if kit == null:
+			kit = MageKit.new(self)
+		kit.update(delta)
+	elif kit:
+		kit.clear()
+		kit = null
 
 	if bool(intent["potion"]):
 		intent["potion"] = false
@@ -244,6 +279,9 @@ const COMBO_LOCK := [0.15, 0.13, 0.27]    # 그동안 못 움직이는 시간
 var atk_buffer := 0.0
 
 func _basic_attack() -> void:
+	if is_mage() and kit:
+		kit.basic()
+		return
 	_aim(true)
 	var chain := combo_t > 0.0   # 앞 타가 끝나기 전에 이어 치는가 (3타 뒤 다시 1타로 넘어갈 때도)
 	if combo_t <= 0.0:
@@ -282,10 +320,13 @@ func _hit_basic(f: Vector3, step: int) -> void:
 		_fire_wave(f)
 
 func _use_skill(i: int) -> void:
-	skill_cd[i] = float(SKILLS[i]["cd"]) * Game.cd_mult()
+	skill_cd[i] = float(skill_list()[i]["cd"]) * Game.cd_mult()
 	var em := _emp_mult()
 	var was_emp := empower
 	empower = false
+	if is_mage() and kit:
+		kit.skill(i, em, was_emp)
+		return
 	_aim()
 	var f := facing
 	match i:
@@ -351,19 +392,22 @@ func _try_awaken() -> void:
 		invuln = 0.6
 		main.sfx.play("awaken")
 		main.hitstop(0.12)
-		main.fx_ring(position, 5.0, Color(0.5, 0.8, 1.0, 0.7), 0.5)
+		main.fx_ring(position, 5.0, Color(0.67, 0.46, 1.0, 0.7) if is_mage() else Color(0.5, 0.8, 1.0, 0.7), 0.5)
 		main.add_shake(0.3)
 		main.hit_circle(position, 4.0, 0.8, 0.8, 6.0)
-		Game.message.emit("검신 각성! 10초 동안 모든 공격이 검기를 날립니다.", Color(0.55, 0.85, 1.0))
+		if is_mage():
+			Game.message.emit("황혼의 룬 해방! 10초 동안 모든 기술이 강화되고 평타가 세 갈래로 날아갑니다.", Color(0.78, 0.66, 1.0))
+		else:
+			Game.message.emit("검신 각성! 10초 동안 모든 공격이 검기를 날립니다.", Color(0.55, 0.85, 1.0))
 		refresh_light()
 	elif orbs >= 1.0 and not empower:
 		orbs -= 1.0
 		empower = true
 		main.sfx.play("empower")
-		main.add_floater(position + Vector3(0, 1.9, 0), "다음 기술 강화", Color(0.55, 0.85, 1.0), false)
+		main.add_floater(position + Vector3(0, 1.9, 0), "다음 기술 강화", Color(0.78, 0.66, 1.0) if is_mage() else Color(0.55, 0.85, 1.0), false)
 
 func _awaken_finish() -> void:
-	main.fx_ring(position, 4.8, Color(0.6, 0.85, 1.0, 0.8), 0.45)
+	main.fx_ring(position, 4.8, Color(0.72, 0.55, 1.0, 0.8) if is_mage() else Color(0.6, 0.85, 1.0, 0.8), 0.45)
 	main.add_shake(0.4)
 	main.sfx.play("slam", -2.0, 1.3)
 	main.hit_circle(position, 4.8, 3.0, 0.5, 8.0)
@@ -526,6 +570,8 @@ func reset_state() -> void:
 	bog = 0.0
 	vis.revive()
 	pending.clear()
+	if kit:
+		kit.clear()
 	for w: Dictionary in waves:
 		if is_instance_valid(w["node"]):
 			(w["node"] as Node).queue_free()

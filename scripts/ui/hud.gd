@@ -1004,9 +1004,10 @@ func _draw_buttons(p: Player) -> void:
 	_round_btn(ab[0], ab[1], "공격", attack_held, Color(0.9, 0.92, 0.96, 0.9), 24)
 	for i in 4:
 		var sb: Array = bs["s%d" % i]
-		var cdk := p.skill_cd[i] / float(Player.SKILLS[i]["cd"])
+		var sks := p.skill_list()
+		var cdk := p.skill_cd[i] / float(sks[i]["cd"])
 		var ring := Color(1.0, 0.82, 0.45, 0.9) if p.empower else Color(0.6, 0.7, 0.85, 0.9)
-		_round_btn(sb[0], sb[1], String(Player.SKILLS[i]["name"]) if cdk <= 0.0 else "", false, ring, 14, Art.tex("icons/skill_%d" % i))
+		_round_btn(sb[0], sb[1], String(sks[i]["name"]) if cdk <= 0.0 else "", false, ring, 14 if not p.is_mage() else 12, p.skill_icon(i))
 		if cdk > 0.0:
 			_pie(sb[0], float(sb[1]) - 1.0, cdk, Color(0, 0, 0, 0.62))
 			_txt(Vector2(sb[0]) + Vector2(0, 9), "%.0f" % ceilf(p.skill_cd[i]), 24, Color(1, 1, 1), 1, true, 4)
@@ -1027,7 +1028,7 @@ func _draw_buttons(p: Player) -> void:
 	var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
 	if ready:
 		draw_circle(wb[0], float(wb[1]) + 6.0, Color(0.4, 0.75, 1.0, 0.25 + 0.25 * glow))
-	_round_btn(wb[0], wb[1], "각성" if ready or p.orbs < 1.0 else "강화", false, C_BLUE if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17, Art.tex("icons/skill_awaken"))
+	_round_btn(wb[0], wb[1], ("해방" if p.is_mage() else "각성") if ready or p.orbs < 1.0 else "강화", false, C_BLUE if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17, Art.tex("icons/skill_awaken"))
 	if p.orbs < 1.0 and Art.tex("icons/skill_awaken"):
 		draw_circle(wb[0], float(wb[1]) - 3.0, Color(0, 0, 0, 0.5))
 	for i in 3:
@@ -1035,8 +1036,8 @@ func _draw_buttons(p: Player) -> void:
 		draw_circle(oc, 10, Color(0.04, 0.06, 0.09, 0.85))
 		var fill := clampf(p.orbs - float(i), 0.0, 1.0)
 		if fill > 0.0:
-			draw_circle(oc, 9.0 * sqrt(fill), Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
-		draw_arc(oc, 10, 0, TAU, 20, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
+			draw_circle(oc, 9.0 * sqrt(fill), Color(0.67, 0.46, 1.0, 0.55 + 0.45 * fill) if p.is_mage() else Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
+		draw_arc(oc, 10, 0, TAU, 20, Color(0.78, 0.66, 1.0, 0.9) if p.is_mage() else Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
 	if pc_mode:
 		var keys := {"attack": "A", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "awaken": "D", "potion": "1"}
 		for bn: String in keys:
@@ -3749,16 +3750,28 @@ func show_job_skills() -> void:
 		["", "A · 클릭", "기본 공격", "", "3번 이어 치는 연속 베기. 세 번째는 크게 내려쳐 1.7배 피해를 주고 잠깐 기절시킨다.\n맞힐 때마다 검기 구슬이 조금씩 찬다."],
 	]
 	var keys := ["Q", "W", "E", "R"]
-	var long := [
+	var long: Array = [
 		"앞쪽을 크게 베어 2배 피해. 맞은 적은 잠깐 기절한다.",
 		"앞으로 돌진하며 부딪친 적을 기절시킨다. 돌진하는 동안은 맞지 않는다.",
 		"제자리에서 한 바퀴 베어 주변 모든 적에게 1.5배 피해.",
 		"6초 동안 공격력 +30%. 외치는 순간 주변 적을 밀쳐 낸다.",
 	]
+	if p.is_mage():   # 마법사 전용 기술 (황혼의 룬 술사)
+		rows[0] = ["", "A · 클릭", "기본 공격", "", "손끝에서 작은 룬 조각을 쏜다. 사거리 7.5 · 1.0 / 1.0 / 1.4배.\n맞힐 때마다 황혼의 룬이 조금씩 찬다."]
+		long = [
+			"룬 파편 3개를 차례로 쏜다. 하나에 0.8배 · 사거리 10.\n낙인 있는 적을 맞히면 낙인이 터지며(1.2배) 주변 낙인으로 튄다.",
+			"룬 구체를 던져 0.8배 + 낙인 6초. 3.2 안의 적에게 낙인이 번진다.\n이미 낙인이 있었으면 5.5까지 번지고 번질 때 0.4배.",
+			"마우스 쪽으로 8까지 순간이동(벽은 못 넘음).\n지나간 길이 찢어지며 길 위의 적에게 균열 피해 1.2배.",
+			"땅에 마법진(반지름 4.2)이 열리고 1초 뒤 빛기둥.\n3.5배 · 기절 0.8초. 안의 낙인은 전부 터진다(+1.2배).",
+		]
+	var sks := p.skill_list()
 	for i in 4:
-		rows.append(["icons/skill_%d" % i, keys[i], String(Player.SKILLS[i]["name"]), "재사용 %.1f초" % (float(Player.SKILLS[i]["cd"]) * haste), long[i]])
+		rows.append([("icons/mage_skill_%d" if p.is_mage() else "icons/skill_%d") % i, keys[i], String(sks[i]["name"]), "재사용 %.1f초" % (float(sks[i]["cd"]) * haste), long[i]])
 
-	rows.append(["icons/skill_awaken", "D", "검기 구슬 · 검신 각성", "구슬 %d / 3" % int(p.orbs), "구슬 1개: 다음 기술 하나가 1.5배로 강해진다.\n구슬 3개: 「검신 각성」 10초 — 공격력 +30%, 모든 공격이 검기를 날리고, 끝날 때 크게 폭발한다."])
+	if p.is_mage():
+		rows.append(["icons/skill_awaken", "D", "황혼의 룬 · 룬 해방", "룬 %d / 3" % int(p.orbs), "기술을 맞히면 룬 조각이 차서 몸 둘레를 돈다(최대 3개).\n룬 1개: 다음 기술 하나가 1.5배로 강해진다(룬 파편 5개·관통, 범위 넓어짐).\n룬 3개: 「황혼의 룬 해방」 10초 — 공격력 +30%, 모든 기술 강화, 평타가 세 갈래로."])
+	else:
+		rows.append(["icons/skill_awaken", "D", "검기 구슬 · 검신 각성", "구슬 %d / 3" % int(p.orbs), "구슬 1개: 다음 기술 하나가 1.5배로 강해진다.\n구슬 3개: 「검신 각성」 10초 — 공격력 +30%, 모든 공격이 검기를 날리고, 끝날 때 크게 폭발한다."])
 	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다. 대기 60초.\n한 층에서 2개째부터 물약 중독: 단계마다 최대 생명 -5%%, 받는 치유 -15%%. 층을 내려가면 풀린다." % int(roundf(45.0 + Game.skill_val("herb")))])
 	var grid := GridContainer.new()   # 두 줄로 놓아 한 화면에 다 들어오게
 	grid.columns = 2

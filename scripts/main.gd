@@ -123,6 +123,8 @@ func _ready() -> void:
 		_audiotest()
 	elif OS.get_cmdline_user_args().has("--introtest"):
 		_introtest()
+	elif OS.get_cmdline_user_args().has("--magetest"):
+		_magetest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -2031,6 +2033,7 @@ func _update_intent() -> void:
 	var it: Dictionary = player.intent
 	it["aim"] = Vector3.ZERO
 	it["aim_atk"] = Vector3.ZERO
+	it["aim_pt_ok"] = false
 	if hud.has_modal():
 		it["move"] = Vector2.ZERO
 		it["attack"] = false
@@ -2061,6 +2064,8 @@ func _update_intent() -> void:
 		var to_m := mg - player.position
 		to_m.y = 0
 		var aim := to_m.normalized() if to_m.length() > 0.2 else player.facing
+		it["aim_pt"] = mg   # 마우스가 가리키는 땅 (마법사 순간이동·마법진)
+		it["aim_pt_ok"] = true
 		hover = pick_monster(get_viewport().get_mouse_position())
 		# 누르고 있으면 계속 따라온다
 		var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
@@ -2083,7 +2088,7 @@ func _update_intent() -> void:
 			var d := attack_target.position - player.position
 			d.y = 0
 			var dist := d.length() - attack_target.radius
-			if dist > 1.55:
+			if dist > player.reach() or (player.is_mage() and not zone.line_clear(player.position, attack_target.position, 0.05)):
 				if now - last_repath_ms > 200 or move_path.is_empty():
 					last_repath_ms = now
 					move_path = zone.find_path(player.position, attack_target.position, Player.RADIUS)
@@ -2115,16 +2120,21 @@ func _update_intent() -> void:
 			var d2 := m.position - player.position
 			d2.y = 0
 			var dist2 := d2.length() - m.radius
-			if dist2 > 1.5:
+			if dist2 > player.reach() - 0.05 or (player.is_mage() and not zone.line_clear(player.position, m.position, 0.05)):
 				if now - last_repath_ms > 250 or auto_path.is_empty():
 					last_repath_ms = now
 					auto_path = zone.find_path(player.position, m.position, Player.RADIUS)
 				mv = _follow(auto_path)
 			else:
 				attack = true
-				for i in 4:
-					if player.skill_cd[i] <= 0.0 and (i != 1 or dist2 > 0.8):
+				for i in ([3, 1, 0, 2] if player.is_mage() else [0, 1, 2, 3]):
+					if player.auto_skill_ok(i, dist2):
 						it["skill"] = i
+						if player.is_mage():
+							# 마법진은 적 발밑에, 균열은 적 반대쪽으로
+							it["aim"] = d2.normalized()
+							it["aim_pt"] = m.position if i != 2 else player.position - d2.normalized() * 6.0
+							it["aim_pt_ok"] = true
 						break
 				if player.orbs >= 3.0:
 					it["awaken"] = true
@@ -5860,4 +5870,186 @@ func _introtest() -> void:
 	_audio_expect("쉰 뒤 미궁 곡", music.cur, "dungeon_a")
 	_audio_expect("창 닫은 뒤 게임 진행", str(get_tree().paused), "false")
 	print("T 입장 연출 점검 끝 — ", "모두 정상" if _audio_bad == 0 else "문제 %d건" % _audio_bad)
+	get_tree().quit()
+
+## 마법사 전용 기술(황혼의 룬 술사, 이슈 #30) 점검: 평타·Q·W(낙인 번짐)·E(순간이동·벽)·R(마법진)·D(룬 공전·해방)·기사는 그대로
+func _magetest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "mage", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	dbg_enter_test()
+	await _wait(0.6)
+	hud.close_modal()
+	hud.logs.clear()
+	hud.title_t = 99.0
+	var shots := DisplayServer.get_name() != "headless"
+	player.invuln = 9999.0
+	for m: Monster in zone.monsters.duplicate():
+		m.queue_free()
+	zone.monsters.clear()
+	var c := player.position
+	var dummies: Array = []
+	var spots := [Vector3(5.0, 0, -1.0), Vector3(6.2, 0, 0.8), Vector3(5.6, 0, 2.2), Vector3(7.4, 0, -0.4), Vector3(-3.5, 0, 3.0)]
+	for sp: Vector3 in spots:
+		var m := spawn_monster("skeleton", 3, c + sp, false)
+		m.max_hp = 99999.0
+		m.hp = 99999.0
+		m.stun = 999.0
+		dummies.append(m)
+	var hold := func() -> void:
+		for m: Monster in dummies:
+			if is_instance_valid(m):
+				m.stun = maxf(m.stun, 50.0)
+				m.hp = maxf(m.hp, 50000.0)
+	var hp_sum := func() -> float:
+		var t := 0.0
+		for m: Monster in dummies:
+			t += m.hp if is_instance_valid(m) else 0.0
+		return t
+	await _wait(0.3)
+	print("T mage=", player.is_mage(), " kit=", player.kit != null, " skills=", player.skill_list().map(func(x: Dictionary) -> String: return String(x["name"])), " reach=", player.reach())
+	var target: Monster = dummies[0]
+	var aim_at := func(p: Vector3) -> void:
+		player.intent["aim_pt"] = p
+		player.intent["aim_pt_ok"] = true
+		var d := p - player.position
+		d.y = 0
+		player.intent["aim"] = d.normalized()
+	# 평타 3번
+	var h0: float = hp_sum.call()
+	for k in 3:
+		player.atk_cd = 0.0
+		player.lock_t = 0.0
+		player.combo_t = 1.0 if k > 0 else 0.0
+		aim_at.call(target.position)
+		player._basic_attack()
+		await _wait(0.45)
+	await _wait(0.4)
+	print("T basic dmg=", int(h0 - float(hp_sum.call())), " orbs=", snappedf(player.orbs, 0.01), " bolts_left=", player.kit.bolts.size())
+	# W: 낙인 + 번짐
+	hold.call()
+	player.orbs = 0.0
+	h0 = hp_sum.call()
+	aim_at.call(target.position)
+	player.skill_cd[1] = 0.0
+	player._use_skill(1)
+	await _wait(0.32)
+	if shots:
+		await _shot("mage_w")
+	await _wait(0.5)
+	print("T W dmg=", int(h0 - float(hp_sum.call())), " marks=", player.kit.marks.size(), " orbs=", snappedf(player.orbs, 0.01))
+	# Q: 낙인 터뜨리기
+	h0 = hp_sum.call()
+	var marks0: int = player.kit.marks.size()
+	aim_at.call(target.position)
+	player.lock_t = 0.0
+	player.skill_cd[0] = 0.0
+	player._use_skill(0)
+	await _wait(0.27)
+	if shots:
+		await _shot("mage_q")
+	await _wait(0.6)
+	print("T Q dmg=", int(h0 - float(hp_sum.call())), " marks ", marks0, "->", player.kit.marks.size())
+	# R: 마법진
+	hold.call()
+	var wm := func(m: Monster) -> void: player.kit.mark(m)
+	for m: Monster in dummies:
+		wm.call(m)
+	h0 = hp_sum.call()
+	aim_at.call(c + Vector3(6.0, 0, 0.5))
+	player.lock_t = 0.0
+	player.skill_cd[3] = 0.0
+	player._use_skill(3)
+	await _wait(0.8)
+	if shots:
+		await _shot("mage_r_build")
+	await _wait(0.28)
+	if shots:
+		await _shot("mage_r_boom")
+	await _wait(0.6)
+	var stunned := 0
+	for m: Monster in dummies.slice(0, 4):
+		stunned += 1 if m.stun > 0.0 else 0
+	print("T R dmg=", int(h0 - float(hp_sum.call())), " stunned=", stunned, "/4 marks_left=", player.kit.marks.size(), " far_dummy_hit=", float(dummies[4].hp) < 50000.0 - 1.0)
+	# E: 순간이동 (거리·벽)
+	await _wait(0.4)
+	player.lock_t = 0.0
+	player.skill_cd[2] = 0.0
+	var p0 := player.position
+	aim_at.call(p0 + Vector3(0, 0, -20.0))
+	player._use_skill(2)
+	var moved := (player.position - p0).length()
+	await _wait(0.05)
+	if shots:
+		await _shot("mage_e")
+	print("T E moved=", snappedf(moved, 0.01), " stand=", zone.can_stand(player.position, Player.RADIUS), " clear=", zone.line_clear(p0, player.position, 0.05))
+	# 벽 쪽으로 계속: 벽을 넘으면 안 된다
+	var gw: int = zone.gw
+	for k in 6:
+		await _wait(0.25)
+		player.lock_t = 0.0
+		player.skill_cd[2] = 0.0
+		p0 = player.position
+		aim_at.call(p0 + Vector3(0, 0, -20.0))
+		player._use_skill(2)
+	print("T E wall: pos=", player.position, " in_grid=", player.position.z > 0.0 and player.position.x < float(gw), " stand=", zone.can_stand(player.position, Player.RADIUS))
+	player.position = c
+	await _wait(0.3)
+	# D: 룬 공전 · 강화 · 해방
+	player.orbs = 2.4
+	await _wait(0.4)
+	var vis_n := 0
+	for nd: Variant in player.kit.orbit_nodes:
+		if is_instance_valid(nd) and (nd as Node3D).visible:
+			vis_n += 1
+	print("T orbit orbs=2.4 visible=", vis_n)
+	if shots:
+		for m: Monster in dummies:
+			m.position = m.position + Vector3(0, 0, 30)
+		await _wait(0.3)
+		await _shot("mage_orbit")
+	player.orbs = 3.0
+	player._try_awaken()
+	await _wait(0.4)
+	print("T awaken=", snappedf(player.awaken_t, 0.1), " orbs=", player.orbs)
+	if shots:
+		await _shot("mage_awaken")
+	# 자동 사냥: 멀리서 쏘고, 붙으면 균열로 빠진다
+	player.awaken_t = 0.0
+	player.orbs = 0.0
+	for mv: Variant in dummies:
+		if is_instance_valid(mv):
+			(mv as Node).queue_free()
+	zone.monsters.clear()
+	await _wait(0.2)
+	var wild: Array = []
+	for sp: Vector3 in [Vector3(9.0, 0, 0.0), Vector3(9.5, 0, 2.0), Vector3(-8.0, 0, -1.0)]:
+		wild.append(spawn_monster("skeleton", 2, player.position + sp, false))
+	test_auto = true
+	var min_d := 99.0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 14000:
+		await _wait(0.1)
+		var alive_n := 0
+		for mv: Variant in wild:
+			if is_instance_valid(mv) and not (mv as Monster).dead:
+				alive_n += 1
+				min_d = minf(min_d, (mv as Monster).position.distance_to(player.position))
+		if alive_n == 0:
+			break
+	test_auto = false
+	var left_n := 0
+	for mv: Variant in wild:
+		if is_instance_valid(mv) and not (mv as Monster).dead:
+			left_n += 1
+	print("T auto: cleared=", left_n == 0, " sec=", snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1), " closest=", snappedf(min_d, 0.1), " runes=", snappedf(player.orbs, 0.01))
+	# 기사로 바꾸면 검사 기술 그대로
+	Game.p["hero"] = "knight"
+	player.rebuild_visual()
+	await _wait(0.3)
+	print("T knight skills=", player.skill_list()[0]["name"], " kit_cleared=", player.kit == null, " reach=", player.reach())
+	print("T magetest done")
 	get_tree().quit()
