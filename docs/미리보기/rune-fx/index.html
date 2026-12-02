@@ -47,7 +47,7 @@
   .slot.emp .ic{border-color:#e6dcff;box-shadow:inset 0 0 0 2px #2a1d10, 0 0 16px rgba(190,150,255,.9)}
   .sep{width:1px;align-self:stretch;background:rgba(107,82,54,.7);margin:0 2px}
   #orbs{display:flex;gap:5px;justify-content:center;margin-bottom:6px}
-  #orbs b{width:14px;height:16px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:#241640;position:relative;overflow:hidden}
+  #orbs b{width:11px;height:19px;clip-path:polygon(50% 0,100% 24%,100% 76%,50% 100%,0 76%,0 24%);background:#241640;position:relative;overflow:hidden}
   #orbs b u{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,#f3ecff,#9a6bff);box-shadow:0 0 8px #aa76ff}
   #hint{left:50%;top:38%;transform:translate(-50%,-50%);padding:14px 20px;font-size:14px;font-weight:700;text-align:center;line-height:1.5;pointer-events:none;transition:opacity .4s}
   #hint small{display:block;font-weight:500;font-size:12px;color:var(--dim);margin-top:2px}
@@ -81,7 +81,7 @@
   <div class="sk"><div class="n"><i>W</i>번지는 낙인<em>대기 6초</em></div><p>룬 구체를 던져 0.8배 + <b>낙인 6초</b>. 3.2 안의 적에게 낙인이 번진다. 이미 낙인이 있으면 5.5까지.</p></div>
   <div class="sk"><div class="n"><i>E</i>공간 균열<em>대기 8초</em></div><p>틈을 찢고 마우스 쪽으로 <b>8</b>까지 순간이동. 지나간 길이 찢어지며 길 위의 적에게 <b>균열 피해 1.2배</b>.</p></div>
   <div class="sk"><div class="n"><i>R</i>황혼의 마법진<em>대기 18초</em></div><p>땅과 하늘에 마법진(반지름 4.2)이 열리고 1초 뒤 빛기둥. <b>3.5배</b> · 기절 0.8초. 안의 낙인은 전부 터진다(+1.2배).</p></div>
-  <div class="sk"><div class="n"><i>D</i>황혼의 룬<em>아이덴티티</em></div><p>기술을 맞히면 육각 룬이 차서 <b>몸 둘레를 공전</b>(최대 3개). 1개 쓰면 다음 기술 강화, 3개면 <b>황혼의 룬 해방</b> 10초.</p></div>
+  <div class="sk"><div class="n"><i>D</i>황혼의 룬<em>아이덴티티</em></div><p>기술을 맞히면 <b>멸·등·영 문양</b>이 새겨진 육각 룬 조각이 차서 <b>몸 둘레를 공전</b>(최대 3개). 1개 쓰면 다음 기술 강화, 3개면 <b>황혼의 룬 해방</b> 10초.</p></div>
   <div class="sk"><div class="n"><i>A</i>평타<em>3연타</em></div><p>손끝에서 작은 룬 조각. 사거리 7.5 · 1.0 / 1.0 / <b>1.4배</b>.</p></div>
   <div class="note"><b style="color:#cfb8ff">어두운 먹 자국 + 밝은 심</b>, 육각 룬 인장, 빛 번짐, 큰 기술 때 화면이 어두워졌다 번쩍입니다.</div>
 </div>
@@ -178,6 +178,36 @@ function mkPillar(key, c) {
 }
 mkPillar('pMain', COL.main); mkPillar('pVio', COL.vio); mkPillar('pCore', COL.core);
 
+/* ---------------- 멸·등·영 문양 (게임 「황혼의 룬」 그림 속 문양을 선으로 옮김) ---------------- */
+const EMB = (() => {
+  const N = 192, U = 66, poly = (g, pts, fill = true) => { g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); fill ? g.fill() : g.stroke(); };
+  const mk = (draw, sm) => { const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'); g.translate(N / 2, N / 2); g.scale(U, U); g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const pass of [0, 1, 2]) { g.shadowColor = pass === 0 ? 'rgba(150,90,255,1)' : pass === 1 ? 'rgba(196,160,255,.95)' : 'transparent'; g.shadowBlur = pass === 0 ? 22 : pass === 1 ? 8 : 0; const col = pass === 2 ? '#ffffff' : pass === 1 ? '#eadfff' : '#b98cff'; g.strokeStyle = col; g.fillStyle = col; draw(g, (pass === 2 ? 0.78 : 1) * (sm ? 1.7 : 1), sm); } return cv; };
+  const myeol = (g, k, sm) => {   // 멸: 화살촉 창 + 위로 휘어 오른 두 뿔 + 가운데 마름모
+    for (const q of [-1, 1]) { g.lineWidth = 0.1 * k; g.beginPath(); g.moveTo(q * 0.1, 0.5); g.bezierCurveTo(q * 0.6, 0.54, q * 0.76, 0.1, q * 0.6, -0.46); g.stroke();
+      poly(g, [[q * 0.56, -0.9], [q * 0.84, -0.42], [q * 0.6, -0.52], [q * 0.36, -0.42]]); poly(g, [[q * 0.24, -0.03], [q * 0.9, 0.02], [q * 0.24, 0.07]]); }
+    g.lineWidth = 0.09 * k; g.beginPath(); g.moveTo(0, -0.62); g.lineTo(0, -0.3); g.stroke();
+    poly(g, [[0, -1.04], [0.2, -0.56], [0, -0.67], [-0.2, -0.56]]); poly(g, [[-0.085, 0.3], [0, 1.04], [0.085, 0.3]]);
+    if (sm) { poly(g, [[0, -0.3], [0.21, 0.02], [0, 0.34], [-0.21, 0.02]]); return; } g.lineWidth = 0.075 * k; poly(g, [[0, -0.3], [0.21, 0.02], [0, 0.34], [-0.21, 0.02]], false); poly(g, [[0, -0.1], [0.075, 0.02], [0, 0.14], [-0.075, 0.02]]); };
+  const deung = (g, k, sm) => {   // 등: 고리 + 사방 화살 십자 + 가운데 마름모 + 바늘
+    g.lineWidth = 0.085 * k; g.beginPath(); g.arc(0, 0, 0.47, 0, TAU); g.stroke();
+    g.lineWidth = 0.055 * k; g.beginPath(); g.moveTo(0, -0.8); g.lineTo(0, -0.24); g.moveTo(0, 0.24); g.lineTo(0, 0.8); g.moveTo(-0.8, 0); g.lineTo(-0.2, 0); g.moveTo(0.2, 0); g.lineTo(0.8, 0); g.stroke();
+    for (let q = 0; q < 4; q++) { g.save(); g.rotate(q * Math.PI / 2); poly(g, [[0, -1.04], [0.1, -0.74], [0, -0.8], [-0.1, -0.74]]); g.restore(); }
+    if (sm) { poly(g, [[0, -0.24], [0.16, 0], [0, 0.24], [-0.16, 0]]); return; }
+    g.lineWidth = 0.06 * k; poly(g, [[0, -0.22], [0.14, 0], [0, 0.22], [-0.14, 0]], false); poly(g, [[0, -0.08], [0.05, 0], [0, 0.08], [-0.05, 0]]);
+    g.lineWidth = 0.04 * k; g.beginPath(); g.arc(0, 0, 0.31, 0.45, 2.7); g.stroke();
+    g.lineWidth = 0.045 * k; g.beginPath(); g.moveTo(-0.16, 0.16); g.lineTo(-0.56, 0.56); g.moveTo(0.16, 0.16); g.lineTo(0.56, 0.56); g.stroke();
+    poly(g, [[-0.67, 0.67], [-0.46, 0.59], [-0.59, 0.46]]); g.beginPath(); g.arc(0.63, 0.63, 0.055, 0, TAU); g.fill();
+    for (const q of [-1, 1]) { g.beginPath(); g.arc(q * 0.6, -0.6, 0.045, 0, TAU); g.fill(); } };
+  const yeong = (g, k, sm) => { const core = k < (sm ? 1.6 : 0.9), w1 = (sm ? 0.085 : 0.06) * (core ? 0.55 : 1), w2 = (sm ? 0.06 : 0.04) * (core ? 0.55 : 1);   // 영: 긴 가시 넷 + 짧은 가시 넷 + 고리 + 가운데 마름모
+    for (let q = 0; q < 4; q++) { g.save(); g.rotate(q * Math.PI / 2); const L = q % 2 ? 0.98 : 1.04; poly(g, [[0, -L], [w1, -0.2], [0, 0], [-w1, -0.2]]); g.restore(); }
+    for (let q = 0; q < 4; q++) { g.save(); g.rotate(Math.PI / 4 + q * Math.PI / 2); poly(g, [[0, -0.68], [w2, -0.2], [0, 0], [-w2, -0.2]]); g.restore(); }
+    g.lineWidth = 0.065 * k * (sm ? 0.7 : 1); g.beginPath(); g.arc(0, 0, 0.4, 0, TAU); g.stroke(); poly(g, [[0, -0.17], [0.09, 0], [0, 0.17], [-0.09, 0]]); };
+  return { big: [mk(myeol), mk(deung), mk(yeong)], sm: [mk(myeol, 1), mk(deung, 1), mk(yeong, 1)] };
+})();
+/** 문양 하나를 빛으로 그림. size = 문양 반지름, xs = 가로 눌림 */
+function embDraw(kind, x, y, size, a, xs = 1, sm = false) { if (a <= 0.01) return; const h = size * 1.4545, pa = ctx.globalAlpha; ctx.globalAlpha = Math.min(1, a); ctx.drawImage((sm ? EMB.sm : EMB.big)[((kind % 3) + 3) % 3], x - h * xs, y - h, h * 2 * xs, h * 2); ctx.globalAlpha = pa; }
+
 /* ---------------- 룬 글자(각진 선 묶음, -1~1 칸) ---------------- */
 const GLY = [
   [[[0, -1], [0, 1]], [[0, -0.35], [0.62, -0.95]], [[0, 0.2], [0.62, -0.4]]],
@@ -246,7 +276,7 @@ const dummies = [], projs = [], fxs = [], parts = [], floats = [];
 const opt = { slow: false, nocd: false, bloom: true };
 let T = 0, hitstop = 0, mouse = { x: 0, y: 0, has: false };
 
-function mkDummy(x, z, big) { return { x, z, hx: x, hz: z, big, max: big ? 1600 : 420, hp: big ? 1600 : 420, hit: 0, wob: 0, wv: 0, dead: 0, mark: 0, markG: (Math.random() * GLY.length) | 0, root: 0, rootMax: 1, stun: 0, pop: 0, r: big ? 0.75 : 0.5, h: big ? 2.5 : 1.9 }; }
+function mkDummy(x, z, big) { return { x, z, hx: x, hz: z, big, max: big ? 1600 : 420, hp: big ? 1600 : 420, hit: 0, wob: 0, wv: 0, dead: 0, mark: 0, markG: 0, root: 0, rootMax: 1, stun: 0, pop: 0, r: big ? 0.75 : 0.5, h: big ? 2.5 : 1.9 }; }
 function resetDummies() {
   dummies.length = 0;
   [[-4, -6], [-2.5, -6.9], [-5.3, -7.7], [-3.5, -8.6], [-6.6, -0.6], [-8.0, 0.7], [-8.2, -8.2]].forEach(p => dummies.push(mkDummy(p[0], p[1], false)));
@@ -374,13 +404,13 @@ function hexSeal(x, z, r, dur, gi = 0, c = COL.main, o = {}) {
       hexPath(ctx, rr); ctx.strokeStyle = rgba(c, 0.4 * a); ctx.lineWidth = 0.2; ctx.stroke(); ctx.strokeStyle = rgba(COL.core, 0.95 * a); ctx.lineWidth = 0.05; ctx.stroke();
       hexPath(ctx, rr * 0.76, Math.PI / 6); ctx.strokeStyle = rgba(COL.vio, 0.65 * a); ctx.lineWidth = 0.03; ctx.stroke();
       ctx.beginPath(); for (let k = 0; k < 6; k++) { const an = -Math.PI / 2 + k * TAU / 6; ctx.moveTo(Math.cos(an) * rr, Math.sin(an) * rr); ctx.lineTo(Math.cos(an) * rr * 1.16, Math.sin(an) * rr * 1.16); } ctx.strokeStyle = rgba(COL.pale, 0.8 * a); ctx.lineWidth = 0.04; ctx.stroke();
-      glyph(gi, rr * 0.36, COL.pale, a, 0.05); }); } });
+      embDraw(gi, 0, 0, rr * 0.46, a); }); } });
 }
 /** 맞은 자리에 세워져 번쩍이는 육각 룬 */
 function hexStamp(x, y, z, s, dur, gi = 0, c = COL.main) {
   fx({ dur, air() { const tt = this.t / dur, p = proj(x, y, z), e = easeOut(Math.min(1, tt * 2.4)), a = 1 - sm(0.35, 1, tt), q = s * S * (0.45 + 0.95 * e); ctx.save(); ctx.translate(p[0], p[1]); ctx.lineJoin = 'round'; ctx.rotate(tt * 0.5);
       hexPath(ctx, q); ctx.strokeStyle = rgba(c, 0.45 * a); ctx.lineWidth = S * 0.15 * (1 - tt * 0.6); ctx.stroke(); ctx.strokeStyle = rgba(COL.core, a); ctx.lineWidth = S * 0.045 * (1 - tt * 0.5); ctx.stroke();
-      hexPath(ctx, q * 1.3, Math.PI / 6); ctx.strokeStyle = rgba(COL.vio, 0.5 * a * (1 - tt)); ctx.lineWidth = S * 0.025; ctx.stroke(); ctx.rotate(-tt * 0.5); glyph(gi, q * 0.42, COL.pale, a, Math.max(1.2, S * 0.035)); ctx.restore(); } });
+      hexPath(ctx, q * 1.3, Math.PI / 6); ctx.strokeStyle = rgba(COL.vio, 0.5 * a * (1 - tt)); ctx.lineWidth = S * 0.025; ctx.stroke(); ctx.rotate(-tt * 0.5); embDraw(gi, 0, 0, q * 0.5, a); ctx.restore(); } });
 }
 /** 바닥을 물들이는 빛 */
 function lightPool(x, z, r, dur, a0 = 0.3) { fx({ dur, ground() { const tt = this.t / dur, a = a0 * (1 - tt) * (1 - tt); ground(x, z, 0, () => { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r); g.addColorStop(0, rgba(COL.main, a)); g.addColorStop(0.5, rgba(COL.deep, a * 0.5)); g.addColorStop(1, rgba(COL.deep, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill(); }); } }); }
@@ -653,7 +683,7 @@ function castR() {
         for (const o of order) { const i = o[1], q = o[2], ap = sm(0.08 + i * 0.07, 0.34 + i * 0.07, p); if (ap <= 0) continue; const y = 1.7 * easeOutBack(ap) + 0.1 * Math.sin(T * 2.4 + i), g0 = proj(q[0], 0, q[1]), pt = proj(q[0], y, q[1]), sk = proj(x + Math.cos(q[2]) * r * 0.6, SKY, z + Math.sin(q[2]) * r * 0.6), th = sm(0.5, 1, p);
           const hh = g0[1] - pt[1], w = S * 0.42; ctx.globalAlpha = 0.5 * ap; ctx.drawImage(SPR.pMain, g0[0] - w / 2, g0[1] - hh, w, hh); ctx.globalAlpha = 1; glowAt(g0[0], g0[1], S * 0.5, 'main', 0.8 * ap);
           if (th > 0) { ctx.beginPath(); ctx.moveTo(pt[0], pt[1]); ctx.lineTo(sk[0], sk[1]); ctx.strokeStyle = rgba(COL.main, 0.4 * th); ctx.lineWidth = S * 0.07; ctx.stroke(); ctx.strokeStyle = rgba(COL.core, 0.7 * th); ctx.lineWidth = S * 0.02; ctx.stroke(); }
-          runeBadge(pt[0], pt[1], S * 0.3 * (0.6 + 0.4 * ap), ap, 1.4 + 0.6 * Math.sin(T * 9 + i), i); }
+          runeBadge(pt[0], pt[1], S * 0.34 * (0.6 + 0.4 * ap), ap, 1.4 + 0.6 * Math.sin(T * 9 + i), i, Math.sin(T * 1.7 + i * 1.3) * 0.85 + (1 - ap) * 4); }
         // 가운데에서 차오르는 빛 + 내리꽂힐 자리의 전조
         const q = sm(0.3, 1, p), cp = proj(x, 3.4, z), top = proj(x, SKY, z), bot = proj(x, 0, z); glowAt(cp[0], cp[1], S * (0.8 + 2.0 * q), 'deep', 0.8 * q); glowAt(cp[0], cp[1], S * (0.3 + 0.9 * q) * (1 + 0.08 * Math.sin(T * 40)), 'core', q);
         ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(bot[0], bot[1]); ctx.strokeStyle = rgba(COL.pale, 0.5 * q); ctx.lineWidth = S * (0.03 + 0.06 * q); ctx.stroke(); glow3(x, 0.2, z, r * (0.6 + 0.5 * p), 'deep', 0.25 * p); return; }
@@ -699,7 +729,7 @@ function useOrb() {
       fx({ dur: 1.2, ground() { const tt = this.t / 1.2, e = easeOut(Math.min(1, tt * 4)), a = 1 - sm(0.4, 1, tt); ctx.lineCap = 'round'; ctx.beginPath(); for (let k = 0; k < 3; k++) { const a0 = proj(pts[k][0], 0, pts[k][1]), b0 = proj(pts[(k + 1) % 3][0], 0, pts[(k + 1) % 3][1]); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(lerp(a0[0], b0[0], e), lerp(a0[1], b0[1], e)); } ctx.strokeStyle = rgba(COL.main, 0.45 * a); ctx.lineWidth = S * 0.2; ctx.stroke(); ctx.strokeStyle = rgba(COL.core, 0.95 * a); ctx.lineWidth = S * 0.05; ctx.stroke(); ground(cx, cz, 0, () => { ctx.beginPath(); ctx.arc(0, 0, R3 * 0.5, 0, TAU); ctx.strokeStyle = rgba(COL.vio, 0.7 * a * e); ctx.lineWidth = 0.05; ctx.stroke(); }); } }); }
     floater(P.x, 2.6, P.z, '황혼의 룬 해방', 't');
   } else if (P.orbs >= 1 && !P.emp) {
-    runeConsume(Math.floor(P.orbs + 1e-6) - 1); P.orbs -= 1; P.fullPrev = Math.floor(P.orbs + 1e-6); P.emp = true; after(0.2, () => { spikes(P.x, 1.15, P.z, 8, 1.6, 0.2, COL.main); hexStamp(P.x, 1.15, P.z, 0.9, 0.32, 5); lightPool(P.x, P.z, 3.5, 0.5, 0.3); embers(P.x, P.z, 0.8, 6); }); flashFx(P.x, 1.3, P.z, 1.6, 0.35, 'core'); ringFx(P.x, P.z, 0.3, 1.8, 0.35, COL.pale, 0.1); motes(P.x, P.z, 0.7, 8, { v0: 2, v1: 5 });
+    runeConsume(Math.floor(P.orbs + 1e-6) - 1); P.orbs -= 1; P.fullPrev = Math.floor(P.orbs + 1e-6); P.emp = true; after(0.2, () => { spikes(P.x, 1.15, P.z, 8, 1.6, 0.2, COL.main); hexStamp(P.x, 1.15, P.z, 0.9, 0.32, Math.floor(P.orbs + 1e-6)); lightPool(P.x, P.z, 3.5, 0.5, 0.3); embers(P.x, P.z, 0.8, 6); }); flashFx(P.x, 1.3, P.z, 1.6, 0.35, 'core'); ringFx(P.x, P.z, 0.3, 1.8, 0.35, COL.pale, 0.1); motes(P.x, P.z, 0.7, 8, { v0: 2, v1: 5 });
     floater(P.x, 2.6, P.z, '다음 기술 강화', 't');
   }
 }
@@ -833,22 +863,36 @@ function drawMark(d) { // 낙인: 머리 위 룬 + 발밑 고리 (빛 덧그림 
   const a = Math.min(1, d.mark / 0.5), pulse = 1 + 0.08 * Math.sin(T * 7 + d.x) + d.pop * 2.2, blink = d.mark < 1.2 ? 0.55 + 0.45 * Math.sin(T * 22) : 1;
   ground(d.x, d.z, T * 1.6, () => { ctx.setLineDash([0.28, 0.16]); ctx.beginPath(); ctx.arc(0, 0, d.r + 0.42, 0, TAU); ctx.strokeStyle = rgba(COL.main, 0.75 * a * blink); ctx.lineWidth = 0.055; ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(0, 0, d.r + 0.28, 0, TAU); ctx.strokeStyle = rgba(COL.vio, 0.4 * a); ctx.lineWidth = 0.025; ctx.stroke(); });
   const p = proj(d.x, d.h + 0.75 + 0.07 * Math.sin(T * 3 + d.z), d.z); glowAt(p[0], p[1], S * 0.6 * pulse, 'main', 0.55 * a * blink);
-  runeBadge(p[0], p[1], S * 0.19 * pulse, a * blink, 0.8, d.markG);
+  runeBadge(p[0], p[1], S * 0.2 * pulse, a * blink, 0.8, 0, Math.sin(T * 1.8 + d.x) * 0.7);
 }
 
 /* ---------------- 아이덴티티: 황혼의 룬 (차면 몸 둘레를 공전) ---------------- */
-const RUNE_GI = [5, 0, 3];
-function runeBadge(sx, sy, s, a, glowK = 1, gi = 5) {   // 육각 룬 판: 어두운 판 + 보라 테 + 빛나는 룬 글자
-  if (a <= 0.01) return; const prev = ctx.globalCompositeOperation;
-  ctx.globalCompositeOperation = 'lighter'; glowAt(sx, sy, s * 2.8, 'main', 0.7 * a * glowK);
-  ctx.globalCompositeOperation = 'source-over'; ctx.save(); ctx.globalAlpha = Math.min(1, a); ctx.translate(sx, sy); ctx.lineJoin = 'round';
-  hexPath(ctx, s * 1.2); const g = ctx.createLinearGradient(0, -s, 0, s); g.addColorStop(0, '#40267a'); g.addColorStop(1, '#190b33'); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = '#c6a4ff'; ctx.lineWidth = Math.max(1.2, s * 0.15); ctx.stroke();
-  hexPath(ctx, s * 0.92); ctx.strokeStyle = 'rgba(214,216,236,.5)'; ctx.lineWidth = Math.max(0.8, s * 0.05); ctx.stroke();
-  ctx.fillStyle = '#efe6ff'; for (let k = 0; k < 6; k++) { const an = -Math.PI / 2 + k * TAU / 6; ctx.beginPath(); ctx.arc(Math.cos(an) * s * 1.2, Math.sin(an) * s * 1.2, Math.max(0.8, s * 0.075), 0, TAU); ctx.fill(); }
-  ctx.globalCompositeOperation = 'lighter'; glyph(gi, s * 0.5, COL.pale, 1, Math.max(1, s * 0.11));
+const RUNE_GI = [0, 1, 2];   // 공전하는 세 룬: 멸 · 등 · 영
+const PRISM = [[0, -1], [1, -0.52], [1, 0.52], [0, 1], [-1, 0.52], [-1, -0.52]];
+const BEVEL = ['#8f6ee8', '#40288a', '#170a2e', '#2b185e', '#7052cc', '#d6c4ff'], SIDEC = ['#6648b8', '#32206c', '#170b30', '#1d0e3a', '#3f2a86', '#7d60cc'];
+/** 세로로 긴 육각 룬 조각(두께가 있는 판). ang: 공전 각 — 바깥을 보고 돌기 때문에 앞에서는 정면, 옆에서는 옆면이 보인다 */
+function runePrism(sx, sy, W, H, ang, a, kind, glowK = 1, lean = 0) {
+  if (a <= 0.01) return; const prev = ctx.globalCompositeOperation, sn = Math.sin(ang), ax = Math.max(0.05, Math.abs(sn)), t = W * 0.62, xn = (sn >= 0 ? 1 : -1) * Math.cos(ang) * t * 0.5;
+  ctx.globalCompositeOperation = 'lighter'; glowAt(sx, sy, H * 1.9, 'main', 0.55 * a * glowK);
+  ctx.globalCompositeOperation = 'source-over'; ctx.save(); ctx.globalAlpha = Math.min(1, a); ctx.translate(sx, sy); if (lean) ctx.rotate(lean); ctx.lineJoin = 'round';
+  const b = W * 0.38, INP = [[0, -(H - b * 1.25)], [W - b, -(0.52 * H - b * 0.3)], [W - b, 0.52 * H - b * 0.3], [0, H - b * 1.25], [-(W - b), 0.52 * H - b * 0.3], [-(W - b), -(0.52 * H - b * 0.3)]];
+  const nx = k => PRISM[k % 6][0] * W * ax + xn, bx = k => PRISM[k % 6][0] * W * ax - xn, py = k => PRISM[k % 6][1] * H, ix = k => INP[k % 6][0] * ax + xn, iy = k => INP[k % 6][1];
+  const outer = () => { ctx.beginPath(); for (let k = 0; k < 6; k++) k ? ctx.lineTo(nx(k), py(k)) : ctx.moveTo(nx(k), py(k)); ctx.closePath(); };
+  // 뒷면 → 옆면(두께) → 앞면 빗면 여섯 조각 → 안쪽 판
+  ctx.beginPath(); for (let k = 0; k < 6; k++) k ? ctx.lineTo(bx(k), py(k)) : ctx.moveTo(bx(k), py(k)); ctx.closePath(); ctx.fillStyle = '#120826'; ctx.fill();
+  for (const k of (xn < 0 ? [0, 1, 2] : [3, 4, 5])) { ctx.beginPath(); ctx.moveTo(nx(k), py(k)); ctx.lineTo(nx(k + 1), py(k + 1)); ctx.lineTo(bx(k + 1), py(k + 1)); ctx.lineTo(bx(k), py(k)); ctx.closePath(); ctx.fillStyle = SIDEC[k]; ctx.fill(); ctx.strokeStyle = 'rgba(214,190,255,.35)'; ctx.lineWidth = Math.max(0.6, W * 0.04); ctx.stroke(); }
+  for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.moveTo(nx(k), py(k)); ctx.lineTo(nx(k + 1), py(k + 1)); ctx.lineTo(ix(k + 1), iy(k + 1)); ctx.lineTo(ix(k), iy(k)); ctx.closePath(); ctx.fillStyle = BEVEL[k]; ctx.fill(); }
+  ctx.beginPath(); for (let k = 0; k < 6; k++) k ? ctx.lineTo(ix(k), iy(k)) : ctx.moveTo(ix(k), iy(k)); ctx.closePath(); const g = ctx.createRadialGradient(xn, 0, 0, xn, 0, H * 0.95); g.addColorStop(0, '#5a37b8'); g.addColorStop(0.45, '#2c1660'); g.addColorStop(1, '#160a2e'); ctx.fillStyle = g; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(ix(5), iy(5)); ctx.lineTo(ix(0), iy(0)); ctx.lineTo(ix(0) + (ix(1) - ix(0)) * 0.45, iy(0) + (iy(1) - iy(0)) * 0.45); ctx.lineTo(ix(5), iy(5) + (iy(4) - iy(5)) * 0.5); ctx.closePath(); ctx.fillStyle = `rgba(255,255,255,${0.13 * ax})`; ctx.fill();
+  if (ax < 0.97 || sn < 0) { outer(); ctx.fillStyle = `rgba(10,4,24,${Math.min(0.7, 0.5 * (1 - ax) + (sn < 0 ? 0.3 : 0))})`; ctx.fill(); }
+  outer(); ctx.strokeStyle = 'rgba(218,196,255,.92)'; ctx.lineWidth = Math.max(0.8, W * 0.075); ctx.stroke();
+  ctx.globalCompositeOperation = 'lighter'; embDraw(kind, xn, 0, W * 0.9, (0.25 + 0.75 * ax) * (sn >= 0 ? 1 : 0.5), ax, W * 0.9 < 24);
+  ctx.beginPath(); ctx.moveTo(nx(5), py(5)); ctx.lineTo(nx(0), py(0)); ctx.lineTo(nx(1), py(1)); ctx.strokeStyle = `rgba(255,255,255,${0.8 * ax * (sn >= 0 ? 1 : 0.4)})`; ctx.lineWidth = Math.max(0.8, W * 0.07); ctx.stroke();
   ctx.restore(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = prev;
 }
-const ORBIT = { r: 1.4, k: 0.4, tilt: -0.12 };
+/** 정면을 보는 룬 조각 (낙인·마법진의 룬 판 등) */
+function runeBadge(sx, sy, s, a, glowK = 1, gi = 0, sway = 0) { runePrism(sx, sy, s * 0.58, s * 1.05, Math.PI / 2 + sway, a, gi, glowK); }
+const ORBIT = { r: 1.28, k: 0.4, tilt: -0.12 };
 function orbitScr(i) { const an = (P.orbPh || 0) + i * TAU / 3, c = proj(P.x, 1.0, P.z), ex = Math.cos(an) * ORBIT.r * S, ey = Math.sin(an) * ORBIT.r * S * ORBIT.k, ct = Math.cos(ORBIT.tilt), st = Math.sin(ORBIT.tilt); return [c[0] + ex * ct - ey * st, c[1] + ex * st + ey * ct, Math.sin(an)]; }
 function runeCount() { return P.awk > 0 ? Math.ceil(P.awk / 10 * 3 - 1e-6) : Math.floor(P.orbs + 1e-6); }
 function drawRuneOrbit(front) {
@@ -858,17 +902,18 @@ function drawRuneOrbit(front) {
   ctx.globalCompositeOperation = 'lighter'; ctx.setLineDash(awk ? [] : [S * 0.13, S * 0.11]); ctx.beginPath(); ctx.ellipse(c[0], c[1], ORBIT.r * S, ORBIT.r * S * ORBIT.k, ORBIT.tilt, front ? 0 : Math.PI, front ? Math.PI : TAU);
   ctx.strokeStyle = rgba(COL.main, (awk ? 0.8 : 0.6) * Math.min(1, on * 1.5)); ctx.lineWidth = S * (awk ? 0.055 : 0.038); ctx.stroke(); if (awk) { ctx.strokeStyle = rgba(COL.core, 0.6); ctx.lineWidth = S * 0.015; ctx.stroke(); } ctx.setLineDash([]);
   ctx.globalCompositeOperation = 'source-over';
-  for (let i = 0; i < 3; i++) { const q = orbitScr(i); if ((q[2] > 0) !== front) continue; const depth = 1 + 0.16 * q[2], pop = i === n - 1 ? 1 + (P.runePop || 0) * 2.2 : 1;
+  if (!front) { const dy = proj(P.x, 0.02, P.z)[1] - c[1]; for (let i = 0; i < n; i++) { const q = orbitScr(i), r = S * 0.24 * (1 + 0.16 * q[2]); ctx.save(); ctx.translate(q[0], q[1] + dy); ctx.scale(1, 0.42); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r); g.addColorStop(0, 'rgba(8,3,20,.5)'); g.addColorStop(1, 'rgba(8,3,20,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill(); ctx.restore(); ctx.globalCompositeOperation = 'lighter'; glowAt(q[0], q[1] + dy, S * 0.42, 'main', awk ? 0.3 : 0.16); ctx.globalCompositeOperation = 'source-over'; } }
+  for (let i = 0; i < 3; i++) { const q = orbitScr(i), an = (P.orbPh || 0) + i * TAU / 3, lean = -Math.sin(an) * 0.1 + Math.sin(T * 1.9 + i * 2.4) * 0.05; if ((q[2] > 0) !== front) continue; const depth = 1 + 0.16 * q[2], pop = i === n - 1 ? 1 + (P.runePop || 0) * 2.2 : 1;
     if (i < n) { if (awk) { ctx.globalCompositeOperation = 'lighter'; for (let k = 1; k <= 3; k++) { const an = (P.orbPh || 0) + i * TAU / 3 - k * 0.16, ct = Math.cos(ORBIT.tilt), st = Math.sin(ORBIT.tilt), ex = Math.cos(an) * ORBIT.r * S, ey = Math.sin(an) * ORBIT.r * S * ORBIT.k; glowAt(c[0] + ex * ct - ey * st, c[1] + ex * st + ey * ct, S * (0.26 - k * 0.05), 'main', 0.5 - k * 0.12); } ctx.globalCompositeOperation = 'source-over'; }
-      runeBadge(q[0], q[1], S * (awk ? 0.33 : 0.3) * depth * pop, 1, awk ? 1.5 : 1, RUNE_GI[i]); }
-    else if (i === n && frac > 0.02) runeBadge(q[0], q[1], S * 0.3 * depth * (0.55 + 0.45 * frac), 0.15 + 0.4 * frac, 0.4, RUNE_GI[i]); }
+      { const k2 = depth * pop * (awk ? 1.12 : 1); runePrism(q[0], q[1] + Math.sin(T * 2.6 + i * 2.1) * S * 0.03, S * 0.135 * k2, S * 0.25 * k2, an, 1, i, awk ? 1.5 : 1, lean); } }
+    else if (i === n && frac > 0.02) { const k2 = depth * (0.55 + 0.45 * frac); runePrism(q[0], q[1], S * 0.135 * k2, S * 0.25 * k2, an, 0.15 + 0.4 * frac, i, 0.4, lean); } }
   ctx.globalCompositeOperation = prev;
 }
 /** 룬 하나가 차오른 순간 */
-function runePop(i) { P.runePop = 0.22; fx({ dur: 0.34, air() { const tt = this.t / 0.34, q = orbitScr(i); glowAt(q[0], q[1], S * (0.5 + 0.9 * easeOut(tt)), 'core', (1 - tt) * (1 - tt)); ctx.save(); ctx.translate(q[0], q[1]); ctx.lineJoin = 'round'; hexPath(ctx, S * (0.3 + 0.85 * easeOut(tt))); ctx.strokeStyle = rgba(COL.main, 0.5 * (1 - tt)); ctx.lineWidth = S * 0.13 * (1 - tt); ctx.stroke(); ctx.strokeStyle = rgba(COL.core, 1 - tt); ctx.lineWidth = S * 0.04 * (1 - tt); ctx.stroke(); ctx.restore(); ctx.save(); ctx.translate(q[0], q[1]); ctx.fillStyle = rgba(COL.core, 1 - tt); ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * TAU + 0.3, L = S * (0.35 + 0.75 * easeOut(tt)) * (k % 2 ? 0.6 : 1), w = S * 0.045 * (1 - tt); ctx.moveTo(Math.cos(a) * L, Math.sin(a) * L); ctx.lineTo(-Math.sin(a) * w, Math.cos(a) * w); ctx.lineTo(Math.sin(a) * w, -Math.cos(a) * w); ctx.closePath(); } ctx.fill(); ctx.restore(); } }); }
+function runePop(i) { P.runePop = 0.22; fx({ dur: 0.34, air() { const tt = this.t / 0.34, q = orbitScr(i); glowAt(q[0], q[1], S * (0.5 + 0.9 * easeOut(tt)), 'core', (1 - tt) * (1 - tt)); ctx.save(); ctx.translate(q[0], q[1]); ctx.scale(0.62, 1.12); ctx.lineJoin = 'round'; hexPath(ctx, S * (0.3 + 0.7 * easeOut(tt))); ctx.strokeStyle = rgba(COL.main, 0.5 * (1 - tt)); ctx.lineWidth = S * 0.13 * (1 - tt); ctx.stroke(); ctx.strokeStyle = rgba(COL.core, 1 - tt); ctx.lineWidth = S * 0.04 * (1 - tt); ctx.stroke(); ctx.restore(); ctx.save(); ctx.translate(q[0], q[1]); ctx.fillStyle = rgba(COL.core, 1 - tt); ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * TAU + 0.3, L = S * (0.35 + 0.75 * easeOut(tt)) * (k % 2 ? 0.6 : 1), w = S * 0.045 * (1 - tt); ctx.moveTo(Math.cos(a) * L, Math.sin(a) * L); ctx.lineTo(-Math.sin(a) * w, Math.cos(a) * w); ctx.lineTo(Math.sin(a) * w, -Math.cos(a) * w); ctx.closePath(); } ctx.fill(); ctx.restore(); } }); }
 /** 룬을 쓸 때: 공전하던 룬이 손(가슴)으로 빨려 들어가 터짐 */
 function runeConsume(i, delay = 0) { const q0 = orbitScr(i), c0 = proj(P.x, 1.0, P.z), off = [q0[0] - c0[0], q0[1] - c0[1]];
-  fx({ dur: 0.2 + delay, air() { const tt = (this.t - delay) / 0.2; if (tt < 0) { const c = proj(P.x, 1.0, P.z); runeBadge(c[0] + off[0], c[1] + off[1], S * 0.26, 1, 1, RUNE_GI[i]); return; } const e = easeIn(tt), c = proj(P.x, 1.15, P.z), x = c[0] + off[0] * (1 - e), y = c[1] + off[1] * (1 - e); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(c[0] + off[0] * (1 - e * 0.5), c[1] + off[1] * (1 - e * 0.5)); ctx.lineTo(x, y); ctx.strokeStyle = rgba(COL.main, 0.7 * (1 - tt)); ctx.lineWidth = S * 0.1; ctx.stroke(); runeBadge(x, y, S * 0.26 * (1 - 0.5 * e), 1, 1.6, RUNE_GI[i]); } }); }
+  fx({ dur: 0.2 + delay, air() { const tt = (this.t - delay) / 0.2; if (tt < 0) { const c = proj(P.x, 1.0, P.z); runeBadge(c[0] + off[0], c[1] + off[1], S * 0.215, 1, 1, i); return; } const e = easeIn(tt), c = proj(P.x, 1.15, P.z), x = c[0] + off[0] * (1 - e), y = c[1] + off[1] * (1 - e); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(c[0] + off[0] * (1 - e * 0.5), c[1] + off[1] * (1 - e * 0.5)); ctx.lineTo(x, y); ctx.strokeStyle = rgba(COL.main, 0.7 * (1 - tt)); ctx.lineWidth = S * 0.1; ctx.stroke(); runeBadge(x, y, S * 0.215 * (1 - 0.5 * e), 1, 1.6, i, e * 5); } }); }
 
 function drawPlayer() {
   if (P.hide > 0) return;
@@ -927,7 +972,7 @@ function drawProj(p) {
 function drawProjOrb(p) {
   const s = proj(p.x, p.y, p.z), sc = p.em.scale;
   glowAt(s[0], s[1], S * 0.95 * sc, 'deep', 0.8); glowAt(s[0], s[1], S * 0.5 * sc, 'main', 0.95);
-  runeBadge(s[0], s[1], S * 0.2 * sc, 1, 1.5, 4);
+  runeBadge(s[0], s[1], S * 0.2 * sc, 1, 1.5, 0, p.spin * 0.6);
   ctx.save(); ctx.translate(s[0], s[1]);
   for (let k = 0; k < 2; k++) { ctx.save(); ctx.rotate(k ? -0.7 : 0.7); ctx.scale(1, 0.38); ctx.beginPath(); ctx.arc(0, 0, S * 0.44 * sc, 0, TAU); ctx.strokeStyle = rgba(k ? COL.vio : COL.pale, 0.9); ctx.lineWidth = S * 0.035; ctx.stroke(); const a = p.spin * (k ? -1 : 1.3); ctx.translate(Math.cos(a) * S * 0.44 * sc, Math.sin(a) * S * 0.44 * sc); ctx.scale(1, 1 / 0.38); glyph(k + 4, S * 0.08, COL.core, 1, S * 0.025); ctx.restore(); }
   ctx.restore();
@@ -1018,7 +1063,11 @@ function drawIcons() {
     1: g => { g.beginPath(); g.moveTo(0, -28); g.lineTo(20, 0); g.lineTo(0, 28); g.lineTo(-20, 0); g.closePath(); gl(g, COL.main, 1, 3); g.beginPath(); const gg = GLY[6]; for (const pl of gg) { g.moveTo(pl[0][0] * 11, pl[0][1] * 11); for (let k = 1; k < pl.length; k++) g.lineTo(pl[k][0] * 11, pl[k][1] * 11); } gl(g, COL.pale, 1, 2.2); for (const a of [0.5, 2.6, 4.3]) { g.beginPath(); g.moveTo(Math.cos(a) * 30, Math.sin(a) * 30); g.lineTo(Math.cos(a + 0.25) * 40, Math.sin(a + 0.25) * 40); g.lineTo(Math.cos(a) * 48, Math.sin(a) * 48); gl(g, COL.vio, 0.9, 2.2); } },
     2: g => { g.rotate(0.22); g.beginPath(); g.moveTo(0, -46); g.quadraticCurveTo(-20, 0, 0, 46); g.quadraticCurveTo(20, 0, 0, -46); g.fillStyle = rgba(COL.core, 0.95); g.fill(); g.beginPath(); g.moveTo(0, -38); g.quadraticCurveTo(-11, 0, 0, 38); g.quadraticCurveTo(11, 0, 0, -38); g.fillStyle = '#0b0518'; g.fill(); g.beginPath(); g.moveTo(0, -46); g.quadraticCurveTo(-20, 0, 0, 46); g.quadraticCurveTo(20, 0, 0, -46); gl(g, COL.main, 0.9, 2.4); for (const [x, y] of [[-30, -18], [28, 10], [-24, 22]]) { g.save(); g.translate(x, y); diamond(g, 3, 8); g.fillStyle = rgba(COL.pale, 1); g.fill(); g.restore(); } },
     3: g => { g.save(); g.scale(1, 0.5); g.translate(0, 44); g.beginPath(); g.arc(0, 0, 44, 0, TAU); gl(g, COL.main, 0.95, 3); g.beginPath(); for (let q = 0; q < 2; q++) for (let k = 0; k <= 4; k++) { const a = q * Math.PI / 4 + k * Math.PI / 2; k ? g.lineTo(Math.cos(a) * 32, Math.sin(a) * 32) : g.moveTo(Math.cos(a) * 32, Math.sin(a) * 32); } gl(g, COL.vio, 0.9, 2.2); g.restore(); const gr = g.createLinearGradient(0, -52, 0, 26); gr.addColorStop(0, 'rgba(120,190,255,0)'); gr.addColorStop(1, 'rgba(236,250,255,.95)'); g.fillStyle = gr; g.beginPath(); g.moveTo(-12, 22); g.lineTo(-8, -52); g.lineTo(8, -52); g.lineTo(12, 22); g.closePath(); g.fill(); },
-    orb: g => { const q = 34, hp = (r0, rot) => { g.beginPath(); for (let k = 0; k < 6; k++) { const a = rot - Math.PI / 2 + k * TAU / 6; k ? g.lineTo(Math.cos(a) * r0, Math.sin(a) * r0) : g.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); } g.closePath(); }; g.lineJoin = 'round'; hp(q, 0); const gr = g.createLinearGradient(0, -q, 0, q); gr.addColorStop(0, '#40267a'); gr.addColorStop(1, '#190b33'); g.fillStyle = gr; g.fill(); g.strokeStyle = '#c6a4ff'; g.lineWidth = 5; g.stroke(); hp(q * 0.76, 0); g.strokeStyle = 'rgba(214,216,236,.5)'; g.lineWidth = 1.6; g.stroke(); g.beginPath(); for (const pl of GLY[5]) { g.moveTo(pl[0][0] * 15, pl[0][1] * 15); for (let k = 1; k < pl.length; k++) g.lineTo(pl[k][0] * 15, pl[k][1] * 15); } gl(g, COL.pale, 1, 3); },
+    orb: g => { const W2 = 21, H2 = 38, b = 7, O = PRISM.map(q => [q[0] * W2, q[1] * H2]), I = [[0, -(H2 - b * 1.25)], [W2 - b, -(0.52 * H2 - b * 0.3)], [W2 - b, 0.52 * H2 - b * 0.3], [0, H2 - b * 1.25], [-(W2 - b), 0.52 * H2 - b * 0.3], [-(W2 - b), -(0.52 * H2 - b * 0.3)]]; g.lineJoin = 'round'; g.translate(-3, 0);
+      g.beginPath(); O.forEach((q, k) => k ? g.lineTo(q[0] + 8, q[1]) : g.moveTo(q[0] + 8, q[1])); g.closePath(); g.fillStyle = '#32206c'; g.fill();
+      for (let k = 0; k < 6; k++) { const a = O[k], c = O[(k + 1) % 6], d = I[(k + 1) % 6], e = I[k]; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(c[0], c[1]); g.lineTo(d[0], d[1]); g.lineTo(e[0], e[1]); g.closePath(); g.fillStyle = BEVEL[k]; g.fill(); }
+      g.beginPath(); I.forEach((q, k) => k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); const gr = g.createLinearGradient(0, -H2, 0, H2); gr.addColorStop(0, '#3c2478'); gr.addColorStop(0.5, '#1b0d38'); gr.addColorStop(1, '#2c185c'); g.fillStyle = gr; g.fill();
+      g.beginPath(); O.forEach((q, k) => k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.strokeStyle = 'rgba(218,196,255,.92)'; g.lineWidth = 2; g.stroke(); g.globalCompositeOperation = 'lighter'; g.drawImage(EMB.sm[2], -27, -27, 54, 54); g.globalCompositeOperation = 'source-over'; },
   };
   for (const s of slots) draw(s.querySelector('canvas'), icons[s.dataset.s]);
 }
