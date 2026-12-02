@@ -4429,6 +4429,12 @@ func _invbtest() -> void:
 	hud._select_item(int(sel_it["uid"]), "bag")
 	await _wait(0.4)
 	await _shot("v2_inv_b_sel")
+	# 조합표 보기
+	hud.inv_recipes = true
+	hud._show_inv()
+	await _wait(0.4)
+	await _shot("v6_recipes")
+	hud.inv_recipes = false
 	# 가방을 벗으면 줄이 줄어든다: 겉 그림·틀 크기는 그대로, 아래만 빈다
 	hud.close_modal()
 	var bag_it: Dictionary = eq["bag"]
