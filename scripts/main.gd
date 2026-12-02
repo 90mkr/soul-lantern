@@ -85,6 +85,8 @@ func _ready() -> void:
 		_geartest()
 	elif OS.get_cmdline_user_args().has("--lantern2test"):
 		_lantern2test()
+	elif OS.get_cmdline_user_args().has("--lanternuitest"):
+		_lanternuitest()
 	elif OS.get_cmdline_user_args().has("--terraintest"):
 		_terraintest()
 	elif OS.get_cmdline_user_args().has("--soultest"):
@@ -4339,6 +4341,180 @@ func _lantern2test() -> void:
 	player.take_damage(9999.0, null, false)
 	print("T ember second dead=", player.dead)
 	get_tree().quit()
+
+# ───────── 점검: 소울 랜턴 창 개편 (영혼 제련대 · 가죽 장부 · 나무 받침) ─────────
+## 화면만 바뀌었으므로 화면을 찍고, 진짜 마우스로 홈 고르기·넣기·각인·단계표·혼 되살리기·창 끌기·닫기를 눌러 본다.
+func _lanternuitest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	var rar := {"helm": 2, "armor": 2, "gloves": 1, "boots": 1}
+	for sl: String in ItemDB.GEAR_SLOTS:
+		Game.p["equip"][sl] = ItemDB.make_gear(sl, int(rar[sl]), 5, Game.next_uid())
+	Game.p["equip"]["ring"] = ItemDB.make_ring("ring_beast", 2, Game.next_uid())
+	Game.p["souls"] = 460
+	Game.p["soul_mid"] = 2
+	Game.p["soul_big"] = 1
+	Game.p["gold"] = 1280
+	Game._place("stash", ItemDB.make_orb(Game.next_uid()))
+	for k in 4:
+		Game._place("stash", ItemDB.make_mat("spirit_ash", Game.next_uid()))
+	Game._place("stash", ItemDB.make_mat("elite_core", Game.next_uid()))
+	Game.p["lantern"] = {"gloves": 7, "armor": 5, "helm": 3, "boots": 1, "ring": 0}
+	Game.p["lantern_core"] = 4
+	Game.p["lantern_fail"] = {"gloves": 1}
+	Game.p["inscribe"] = {"gloves": {"5": 0}}
+	Game.p["hp"] = Game.max_hp()
+	# 1) 장갑 7→8: 재료 두 가지(대형 2 · 구슬 1, 대형이 모자람) · 확률 60% + 실패 보정
+	hud._lv_sel = "gloves"
+	hud.show_lantern()
+	await _wait(0.5)
+	await _shot("u1_gloves_short")
+	print("T modal kind=", hud.modal_kind, " paused=", get_tree().paused, " win=", hud._lv_win_size(), " pos=", hud._lv_win_pos())
+	# 2) 진짜 마우스로 홈 누르기: 랜턴 본체 → 갑옷(각인 고를 때)
+	var v: LanternView = hud._lv_view
+	await _stash_click(v.global_position + v._core())
+	print("T click core -> sel=", hud._lv_sel)
+	await _shot("u2_core")
+	v = hud._lv_view
+	await _stash_click(v.global_position + (LanternView.POS["armor"] as Vector2) * v._k())
+	print("T click armor -> sel=", hud._lv_sel, " pending=", Game.ins_pending("armor"))
+	await _shot("u3_armor_pending")
+	# 3) 「각인」 단추 → 하나 고르기
+	var ib := _find_btn(hud.modal, "각인")
+	if ib != null:
+		await _stash_click(ib.get_global_rect().get_center())
+	await _shot("u4_inscribe")
+	var ob := _find_btn(hud.modal, "버팀")
+	if ob != null:
+		await _stash_click(ob.get_global_rect().get_center())
+	print("T inscribe armor5=", Game.inscribed("armor", 5), " page ins=", hud._lv_ins)
+	var bk := _find_btn(hud.modal, "돌아가기")
+	if bk != null:
+		await _stash_click(bk.get_global_rect().get_center())
+	# 4) 단계표 (반지: 글이 가장 김)
+	v = hud._lv_view
+	await _stash_click(v.global_position + (LanternView.POS["ring"] as Vector2) * v._k())
+	var tb := _find_btn(hud.modal, "단계표")
+	if tb != null:
+		await _stash_click(tb.get_global_rect().get_center())
+	await _shot("u5_table_ring")
+	bk = _find_btn(hud.modal, "돌아가기")
+	if bk != null:
+		await _stash_click(bk.get_global_rect().get_center())
+	print("T table closed=", not hud._lv_tab)
+	# 5) 영혼 넣기 (투구 3→4: 중형 1) → 성공 연출
+	v = hud._lv_view
+	await _stash_click(v.global_position + (LanternView.POS["helm"] as Vector2) * v._k())
+	Game.lantern_sure = true
+	var go := _find_btn(hud.modal, "영혼 넣기")
+	var mid0 := Game.soul_mid()
+	if go != null:
+		await _stash_click(go.get_global_rect().get_center())
+	Game.lantern_sure = false
+	print("T helm lv=", Game.lantern("helm"), " mid ", mid0, "->", Game.soul_mid())
+	await _shot("u6_helm_up")
+	# 6) 제련 단추 (중형 영혼: 영혼 100 + 혼령의 재 3 + 50골드)
+	var cb := _find_btn(hud.modal, "중형 영혼 제련")
+	var g0 := int(Game.p["gold"])
+	if cb != null:
+		print("T craft mid enabled=", not cb.disabled)
+		await _stash_click(cb.get_global_rect().get_center())
+	print("T craft mid ", mid0 - 1, "->", Game.soul_mid(), " gold -", g0 - int(Game.p["gold"]), " ash left=", Game.count_base("spirit_ash"))
+	# 7) 혼 되살리기: 갑옷·반지를 혼으로 만들어 놓고 목록 → 하나 되살리기
+	Game.p["equip"]["armor"] = ItemDB.make_soul(Game.p["equip"]["armor"], Game.next_uid())
+	Game.p["equip"]["ring"] = ItemDB.make_soul(Game.p["equip"]["ring"], Game.next_uid())
+	hud.show_lantern()
+	await _wait(0.3)
+	var sb := _find_btn(hud.modal, "혼 되살리기")
+	if sb != null:
+		await _stash_click(sb.get_global_rect().get_center())
+	await _shot("u7_soul_list")
+	var n0: int = Game.soul_items().size()
+	var rb := _find_btn(hud.modal, "착용 중")
+	if rb != null:
+		await _stash_click(rb.get_global_rect().get_center())
+	print("T soul restore ", n0, "->", Game.soul_items().size(), " modal=", hud.modal_kind)
+	await _shot("u8_soul_one_left")
+	bk = _find_btn(hud.modal, "돌아가기")
+	if bk != null:
+		await _stash_click(bk.get_global_rect().get_center())
+	# 8) 창 끌기: 장부 쇠 막대를 잡고 왼쪽 위로
+	var p0: Vector2 = hud._lv_win_pos()
+	var grip := p0 + Vector2(hud.LV_ALTAR + hud.LV_GAP + 120.0, 44.0)
+	await _mouse_to(grip)
+	var dn := InputEventMouseButton.new()
+	dn.button_index = MOUSE_BUTTON_LEFT
+	dn.pressed = true
+	dn.position = grip
+	dn.global_position = grip
+	await _mouse(dn)
+	await _mouse_to(grip + Vector2(-90, 24))
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = grip + Vector2(-90, 24)
+	up.global_position = grip + Vector2(-90, 24)
+	await _mouse(up)
+	print("T drag ", p0, "->", hud._lv_win_pos(), " (기대 -90, +24)")
+	await _shot("u9_moved")
+	# 다시 그려도 옮긴 자리 그대로
+	v = hud._lv_view
+	await _stash_click(v.global_position + (LanternView.POS["boots"] as Vector2) * v._k())
+	print("T after redraw pos=", hud._lv_win_pos(), " sel=", hud._lv_sel)
+	hud.lv_pos = Vector2.INF
+	# 9) 닫기 단추 · Esc
+	var xb := _find_btn(hud.modal, "✕")
+	if xb != null:
+		await _stash_click(xb.get_global_rect().get_center())
+	print("T closed by x=", hud.modal == null, " paused=", get_tree().paused)
+	# 10) L 키 보기 전용 (받침 없음 · 단추 없음)
+	hud._lv_sel = "gloves"
+	hud.show_lantern("", true)
+	await _wait(0.4)
+	await _shot("u10_view_only")
+	print("T view only: go=", _find_btn(hud.modal, "영혼 넣기") != null, " craft=", _find_btn(hud.modal, "중형 영혼 제련") != null, " kind=", hud.modal_kind)
+	hud.close_modal()
+	# 11) 아무것도 안 낀 새 캐릭터 · 0단계
+	Game.p["equip"] = {}
+	Game.p["lantern"] = {}
+	Game.p["lantern_core"] = 0
+	Game.p["souls"] = 12
+	hud._lv_sel = "core"
+	hud.show_lantern()
+	await _wait(0.4)
+	await _shot("u11_fresh")
+	hud.close_modal()
+	# 12) 다섯 혼이 모두 켜진 모습
+	Game.p["lantern"] = {"gloves": 10, "armor": 8, "helm": 6, "boots": 4, "ring": 2}
+	Game.p["lantern_core"] = 7
+	Game.p["inscribe"] = {"gloves": {"5": 0, "10": 1}, "armor": {"5": 1}}
+	Game.p["souls"] = 2400
+	hud._lv_sel = "helm"
+	hud.show_lantern()
+	await _wait(0.6)
+	await _shot("u12_all_lit")
+	hud.close_modal()
+	get_tree().quit()
+
+## 글자가 들어간 단추 찾기 (단추 안 글 상자도 본다)
+func _find_btn(n: Node, text: String) -> Button:
+	if n == null:
+		return null
+	if n is Button and (n as Button).is_visible_in_tree():
+		if (n as Button).text.contains(text):
+			return n as Button
+		for c: Node in n.find_children("*", "Label", true, false):
+			if (c as Label).text.contains(text):
+				return n as Button
+	for c: Node in n.get_children():
+		var r := _find_btn(c, text)
+		if r != null:
+			return r
+	return null
 
 # ───────── 점검: 창고 창 아래 설명이 길어도 창이 옆으로 넓어지지 않는다 ─────────
 func _invwtest() -> void:
