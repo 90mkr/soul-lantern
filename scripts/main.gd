@@ -4336,6 +4336,10 @@ func _frosttest() -> void:
 	print("T bag ", b["base"], " frost=", b.get("frost"))
 	var so: Dictionary = ((Game.p["stash"] as Array)[0] as Dictionary)["of"]
 	print("T soul-of ", so["base"], " frost=", so.get("frost"), " icon=", ItemDB.icon((Game.p["stash"] as Array)[0]))
+	print("T soul name=", ((Game.p["stash"] as Array)[0] as Dictionary)["name"])
+	for rb: String in ItemDB.RING_ORDER:
+		var rs := ItemDB.make_soul(ItemDB.make_ring(rb, 0, Game.next_uid()), Game.next_uid())
+		print("T ring soul icon ", rb, " -> ", ItemDB.icon(rs), " file=", ItemDB.has_soul_icon(rb))
 	print("T text: ", ItemDB.stat_text(e))
 	print("T chance rare=", Game.frost_chance())
 	Game.p["lantern"]["ring"] = 10

@@ -353,8 +353,11 @@ static func convert_ring(it: Variant) -> Variant:
 	if typeof(it) != TYPE_DICTIONARY:
 		return it
 	var d: Dictionary = it
-	if is_soul(d):   # 혼 속 반지도 함께 바꾼다
+	if is_soul(d):   # 혼 속 반지도 함께 바꾼다 (혼 이름도)
+		var was := String((d.get("of", {}) as Dictionary).get("base", ""))
 		convert_ring(d.get("of", {}))
+		if was == "ring_thirst":
+			d["name"] = "%s의 혼" % String((d["of"] as Dictionary)["name"])
 		return d
 	# (12-02) 갈증의 반지 → 서리의 반지 (같은 등급)
 	if String(d.get("base", "")) == "ring_thirst":
