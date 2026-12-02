@@ -99,6 +99,8 @@ func _ready() -> void:
 		_frosttest()
 	elif OS.get_cmdline_user_args().has("--selltest"):
 		_selltest()
+	elif OS.get_cmdline_user_args().has("--dbg2test"):
+		_dbg2test()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -203,6 +205,7 @@ func goto_zone(id: String, fl := 0) -> void:
 		"dungeon": zone = DungeonZone.new()
 		"fork": zone = ForkZone.new()
 		"special": zone = SpecialZone.new()
+		"test": zone = TestZone.new()
 		_: zone = HomeZone.new()
 	zone.main = self
 	zone.floor_no = fl
@@ -964,7 +967,7 @@ func in_creep(pos: Vector3) -> bool:
 func _raid_tick(delta: float) -> void:
 	if not Game.in_raid() or player.dead or zone.zone_id == "village" or zone.calm:
 		return   # 갈림길·상인 방 같은 쉬어 가는 곳에서는 기름이 줄지 않는다
-	var oil := float(Game.raid["oil"]) - delta * (1.35 if Game.has_mod("blackout") else 1.0) * (1.0 - 0.01 * Game.perk_val("oilsave"))
+	var oil := float(Game.raid["oil"]) - (0.0 if Game.debug_oil_hold else delta) * (1.35 if Game.has_mod("blackout") else 1.0) * (1.0 - 0.01 * Game.perk_val("oilsave"))
 	Game.raid["oil"] = oil
 	_time_stage_tick(oil, delta)
 	_creep_tick(delta)
@@ -984,13 +987,13 @@ func _raid_tick(delta: float) -> void:
 				var mm := spawn_monster("skeleton" if randf() < 0.6 else "thief", zone.floor_no + 1, sp, false, true)
 				mm.state = "chase"
 
-func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite := false) -> Monster:
+func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite := false, exact := false) -> Monster:
 	var m := Monster.new()
 	zone.add_child(m)
-	# 출격 중이면 일정 확률로 정예가 섞여 나온다
+	# 출격 중이면 일정 확률로 정예가 섞여 나온다 (exact: 디버그 소환 — 정예 여부를 시킨 그대로)
 	if tid == "spider":
 		elite = false
-	elif not elite and Game.in_raid() and tid != "boss" and tid != "wraith":
+	elif not exact and not elite and Game.in_raid() and tid != "boss" and tid != "wraith":
 		elite = randf() < minf(0.55, (0.4 if Game.has_mod("elites") else (0.16 if zone.is_dark else 0.1)) + 0.03 * float(Game.depth() - 1))
 	m.setup(self, zone, tid, lv, pos, do_respawn, elite)
 	zone.monsters.append(m)
@@ -1310,6 +1313,163 @@ func on_player_dead() -> void:
 		fx_ring(player.position, 2.2, Color(0.47, 0.71, 0.88, 0.55), 0.9)
 		fx_ring(player.position, 1.1, Color(0.75, 0.9, 1.0, 0.6), 1.4)
 	get_tree().create_timer(2.4, false).timeout.connect(_revive)
+
+# ───────── 디버그 도구 (12-02 팀장님): 소환 · 미궁 특성 · 시험방. 디버그 패널(debug_panel.gd)이 부른다 ─────────
+## 내 앞 d미터 (막혀 있으면 가까운 빈 자리, 그래도 없으면 내 자리)
+func dbg_front(d: float, spread := 0.0) -> Vector3:
+	var f := player.facing
+	f.y = 0
+	if f.length() < 0.1:
+		f = Vector3(0, 0, 1)
+	f = f.normalized()
+	for tries in 24:
+		var dd := maxf(0.8, d - 0.25 * float(tries / 6))
+		var a := randf() * TAU
+		var sp := player.position + f * dd + Vector3(sin(a), 0, cos(a)) * (spread + 0.3 * float(tries / 4))
+		if zone.can_stand(sp, 0.4):
+			return Vector3(sp.x, 0, sp.z)
+	return player.position
+
+func dbg_spawn(tid: String, n: int, elite: bool) -> int:
+	if not Monster.TYPES.has(tid) or zone == null or player.dead:
+		return 0
+	if tid == "boss":
+		n = 1
+	for i in n:
+		var m := spawn_monster(tid, floor_level(), dbg_front(3.0, 0.4 * float(mini(n, 6))), false, elite, true)
+		m.state = "chase"
+		m.hunt_t = 20.0
+	Game.message.emit("[디버그] %s%s %d마리 소환" % ["정예 " if elite and tid != "boss" and tid != "spider" else "", String(Monster.TYPES[tid]["name"]), n], Color(0.6, 0.95, 0.7))
+	return n
+
+func dbg_trap(kind: String) -> void:
+	if zone == null:
+		return
+	var pos := dbg_front(2.0)
+	pos = Vector3(floorf(pos.x) + 0.5, 0, floorf(pos.z) + 0.5)
+	var dir := player.position - pos
+	dir.y = 0
+	zone.add_trap(kind, pos, dir if dir.length() > 0.1 else Vector3(0, 0, 1))
+	Game.message.emit("[디버그] 함정 설치: %s" % kind, Color(0.6, 0.95, 0.7))
+
+func dbg_chest(tier: int) -> void:
+	if zone == null:
+		return
+	var pos := dbg_front(2.0)
+	zone.add_chest(Vector3(floorf(pos.x) + 0.5, 0, floorf(pos.z) + 0.5), tier)
+
+## 덤불 3×3 (내 앞). 물은 한꺼번에 그리는 구조라 시험방에 미리 놓아 둔다
+func dbg_bush() -> void:
+	if zone == null:
+		return
+	var c := dbg_front(3.0)
+	zone.bush_n += 1
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var x := int(floorf(c.x)) + dx
+			var zc := int(floorf(c.z)) + dz
+			if not zone.is_blocked(x, zc) and zone.bush_at(Vector3(x + 0.5, 0, zc + 0.5)) < 0:
+				zone.set_terrain(x, zc, Zone.T_BUSH, Vector3.ZERO, zone.bush_n)
+
+func dbg_mod(id: String) -> void:
+	if not Game.in_raid():
+		return
+	var mods: Array = (Game.raid.get("mods", []) as Array).duplicate()
+	if mods.has(id):
+		mods.erase(id)
+	else:
+		mods.append(id)
+	Game.raid["mods"] = mods
+	Game.changed.emit()
+
+func dbg_oil(sec: float) -> void:
+	if Game.in_raid():
+		Game.raid["oil"] = sec
+		Game.changed.emit()
+
+func dbg_depth(d: int) -> void:
+	if Game.in_raid():
+		Game.raid["depth"] = clampi(d, 1, 30)
+		Game.changed.emit()
+
+## 황혼의 안개를 지금 내 자리에 (특성이 꺼져 있으면 켠다)
+func dbg_dusk_here() -> void:
+	if not Game.in_raid() or zone == null or zone.zone_id != "dungeon":
+		return
+	if not Game.has_mod("dusk"):
+		dbg_mod("dusk")
+	_dusk_reset()
+	dusk_at_pos = Vector3(floorf(player.position.x) + 0.5, 0, floorf(player.position.z) + 0.5)
+	dusk_phase = "warn"
+	dusk_t = DUSK_WARN
+	_dusk_make_mist(dusk_at_pos)
+
+func dbg_clear(what: String) -> int:
+	var n := 0
+	match what:
+		"monsters":
+			for m: Monster in zone.monsters.duplicate():
+				if is_instance_valid(m):
+					m.queue_free()
+					n += 1
+			zone.monsters.clear()
+			attack_target = null
+			hover = null
+		"traps":
+			for tr: Trap in zone.traps.duplicate():
+				if is_instance_valid(tr):
+					tr.queue_free()
+					n += 1
+			zone.traps.clear()
+		"drops":
+			for d in drops.duplicate():
+				if is_instance_valid(d):
+					(d as Node).queue_free()
+					n += 1
+			drops.clear()
+	return n
+
+func dbg_die() -> void:
+	if player == null or player.dead:
+		return
+	var god := Game.debug_god
+	Game.debug_god = false
+	player.invuln = 0.0
+	player.take_damage(Game.max_hp() * 50.0, null, false)
+	Game.debug_god = god
+
+## 이 층을 다시 만든다 (층을 만들 때 정해지는 특성 — 함정 지대·정예 소굴·보물 풍년 등 — 을 바로 보려고)
+func dbg_rebuild() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	goto_zone("test" if zone is TestZone else "dungeon", floor_level())
+
+## 시험방: 벽으로 둘러싼 빈 방. 시험 모드(저장 안 함)로 들어간다
+func dbg_enter_test() -> bool:
+	if player == null or player.dead:
+		return false
+	if Game.in_raid() and not Game.debug_test:
+		Game.message.emit("[디버그] 시험방은 은신처에서 들어갈 수 있습니다. (진짜 출격 중에는 못 들어감)", Color(1, 0.6, 0.5))
+		return false
+	Game.debug_test_begin()
+	Game.p["hp"] = Game.max_hp()
+	Game.start_raid("dungeon", 840.0)
+	Game.raid["mods"] = []
+	Game.debug_oil_hold = true
+	goto_zone("test", floor_level())
+	player.rebuild_visual()
+	Game.message.emit("[시험방] 여기서 한 일은 저장되지 않습니다. 끝내면 들어오기 전 그대로 돌아갑니다.", Color(0.6, 0.95, 0.7))
+	return true
+
+func dbg_exit_test() -> void:
+	if not Game.debug_test:
+		return
+	Game.debug_test_end()
+	Game.p["hp"] = Game.max_hp()
+	goto_zone("village")
+	player.rebuild_visual()
+	Game.changed.emit()
+	Game.message.emit("[시험방] 시험을 끝냈습니다. 들어오기 전 상태로 되돌렸습니다.", Color(0.6, 0.95, 0.7))
 
 ## 포기하고 탈출 (메뉴): 들고 간 것을 모두 잃고 보상 없이 은신처로
 func give_up() -> void:
@@ -4483,3 +4643,156 @@ func _selltest() -> void:
 	await _click_box_btn(0)
 	print("T sell_all confirm gold_up=", int(Game.p["gold"]) > g0, " left=", Game.sell_items.size())
 	get_tree().quit()
+
+
+## 디버그 패널·시험방 점검 (12-02): 패널의 모든 단추를 실제로 눌러 오류가 없는지 + 시험방 들고 나기
+func _panel_buttons() -> Array:
+	return hud.dbg_panel._list.find_children("*", "Button", true, false)
+
+func _panel_press(text: String) -> bool:
+	for b: Button in _panel_buttons():
+		if b.text == text and not b.disabled:
+			b.pressed.emit()
+			return true
+	return false
+
+func _dbg2test() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	Game.debug_on = true
+	hud.open_debug_panel()
+	for k: String in hud.dbg_panel.folded:
+		hud.dbg_panel.folded[k] = false
+	await _wait(0.5)
+	print("T panel visible=", hud.dbg_panel.visible, " open=", hud.dbg_panel.open, " buttons=", _panel_buttons().size(), " paused=", get_tree().paused)
+	await _shot("p0_home")
+	# 접기·펴기
+	hud.dbg_panel.toggle()
+	await _wait(0.2)
+	print("T folded box_visible=", hud.dbg_panel._box.visible)
+	hud.dbg_panel.toggle()
+	await _wait(0.2)
+	# 은신처: 미궁 전용 단추는 꺼져 있어야 한다
+	var dis := 0
+	for b: Button in _panel_buttons():
+		if b.disabled:
+			dis += 1
+	print("T home disabled=", dis)
+	# 시험방 들어가기: 들어가기 전 상태 기억
+	var g0 := int(Game.p["gold"])
+	var lv0: int = Game.level()
+	var bag0 := (Game.p["bag"] as Array).size()
+	print("T enter=", _panel_press("시험방 들어가기"))
+	await _wait(0.8)
+	print("T test zone=", zone is TestZone, " raid=", Game.in_raid(), " test=", Game.debug_test, " grid=", zone.gw, "x", zone.gh, " monsters=", zone.monsters.size(), " traps=", zone.traps.size(), " oil_hold=", Game.debug_oil_hold)
+	var oil0 := float(Game.raid["oil"])
+	await _wait(1.0)
+	print("T oil held=", is_equal_approx(oil0, float(Game.raid["oil"])))
+	await _shot("p1_room")
+	# 모든 단추를 한 번씩 누른다 (나가기·끄기·죽기·층 이동은 뒤에 따로)
+	Game.debug_god = true
+	var skip := ["시험방 나가기 (원래대로)", "디버그 끄기", "바로 죽기", "다음 층으로", "방 비우고 다시 만들기", "이 층 다시 만들기", "미궁 레벨 +1", "모두 지우기", "모두 처치", "함정 지우기", "바닥 물건 지우기"]
+	var names: Array = []
+	for b: Button in _panel_buttons():
+		if not b.disabled and not skip.has(b.text) and not b.text.begins_with("▾") and not b.text.begins_with("▸") and not b.text.begins_with("무적") and not names.has(b.text):
+			names.append(b.text)
+	var pressed := 0
+	for nm: String in names:
+		var mc0 := zone.monsters.size()
+		if _panel_press(nm):
+			pressed += 1
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if hud.modal != null:
+			print("T   modal after [", nm, "] kind=", hud.modal_kind)
+			hud.close_modal()
+		if get_tree().paused or player.dead or Engine.time_scale != 1.0:
+			print("T   !! after [", nm, "] paused=", get_tree().paused, " dead=", player.dead, " ts=", Engine.time_scale, " modal=", hud.modal_kind)
+			get_tree().paused = false
+	await _wait(0.5)
+	print("T pressed=", pressed, "/", names.size(), " monsters=", zone.monsters.size(), " traps=", zone.traps.size(), " interact=", zone.interactables.size(), " mods=", Game.raid.get("mods", []), " depth=", Game.depth())
+	await _shot("p2_spawned")
+	# 소환 수량·정예 (함정에 죽은 몬스터로 미궁 레벨이 올라 능력 고르기 창이 떠 있으면 닫는다 — 그 창은 게임을 멈춘다)
+	print("T perk modal after kills=", hud.modal_kind, " paused=", get_tree().paused)
+	main_dbg_reset()
+	hud.dbg_panel.spawn_n = 5
+	hud.dbg_panel.spawn_elite = true
+	dbg_spawn("skeleton", 5, true)
+	var el := 0
+	for m: Monster in zone.monsters:
+		if m.elite:
+			el += 1
+	print("T spawn 5 elite skeleton -> monsters=", zone.monsters.size(), " elite=", el)
+	dbg_spawn("rat", 10, false)
+	var el2 := 0
+	for m: Monster in zone.monsters:
+		if m.elite:
+			el2 += 1
+	print("T spawn 10 plain rat -> monsters=", zone.monsters.size(), " elite still=", el2)
+	print("T clear monsters=", dbg_clear("monsters"), " left=", zone.monsters.size())
+	for td: Array in DebugPanel.TRAPS:
+		dbg_trap(String(td[0]))
+	print("T traps=", zone.traps.size(), " clear=", dbg_clear("traps"), " left=", zone.traps.size())
+	# 기름 맞추기 · 특성 켜고 끄기 · 황혼
+	dbg_oil(121.0)
+	dbg_mod("fog")
+	print("T oil=", Game.raid["oil"], " fog=", Game.has_mod("fog"))
+	dbg_mod("fog")
+	main_dbg_reset()
+	dbg_dusk_here()
+	print("T dusk phase=", dusk_phase, " mod=", Game.has_mod("dusk"))
+	await _wait(2.0)
+	print("T dusk after 2s phase=", dusk_phase, " paused=", get_tree().paused, " dead=", player.dead, " zone=", zone.zone_id, " calm=", zone.calm, " hasmod=", Game.has_mod("dusk"), " view_on=", view_on)
+	Game.raid["mods"] = []
+	await _wait(0.2)
+	# 방 다시 만들기
+	dbg_spawn("skeleton", 3, false)
+	dbg_rebuild()
+	await _wait(0.6)
+	print("T rebuild zone=", zone is TestZone, " monsters=", zone.monsters.size())
+	# 시험방에서 물건·골드를 잔뜩 받고 죽어도, 끝내면 원래대로
+	Game.add_gold(5000)
+	Game.debug_give_item("gear", "armor")
+	main_dbg_reset()
+	Game.debug_god = false
+	Game.soul_sure = true
+	dbg_die()
+	await _wait(3.2)
+	hud.close_modal()
+	print("T died -> zone=", zone.zone_id, " raid=", Game.in_raid(), " test=", Game.debug_test)
+	print("T re-enter=", dbg_enter_test(), " zone=", zone is TestZone)
+	await _wait(0.5)
+	dbg_exit_test()
+	await _wait(0.5)
+	print("T exit zone=", zone.zone_id, " raid=", Game.in_raid(), " test=", Game.debug_test, " gold_same=", int(Game.p["gold"]) == g0, " lv_same=", Game.level() == lv0, " bag_same=", (Game.p["bag"] as Array).size() == bag0)
+	await _shot("p3_back")
+	# 진짜 미궁에서도 패널이 돈다
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.8)
+	print("T real raid enter_test refused=", not dbg_enter_test())
+	dbg_spawn("spider", 1, false)
+	dbg_trap("spike")
+	dbg_chest(2)
+	dbg_bush()
+	await _wait(0.5)
+	await _shot("p4_dungeon")
+	print("T dungeon ok monsters=", zone.monsters.size())
+	# 끄기
+	Game.debug_off()
+	await _wait(0.3)
+	print("T off panel visible=", hud.dbg_panel.visible)
+	get_tree().quit()
+
+func main_dbg_reset() -> void:
+	Game.raid["pending"] = 0
+	hud.close_modal()
+	get_tree().paused = false
+	dbg_clear("monsters")
+	dbg_clear("traps")
+	Game.raid["mods"] = []
+	Game.raid["depth"] = 1

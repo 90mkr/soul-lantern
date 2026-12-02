@@ -85,6 +85,11 @@ func _ready() -> void:
 	mini_view.draw.connect(_draw_minimap_view)
 	add_child(mini_view)
 	move_child(mini_view, map_view.get_index())
+	# 디버그 패널: 디버그가 켜지면 오른쪽에 계속 떠 있다 (12-02 팀장님)
+	dbg_panel = DebugPanel.new()
+	dbg_panel.hud = self
+	dbg_panel.main = main
+	add_child(dbg_panel)
 	if pc_mode:
 		btn_map.custom_minimum_size.x = 104
 		btn_bag.custom_minimum_size.x = 116
@@ -2909,7 +2914,7 @@ func show_menu() -> void:
 		fs_set(not fs_is())
 		show_menu.call_deferred()))
 	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
-	var dbb := _btn("디버그 창 열기" if Game.debug_on else "디버그 모드", show_debug if Game.debug_on else show_debug_pw)
+	var dbb := _btn("디버그 패널 열기  (F2)" if Game.debug_on else "디버그 모드", open_debug_panel if Game.debug_on else show_debug_pw)
 	dbb.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45) if Game.debug_on else C_DIM)
 	vb.add_child(dbb)
 	if Game.in_raid():
@@ -4021,6 +4026,15 @@ var _pw := ""
 var _pw_dots: Array = []
 var _pw_msg: Label = null
 var _dbg_tag: Label = null
+var dbg_panel: DebugPanel = null
+
+## 디버그 패널 열기 (메뉴·비밀번호 통과 뒤). 떠 있는 창은 닫는다
+func open_debug_panel() -> void:
+	if not Game.debug_on:
+		show_debug_pw()
+		return
+	close_modal()
+	dbg_panel.open_panel()
 
 func show_debug_pw() -> void:
 	_pw = ""
@@ -4077,7 +4091,7 @@ func _pw_key(k: String) -> void:
 	if _pw.length() == 6:
 		if Game.debug_try(_pw):
 			main.sfx.play("item", -6.0)
-			show_debug()
+			open_debug_panel()
 		else:
 			_pw = ""
 			_pw_draw()

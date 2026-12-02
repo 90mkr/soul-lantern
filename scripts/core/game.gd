@@ -1322,7 +1322,32 @@ func debug_try(code: String) -> bool:
 	debug_on = code.sha256_text() == DEBUG_HASH
 	return debug_on
 
+## ── 시험 모드 (12-02 팀장님): 들어갈 때 캐릭터를 통째로 기억해 두고, 끝내면 그대로 되돌린다. 그동안은 저장하지 않는다
+var debug_test := false
+var debug_oil_hold := false   # 시험방: 랜턴 기름이 줄지 않는다
+var _test_snap: Dictionary = {}
+
+func debug_test_begin() -> void:
+	if debug_test:
+		return
+	save()
+	_test_snap = p.duplicate(true)
+	debug_test = true
+
+func debug_test_end() -> void:
+	if not debug_test:
+		return
+	p = _test_snap.duplicate(true)
+	_test_snap = {}
+	raid = {"active": false}
+	debug_test = false
+	debug_oil_hold = false
+	soul_sure = false
+	save()
+	changed.emit()
+
 func debug_off() -> void:
+	debug_test_end()
 	debug_on = false
 	debug_god = false
 	debug_onehit = false
@@ -1937,6 +1962,8 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 
 func save() -> void:
 	_ins_dirty = true
+	if debug_test:
+		return   # 시험 모드: 본 저장을 건드리지 않는다
 	if has_character:
 		saver.save_data({"version": SAVE_VERSION, "player": p})
 
