@@ -2624,6 +2624,9 @@ func _show_inv() -> void:
 	if inv_mode == "char":
 		_show_inv_b()
 		return
+	if inv_mode == "stash" and Art.tex(CHEST_TEX) != null:
+		_show_stash_b()   # (미리보기) 창고도 장비 창처럼 창 테두리 없이
+		return
 	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
 	var eq: Dictionary = Game.p["equip"]
 	var pc := PanelContainer.new()
@@ -4892,3 +4895,83 @@ func _stash_drag_scroll(delta: float) -> void:
 		_stash_sc.scroll_vertical -= int(420.0 * delta)
 	elif m.y > _stash_sc.size.y - 26.0 and m.y < _stash_sc.size.y + 40.0:
 		_stash_sc.scroll_vertical += int(420.0 * delta)
+
+
+# ───────── 창고 창: 창 테두리 없이 궤짝 + 가방 그림만 (미리보기 · 12-02 17:46 팀장님 「테두리 전체 삭제」) ─────────
+## 장비 창(_show_inv_b)과 같은 방식: 검은 창·제목 줄·상자 없이, 뒤 화면만 어둡게 깔고 그림이 곧 틀.
+func _show_stash_b() -> void:
+	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
+	var eq: Dictionary = Game.p["equip"]
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	var shade := ColorRect.new()
+	shade.color = Color(0.03, 0.025, 0.07, 0.62)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var root := HBoxContainer.new()
+	root.add_theme_constant_override("separation", 30)
+	pc.add_child(root)
+	# ── 왼쪽: 나무 궤짝 = 창고 ──
+	var chest := _chest_frame(Game._dims("stash"), 6)
+	chest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	root.add_child(chest)
+	var tg0 := _leather_tag("창고", 196.0, "쓰러져도 안전")
+	tg0.position = Vector2(-62, 22)
+	tg0.rotation = deg_to_rad(-6.0)
+	chest.add_child(tg0)
+	# ── 오른쪽: 가방 그림 (장비 창과 같은 모습) ──
+	root.add_child(_bag_col_b(eq, in_home))
+	_open_modal(pc, "inventory")
+	add_child(shade)
+	move_child(shade, pc.get_index())
+	pc.tree_exited.connect(shade.queue_free)
+
+## 가방 그림 + 꼬리표 + 닫기 + 골드·물약 + 아래 단추 (장비 창 오른쪽과 같은 구성)
+func _bag_col_b(eq: Dictionary, in_home: bool) -> VBoxContainer:
+	var rc := VBoxContainer.new()
+	rc.add_theme_constant_override("separation", 8)
+	rc.alignment = BoxContainer.ALIGNMENT_CENTER
+	var dims: Vector2i = Game._dims("bag")
+	var used: int = Game.cells_used("bag")
+	var hold := Control.new()
+	hold.custom_minimum_size = BAG_U_SIZE
+	rc.add_child(hold)
+	hold.add_child(_bag_frame(dims))
+	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, dims.x * dims.y])
+	tg1.position = Vector2(-52, 44)
+	tg1.rotation = deg_to_rad(-7.0)
+	hold.add_child(tg1)
+	var xb := _btn("✕", close_modal, 40)
+	xb.custom_minimum_size = Vector2(40, 40)
+	xb.size = Vector2(40, 40)
+	xb.position = Vector2(BAG_U_SIZE.x - 34.0, 4)
+	xb.add_theme_font_size_override("font_size", 18)
+	for stn2: String in ["normal", "hover", "pressed"]:
+		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 20, Color(0.62, 0.45, 0.28), 0))
+	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
+	hold.add_child(xb)
+	for pl: Array in [["골드", str(int(Game.p["gold"])), 54.5], ["물약", str(int(Game.p["potions"])), 211.0]]:
+		var pl_l := Label.new()
+		pl_l.text = "%s  %s" % [String(pl[0]), String(pl[1])]
+		pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pl_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pl_l.add_theme_font_override("font", font_b)
+		pl_l.add_theme_font_size_override("font_size", 12)
+		pl_l.add_theme_color_override("font_color", C_BRASS_TXT)
+		pl_l.position = Vector2(float(pl[2]), 412.0)
+		pl_l.size = Vector2(84, 30)
+		pl_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hold.add_child(pl_l)
+	var foot := _inv_foot(eq, in_home)
+	if pc_mode:
+		foot.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		for fb0: Node in foot.get_child(0).get_children():
+			if fb0 is Button:
+				for stn3: String in ["normal", "hover", "pressed"]:
+					(fb0 as Button).add_theme_stylebox_override(stn3, _box(Color(0.22, 0.14, 0.09, 0.96) if stn3 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 8, Color(0.62, 0.45, 0.28), 10))
+				(fb0 as Button).add_theme_color_override("font_color", C_LEATHER_TXT)
+				(fb0 as Button).custom_minimum_size.y = 42
+	else:
+		foot.custom_minimum_size = Vector2(BAG_FRAME_W, 0)
+	rc.add_child(foot)
+	return rc
