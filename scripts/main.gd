@@ -91,6 +91,8 @@ func _ready() -> void:
 		_soultest()
 	elif OS.get_cmdline_user_args().has("--recipetest"):
 		_recipetest()
+	elif OS.get_cmdline_user_args().has("--invwtest"):
+		_invwtest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -4087,4 +4089,27 @@ func _lantern2test() -> void:
 	player.invuln = 0.0
 	player.take_damage(9999.0, null, false)
 	print("T ember second dead=", player.dead)
+	get_tree().quit()
+
+# ───────── 점검: 창고 창 아래 설명이 길어도 창이 옆으로 넓어지지 않는다 ─────────
+func _invwtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	var r1: Dictionary = ItemDB.make_rune("rune_deung", 2, Game.next_uid())
+	var r2: Dictionary = ItemDB.make_rune("rune_yeong", 1, Game.next_uid())
+	Game._place("bag", r1)
+	Game._place("bag", r2)
+	hud.show_inventory(true)
+	await _wait(0.3)
+	var w0: float = hud.modal.get_child(0).size.x if hud.modal != null else 0.0
+	await _shot("w0_none")
+	for it: Dictionary in [r1, r2]:
+		hud._select_item(int(it["uid"]), "bag")
+		await _wait(0.3)
+		print("T inv width none=", w0, " sel=", hud.modal.get_child(0).size.x)
+		await _shot("w_sel_%d" % int(it["rarity"]))
 	get_tree().quit()

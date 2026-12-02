@@ -2615,7 +2615,9 @@ func _show_inv() -> void:
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail.add_theme_font_size_override("font_size", 15)
 	detail.add_theme_constant_override("line_spacing", 3)
-	detail.custom_minimum_size = Vector2(0, 44)
+	detail.custom_minimum_size = Vector2(260, 44)
+	# 긴 설명이 창을 옆으로 밀어 넓히지 않게 (가방 오른쪽에 빈 자리가 생기던 버그): 창 너비 안에서 줄을 바꾼다
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	fr.add_child(detail)
 	if sel.is_empty() and inv_mode == "sell":
 		detail.text = "팔 물건을 아래 「일괄 판매」 칸으로 끌어다 놓고(우클릭·두 번 누르기도 됨) 「모두 판매」를 누르세요.\n창을 닫으면 팔지 않은 물건은 가방으로 돌아갑니다."
@@ -2676,7 +2678,21 @@ func _show_inv() -> void:
 				fr.add_child(_btn("도로 꺼내기", _inv_act.bind("from_sell"), 120))
 			"equip":
 				fr.add_child(_btn("벗기", _inv_act.bind("unequip"), 90))
+	detail.text = _keep_words(detail.text)
+	for fc: Node in fr.get_children():
+		if fc is Button:
+			(fc as Button).size_flags_vertical = Control.SIZE_SHRINK_CENTER   # 설명이 여러 줄이어도 단추는 늘어나지 않게
 	_open_modal(pc, "inventory")
+
+## 한글이 낱말 중간(「확 / 률」)에서 끊기지 않게: 낱말 안 글자 사이에 「붙임 표시」를 넣어 띄어쓰기에서만 줄이 바뀌게 한다
+func _keep_words(t: String) -> String:
+	var out := ""
+	for i in t.length():
+		var ch := t[i]
+		out += ch
+		if i + 1 < t.length() and ch != " " and ch != "\n" and t[i + 1] != " " and t[i + 1] != "\n":
+			out += char(0x2060)
+	return out
 
 func _tidy_stash() -> void:
 	Game.tidy("stash")
