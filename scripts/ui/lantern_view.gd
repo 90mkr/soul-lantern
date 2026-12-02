@@ -46,6 +46,11 @@ func _gui_input(ev: InputEvent) -> void:
 		_pick_at((ev as InputEventScreenTouch).position)
 
 func _pick_at(p: Vector2) -> void:
+	if p.distance_to(_center()) <= BIG_R + 6.0:
+		selected = "core"
+		picked.emit("core")
+		accept_event()
+		return
 	for id: String in Game.LANTERN_ORDER:
 		if p.distance_to(_circle_pos(id)) <= SMALL_R + 6.0:
 			selected = id
@@ -70,7 +75,7 @@ func _draw() -> void:
 			var k := fposmod(_t * 0.45 + float(Game.LANTERN_ORDER.find(id)) * 0.25, 1.0)
 			draw_circle(b.lerp(a, k), 2.6, Color(col.r, col.g, col.b, 0.8))
 	# 새기기 연출: 원 → 랜턴 빛줄기
-	if _anim_t > 0.0 and _anim_id != "":
+	if _anim_t > 0.0 and _anim_id != "" and _anim_id != "core":
 		var ac: Color = Game.LANTERN[_anim_id]["color"]
 		var src := _circle_pos(_anim_id)
 		var prog := clampf(1.0 - (_anim_t - 0.3) / 0.6, 0.0, 1.0)
@@ -84,14 +89,18 @@ func _draw() -> void:
 		burst = _anim_t / 0.35
 	draw_circle(c, BIG_R + 14.0 + 10.0 * burst, Color(violet.r, violet.g, violet.b, 0.05 + 0.03 * pulse + 0.2 * burst))
 	draw_circle(c, BIG_R, Color(0.16, 0.12, 0.24, 0.92))
-	draw_arc(c, BIG_R, 0, TAU, 72, Color(violet.r, violet.g, violet.b, 0.85), 1.5, true)
+	if selected == "core":
+		draw_circle(c, BIG_R + 9.0, Color(violet.r, violet.g, violet.b, 0.14 + 0.06 * sin(_t * 3.0)))
+		draw_circle(c, BIG_R, Color(0.16, 0.12, 0.24, 0.92))
+	draw_arc(c, BIG_R, 0, TAU, 72, Color(violet.r, violet.g, violet.b, 1.0 if selected == "core" else 0.85), 1.5, true)
 	# 점선 고리 (천천히 돈다)
 	var dash := 36
 	for i in dash:
 		var a0 := TAU * float(i) / float(dash) + _t * 0.12
 		draw_arc(c, BIG_R - 20.0, a0, a0 + TAU / float(dash) * 0.5, 4, Color(violet.r, violet.g, violet.b, 0.6), 1.2, true)
-	_draw_lantern(c + Vector2(0, -8), 1.0 + 0.25 * burst)
-	_text(c + Vector2(0, BIG_R + 30.0), "소울 랜턴", 17, Color(0.92, 0.9, 1.0), true)
+	_draw_lantern(c + Vector2(0, -20), 1.0 + 0.25 * burst)
+	_text(c + Vector2(0, 62), "랜턴 본체  %d / %d" % [Game.core_lv(), Game.CORE_MAX], 15, Color(0.92, 0.9, 1.0), true)
+	_text(c + Vector2(0, 84), Game.core_text(Game.core_lv()) if Game.core_lv() > 0 else "눌러서 키우기", 12, Color(0.8, 0.72, 1.0), false)
 	# 각인 원 네 개
 	for id: String in Game.LANTERN_ORDER:
 		_draw_slot(id)
@@ -146,13 +155,24 @@ func _draw_slot(id: String) -> void:
 	_draw_icon(String(lt["icon"]), cp + Vector2(0, -24), col)
 	_text(cp + Vector2(0, 8), String(lt["name"]), 15, col.lightened(0.15), true)
 	_text(cp + Vector2(0, 28), "%d / %d" % [lv, Game.LANTERN_MAX], 14, Color(0.9, 0.92, 0.96), false)
-	# 단계 알갱이 20개 (10개씩 두 줄)
-	var w := 4.6
+	# 단계 알갱이 10개 (영혼 구슬이 드는 단계는 조금 크게)
+	var w := 5.6
 	var x0 := cp.x - w * 4.5
 	for i in Game.LANTERN_MAX:
-		var dp := Vector2(x0 + float(i % 10) * w, cp.y + 40.0 + float(i / 10) * 5.0)
-		# 영혼 구슬이 드는 단계의 알갱이는 조금 크게
-		draw_circle(dp, 1.5 if i + 1 < Game.ORB_FROM else 1.9, Color(col.r, col.g, col.b, 0.95) if i < lv else (Color(0.78, 0.6, 1.0, 0.3) if i + 1 >= Game.ORB_FROM else Color(1, 1, 1, 0.16)))
+		var dp := Vector2(x0 + float(i) * w, cp.y + 40.0)
+		draw_circle(dp, 1.6 if i + 1 < Game.ORB_FROM else 2.0, Color(col.r, col.g, col.b, 0.95) if i < lv else (Color(0.78, 0.6, 1.0, 0.3) if i + 1 >= Game.ORB_FROM else Color(1, 1, 1, 0.16)))
+	# 각인 홈 두 개 (5·10단계): 고름 = 금색, 고를 수 있음 = 금색 테두리, 아직 = 흐림
+	var gold := Color(0.95, 0.78, 0.4)
+	for k in 2:
+		var tier: int = [5, 10][k]
+		var gp := Vector2(cp.x - 8.0 + 16.0 * float(k), cp.y + 51.0)
+		var dia := PackedVector2Array([gp + Vector2(0, -4.5), gp + Vector2(4.5, 0), gp + Vector2(0, 4.5), gp + Vector2(-4.5, 0), gp + Vector2(0, -4.5)])
+		if Game.inscribed(id, tier) >= 0 and lv >= tier:
+			draw_colored_polygon(dia, gold)
+		elif lv >= tier:
+			draw_polyline(dia, Color(gold.r, gold.g, gold.b, 0.6 + 0.4 * sin(_t * 4.0)), 1.2, true)
+		else:
+			draw_polyline(dia, Color(1, 1, 1, 0.2), 1.0, true)
 
 ## 얇은 선 아이콘 (두 칼·불꽃·방패·하트)
 func _draw_icon(kind: String, p: Vector2, col: Color) -> void:

@@ -83,6 +83,8 @@ func _ready() -> void:
 		_dbgtest()
 	elif OS.get_cmdline_user_args().has("--geartest"):
 		_geartest()
+	elif OS.get_cmdline_user_args().has("--lantern2test"):
+		_lantern2test()
 	elif OS.get_cmdline_user_args().has("--terraintest"):
 		_terraintest()
 	elif OS.get_cmdline_user_args().has("--soultest"):
@@ -447,7 +449,7 @@ var _view_zone: Zone = null
 func light_radius() -> float:
 	if in_dusk:
 		return DUSK_VIEW   # 황혼의 안개 속: 바로 앞만 보인다
-	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + Game.perk_val("eye") + Game.skill_val("light") + Game.ring_stat("light"))
+	return (VIEW_RANGE * (0.6 if Game.has_mod("fog") else 1.0) + Game.perk_val("eye") + Game.skill_val("light") + Game.ring_stat("light") + Game.core_light_at(Game.core_lv()))   # 랜턴 본체: 빛
 
 # ───────── 횃불 빛: 화면에 들어온 횃불 둘레 칸은 살짝 보인다 (그 안의 몬스터·지형도) ─────────
 var lit_cells: Dictionary = {}       # 지금 횃불 빛이 닿아 보이는 칸
@@ -526,7 +528,7 @@ func _vision_tick(delta: float) -> void:
 	# 제자리에서 같은 쪽을 보고 있으면 시야 계산을 다시 하지 않는다 (렉 줄이기)
 	_dusk_tick(delta)
 	_torch_tick(delta)
-	var vkey := Vector4(px, pz, view_ang, (Game.perk_val("eye") + Game.skill_val("light")) * 3.0 + Game.ring_stat("light") * 7.0 + (100.0 if Game.has_mod("fog") else 0.0) + (1000.0 if in_dusk else 0.0))
+	var vkey := Vector4(px, pz, view_ang, (Game.perk_val("eye") + Game.skill_val("light")) * 3.0 + Game.ring_stat("light") * 7.0 + float(Game.core_lv()) * 0.7 + (100.0 if Game.has_mod("fog") else 0.0) + (1000.0 if in_dusk else 0.0))
 	var recompute := vkey.distance_to(_view_key) > 0.02 or _view_zone != zone
 	_view_key = vkey
 	_view_zone = zone
@@ -551,7 +553,7 @@ func _vision_tick(delta: float) -> void:
 		if not is_instance_valid(m):
 			continue
 		# 지형지물에 가리지 않고 보일 때만 바로 나타난다 (서서히 드러나는 효과 없음)
-		m.visible = m.dead or (can_see(m.position, m.radius + 0.5) and not zone.bush_hides(m.position, player.position))
+		m.visible = m.dead or (can_see(m.position, m.radius + 0.5) and not zone.bush_hides(m.position, player.position, 3.5 if Game.ins_on("darkeye") else Zone.BUSH_SPOT))   # 어둠눈 각인
 		# 안 보이는 몬스터는 그림 그리기를 쉰다 (렉 줄이기)
 		if m.vis is ModelActor:
 			(m.vis as ModelActor).set_active(m.visible)
@@ -567,7 +569,7 @@ func _show_props(all: bool) -> void:
 	for tr: Trap in zone.traps:
 		if is_instance_valid(tr):
 			# 함정 감각: 빛 밖(조금 더 먼 곳)의 함정도 어둠 너머로 희미하게 보인다
-			tr.visible = all or can_see(tr.position, 0.9) or (Game.perk("trapwise") > 0 and tr.position.distance_to(player.position) < light_radius() + 5.0)
+			tr.visible = all or can_see(tr.position, 0.9) or (Game.perk("trapwise") > 0 and tr.position.distance_to(player.position) < light_radius() + 5.0) or (Game.ins_on("sense") and tr.position.distance_to(player.position) < light_radius() + 2.0)
 	for ab: Dictionary in zone.ambushes:
 		var aon := all or can_see(ab["pos"], 0.9)
 		for an in ab["nodes"]:
@@ -838,7 +840,7 @@ func _creep_tick(delta: float) -> void:
 		creep_tick_t = 0.5
 		if player.position.distance_to(zone.spawn) < creep_r and not player.dead:
 			player.slow_t = 0.6
-			player.take_damage(Game.max_hp() * 0.035, null, false)
+			player.take_damage(Game.max_hp() * 0.035 * (0.7 if Game.ins_on("calm") else 1.0), null, false)   # 침착 각인
 			if randf() < 0.25:
 				add_floater(player.position + Vector3(0, 2.2, 0), "독안개!", Color(0.6, 1.0, 0.45), false)
 
@@ -997,13 +999,16 @@ func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) ->
 	# 사냥 본능(정예·보스) · 처형자(생명 30% 이하) · 위기의 힘(내 생명 40% 이하)
 	var pm := 1.0
 	if m.elite or m.is_boss:
-		pm += 0.01 * Game.perk_val("hunter") + 0.01 * Game.elite_bonus()   # 사냥 본능 + 멸의 룬
+		pm += 0.01 * Game.perk_val("hunter") + 0.01 * Game.elite_bonus() + (0.12 if Game.ins_on("prey") else 0.0)   # 사냥 본능 + 멸의 룬 + 사냥 각인
 	if m.hp <= m.max_hp * 0.3:
-		pm += 0.01 * Game.perk_val("execute")
+		pm += 0.01 * Game.perk_val("execute") + (0.2 if Game.ins_on("execute") else 0.0)   # 처형 각인
+	pm += Game.blood_bonus()   # 피 냄새 각인
 	if float(Game.p["hp"]) <= Game.max_hp() * 0.4:
 		pm += 0.01 * Game.perk_val("crisis")
 	var r := Game.roll(Game.atk() * player.atk_mult() * pm, mult, m.def * (1.0 - Game.pen_rate()), Game.crit_chance(), Game.crit_mult())   # 멸의 룬: 방어 무시
 	var crit := bool(r["crit"])
+	if crit and Game.ins_on("rapid"):
+		Game.rapid_ms = Time.get_ticks_msec() + 3000   # 연타 각인
 	var hit_pos := m.position + Vector3(0, 0.95 * m.vis.base_s, 0)
 	var boss := m.is_boss
 	m.take_damage(float(r["dmg"]), crit, dir, stun_t, knock)
@@ -1163,8 +1168,13 @@ func on_monster_dead(m: Monster) -> void:
 		player.hunt_t = 3.0   # 사냥꾼 반지: 3초 동안 빨라짐
 	if Game.ring_stat("killheal") > 0.0 and player and not player.dead:
 		Game.heal(Game.max_hp() * 0.01 * Game.ring_stat("killheal"))   # 맹수의 반지: 처치할 때마다 회복
+	if Game.ins_on("blood"):
+		Game.blood_n = mini(3, (Game.blood_n if Time.get_ticks_msec() < Game.blood_ms else 0) + 1)   # 피 냄새 각인
+		Game.blood_ms = Time.get_ticks_msec() + 3000
 	if Game.in_raid():
 		Game.raid["kills"] = int(Game.raid.get("kills", 0)) + 1
+		if m.elite and Game.ins_on("harvest") and not m.no_soul and not m.respawn:
+			Game.add_raid_souls(2)   # 수확 각인
 		# 영혼: 일반 1 · 정예 5 · 무덤지기 30 · 성난 무덤지기 60 (불려 나온 것·되살아난 것은 없음)
 		if not m.no_soul and not m.respawn:
 			var sn := Game.SOUL_MEGA if m.mega else (Game.SOUL_BOSS if m.is_boss else (Game.SOUL_SPIDER if m.heavy else (Game.SOUL_ELITE if m.elite else Game.SOUL_NORMAL)))
@@ -3962,4 +3972,94 @@ func _recipetest() -> void:
 	hud.show_inventory()
 	await _wait(0.8)
 	await _shot("recipe_2_near")
+	get_tree().quit()
+
+# ───────── 점검: 소울 랜턴 개편 (본체 · 부위 10단계 · 각인 · 옛 저장 변환) ─────────
+func _lantern2test() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "rogue", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	Game.p["souls"] = 20000
+	Game.p["soul_mid"] = 40
+	Game.p["soul_big"] = 60
+	Game.p["gold"] = 5000
+	for k in 30:
+		Game._place("stash", ItemDB.make_orb(Game.next_uid()))
+	var a0 := Game.atk()
+	Game.lantern_sure = true
+	for k in 12:
+		Game.lantern_up("gloves")
+	for k in 5:
+		Game.lantern_up("armor")
+	print("T gloves lv=", Game.lantern("gloves"), " text=", Game.lantern_text("gloves", 10), " atk ", snappedf(a0, 0.1), "->", snappedf(Game.atk(), 0.1), " armor=", Game.lantern_text("armor", Game.lantern("armor")))
+	print("T chance 1..10=", Game.LANTERN_CHANCE, " need10=", Game.LANTERN_NEED[10])
+	for k in 12:
+		Game.core_up()
+	print("T core lv=", Game.core_lv(), " text=", Game.core_text(Game.core_lv()), " orbs_left=", Game.orbs(), " big_left=", Game.soul_big())
+	var ok1 := Game.inscribe("gloves", 5, 1)
+	var ok2 := Game.inscribe("gloves", 10, 0)
+	var g0 := int(Game.p["gold"])
+	var ok3 := Game.inscribe("gloves", 5, 0)
+	var nok := Game.inscribe("helm", 5, 0)
+	print("T inscribe ", ok1, ok2, ok3, " helm(no)=", nok, " swap gold -", g0 - int(Game.p["gold"]), " rapid=", Game.ins_on("rapid"), " prey=", Game.ins_on("prey"), " execute=", Game.ins_on("execute"), " pending armor=", Game.ins_pending("armor"))
+	# 실패: 구슬은 돌려받는다
+	Game.lantern_sure = false
+	var fails := 0
+	var orb0 := 0
+	var big0 := 0
+	for tr in 20:
+		Game.p["lantern"]["helm"] = 9
+		Game.p["lantern_fail"] = {}
+		orb0 = Game.orbs()
+		big0 = Game.soul_big()
+		if not Game.lantern_up("helm"):
+			fails = 1
+			break
+	print("T after fail next chance=", Game.lantern_chance("helm"))
+	print("T helm 9->10 fails=", fails, " lv=", Game.lantern("helm"), " big ", big0, "->", Game.soul_big(), " orbs ", orb0, "->", Game.orbs(), " (구슬은 성공 때만 2개)")
+	# 화면
+	hud._lv_sel = "core"
+	hud.show_lantern()
+	await _wait(0.4)
+	await _shot("l1_core")
+	hud._lv_sel = "gloves"
+	hud.show_lantern()
+	await _wait(0.4)
+	await _shot("l2_gloves")
+	hud._lv_ins = true
+	hud.show_lantern()
+	await _wait(0.4)
+	await _shot("l3_inscribe")
+	hud._lv_ins = false
+	hud._lv_tab = true
+	hud.show_lantern()
+	await _wait(0.4)
+	await _shot("l4_table")
+	hud._lv_tab = false
+	hud._lv_sel = "boots"
+	Game.p["lantern"]["boots"] = 0
+	hud.show_lantern()
+	await _wait(0.4)
+	await _shot("l5_boots0")
+	hud.close_modal()
+	# 옛 저장 변환
+	Game.p["lantern"] = {"gloves": 20, "ring": 7, "armor": 1}
+	Game.p["lantern_v"] = 1
+	Game._migrate()
+	print("T migrate ", Game.p["lantern"], " v=", Game.p.get("lantern_v"))
+	# 출격: 기름 · 불씨
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.4)
+	print("T raid oil=", Game.raid["oil"], " (840+200) light=", snappedf(light_radius(), 0.01))
+	Game.p["hp"] = 5.0
+	player.invuln = 0.0
+	player.take_damage(9999.0, null, false)
+	print("T ember dead=", player.dead, " hp=", Game.p["hp"], " used=", Game.raid.get("ember_used"))
+	player.invuln = 0.0
+	player.take_damage(9999.0, null, false)
+	print("T ember second dead=", player.dead)
 	get_tree().quit()

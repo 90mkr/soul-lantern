@@ -129,7 +129,12 @@ func _hurt_player(dmg: float) -> void:
 	var pl: Player = main.player
 	if pl.dead:
 		return
-	pl.take_damage(dmg * main.trap_mult(), null, false)
+	var k := 1.0
+	if Game.ins_on("sense"):
+		k *= 0.7   # 직감 각인
+	if Game.ins_on("calm") and kind in ["poison", "gas"]:
+		k *= 0.7   # 침착 각인
+	pl.take_damage(dmg * main.trap_mult() * k, null, false)
 
 func _hurt_monsters(center: Vector3, r: float, dmg: float, push := 2.0) -> void:
 	for m: Monster in zone.monsters.duplicate():
@@ -242,7 +247,8 @@ func _proc_body(delta: float) -> void:
 			(parts[0] as MeshInstance3D).scale = Vector3.ONE * (1.0 + sin(t * 2.4) * 0.12)
 			tick -= delta
 			if _near(pl.position, 1.5):
-				pl.slow_t = 0.4
+				if not Game.ins_on("wade"):
+					pl.slow_t = 0.4   # 물살 각인이면 안 느려짐
 				if tick <= 0.0:
 					tick = 0.5
 					_hurt_player(base_dmg * 0.3)

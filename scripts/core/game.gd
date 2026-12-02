@@ -113,26 +113,65 @@ func skill_reset() -> bool:
 func sell_mult() -> float:
 	return 1.0 + 0.01 * skill_val("bargain")
 
-# ───────── 소울 랜턴: 장비 부위에 영혼을 넣어 그 부위에 낀 장비의 능력을 % 올린다 (모든 레이더스 공용) ─────────
-## 영혼은 장비가 아니라 「부위」에 들어간다 → 죽어서 장비를 잃어도 남고, 더 좋은 장비를 낄수록 더 강해진다
-## (12-02 팀장님) 최대 20단계 · 강화 확률. 1~3단계는 깡수치만, 4단계부터 낀 장비 능력 %도 함께 오른다
-## flat: 단계마다 붙는 깡수치 (장비를 안 껴도 붙는다) / pct: 4단계부터 단계마다 붙는 %
+# ───────── 소울 랜턴 (12-02 개편: 「장비로 싸우고, 랜턴으로 버틴다」) ─────────
+## ① 랜턴 본체 (10단계): 기름·빛 + 3·6·10단계 해금. 실패 없음
+## ② 부위 영혼 (10단계): 1~3단계는 깡수치, 4단계부터 낀 장비 능력 %. 6단계부터 확률
+## ③ 각인: 부위 영혼 5·10단계에서 둘 중 하나를 고른다 (모르칸에게 200골드 내면 바꿈)
+## 재료는 「다 키우는 데 약 200판」(1~5단계 약 30판 · 8단계까지 약 100판)에 맞췄다
 const LANTERN_ORDER := ["gloves", "armor", "helm", "boots", "ring"]
 const LANTERN := {
-	"gloves": {"name": "장갑의 영혼", "stat": "장갑", "on": "공격력 + 낀 장갑의 공격·공격 속도", "flat": 1.0, "flat_label": "공격력", "flat_fmt": "+%.0f", "pct": 4.0, "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "gloves"},
-	"armor": {"name": "갑옷의 영혼", "stat": "갑옷", "on": "방어 + 낀 갑옷의 방어·생명", "flat": 0.5, "flat_label": "방어", "flat_fmt": "+%.1f", "pct": 3.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.62, 0.92), "icon": "armor"},
-	"helm": {"name": "투구의 영혼", "stat": "투구", "on": "최대 생명 + 낀 투구의 방어·생명", "flat": 8.0, "flat_label": "최대 생명", "flat_fmt": "+%.0f", "pct": 3.0, "fmt": "+%.0f%%", "color": Color(0.42, 0.78, 0.55), "icon": "helm"},
-	"boots": {"name": "신발의 영혼", "stat": "신발", "on": "방어 + 낀 신발의 방어·이동 속도", "flat": 0.3, "flat_label": "방어", "flat_fmt": "+%.1f", "pct": 3.0, "fmt": "+%.0f%%", "color": Color(0.82, 0.62, 0.4), "icon": "boots"},
-	"ring": {"name": "반지의 영혼", "stat": "반지", "on": "치명타 확률 + 낀 반지의 능력", "flat": 0.3, "flat_label": "치명타 확률", "flat_fmt": "+%.1f%%", "pct": 2.0, "fmt": "+%.0f%%", "color": Color(0.86, 0.72, 0.4), "icon": "ring"},
+	"gloves": {"name": "장갑의 영혼", "stat": "장갑", "on": "공격력 + 낀 장갑의 공격·공격 속도", "flat": 1.0, "flat_label": "공격력", "flat_fmt": "+%.0f", "pct": [7, 14, 21, 28, 36, 43, 50], "fmt": "+%.0f%%", "color": Color(0.9, 0.42, 0.38), "icon": "gloves"},
+	"armor": {"name": "갑옷의 영혼", "stat": "갑옷", "on": "방어 + 낀 갑옷의 방어·생명", "flat": 0.5, "flat_label": "방어", "flat_fmt": "+%.1f", "pct": [5, 10, 15, 20, 26, 31, 36], "fmt": "+%.0f%%", "color": Color(0.42, 0.62, 0.92), "icon": "armor"},
+	"helm": {"name": "투구의 영혼", "stat": "투구", "on": "최대 생명 + 낀 투구의 방어·생명", "flat": 8.0, "flat_label": "최대 생명", "flat_fmt": "+%.0f", "pct": [5, 10, 15, 20, 26, 31, 36], "fmt": "+%.0f%%", "color": Color(0.42, 0.78, 0.55), "icon": "helm"},
+	"boots": {"name": "신발의 영혼", "stat": "신발", "on": "방어 + 낀 신발의 방어·이동 속도", "flat": 0.3, "flat_label": "방어", "flat_fmt": "+%.1f", "pct": [5, 10, 15, 20, 26, 31, 36], "fmt": "+%.0f%%", "color": Color(0.82, 0.62, 0.4), "icon": "boots"},
+	"ring": {"name": "반지의 영혼", "stat": "반지", "on": "치명타 확률 + 낀 반지의 능력", "flat": 0.3, "flat_label": "치명타 확률", "flat_fmt": "+%.1f%%", "pct": [3, 7, 10, 14, 18, 21, 25], "fmt": "+%.0f%%", "color": Color(0.86, 0.72, 0.4), "icon": "ring"},
 }
 ## 옛 각인 → 부위 영혼 (같은 단계로 옮김)
 const LANTERN_OLD := {"atk": "gloves", "def": "armor", "hp": "helm", "weapon": "gloves"}   # (12-02) 무기의 영혼 → 장갑의 영혼
-const LANTERN_MAX := 20
+const LANTERN_MAX := 10
+const LANTERN_FLAT_TO := 3      # 깡수치는 3단계까지
 const LANTERN_PCT_FROM := 4     # 이 단계부터 %가 붙는다
 ## n단계에 도전할 때 성공 확률(%). 실패해도 단계는 안 내려간다
-const LANTERN_CHANCE := [100, 100, 100, 90, 85, 80, 70, 65, 60, 50, 45, 40, 35, 30, 27, 24, 20, 17, 14, 10]
+const LANTERN_CHANCE := [100, 100, 100, 100, 100, 80, 70, 60, 50, 40]
 const LANTERN_PITY := 5         # 같은 부위에서 실패할 때마다 다음 확률 +5%p (성공하면 초기화)
-const ORB_FROM := 7             # 이 단계부터는 영혼 구슬도 넣어야 새겨진다
+const ORB_FROM := 7             # 이 단계부터는 영혼 구슬도 넣어야 한다 (단계 알갱이 표시용)
+const LANTERN_V := 2            # 12-02 개편 (옛 20단계 → 절반 올림)
+## 부위 영혼 n단계로 올릴 때 드는 것 {souls, mid, big, orb}
+const LANTERN_NEED := {
+	1: {"souls": 40}, 2: {"souls": 80}, 3: {"souls": 120},
+	4: {"mid": 1}, 5: {"mid": 2},
+	6: {"big": 1}, 7: {"big": 1, "orb": 1}, 8: {"big": 2, "orb": 1}, 9: {"big": 2, "orb": 1},
+	10: {"big": 3, "orb": 2},
+}
+## 랜턴 본체
+const CORE_MAX := 10
+const CORE_OIL := 20.0          # 단계마다 기름 +20초
+const CORE_LIGHT := 0.1         # 단계마다 빛 +0.1m
+const CORE_SOUL_LV := 6         # 영혼 거두기: 탈출 영혼 +10%
+const CORE_EMBER_LV := 10       # 꺼지지 않는 불씨
+const CORE_UNLOCK := {
+	3: ["남겨진 랜턴", "죽으면 다음 출격 한 번, 죽은 층에서 잃은 장비 하나를 되찾을 기회 (다음 업데이트)"],
+	6: ["영혼 거두기", "탈출할 때 가져온 영혼 +10%"],
+	10: ["꺼지지 않는 불씨", "판마다 한 번, 죽을 피해를 받으면 생명 1로 버팀"],
+}
+const CORE_NEED := {
+	1: {"souls": 60}, 2: {"souls": 120}, 3: {"mid": 1}, 4: {"mid": 1}, 5: {"mid": 2},
+	6: {"big": 1}, 7: {"big": 1, "orb": 1}, 8: {"big": 2, "orb": 1}, 9: {"big": 2, "orb": 1}, 10: {"big": 3, "orb": 2},
+}
+## 각인: 부위마다 5·10단계에 둘 중 하나 [id, 이름, 설명]
+const INSCRIBE_SWAP_GOLD := 200
+const INSCRIBE := {
+	"gloves": {5: [["rapid", "연타", "치명타가 나면 3초 동안 공격 속도 +15%"], ["prey", "사냥", "정예·보스에게 주는 피해 +12%"]],
+		10: [["execute", "처형", "생명 30% 아래 적에게 주는 피해 +20%"], ["blood", "피 냄새", "처치할 때마다 3초 동안 공격력 +6% (3번까지 겹침)"]]},
+	"armor": {5: [["brace", "버팀", "내 생명 30% 아래에서 받는 피해 −15%"], ["herb", "약초", "물약 회복 +25%"]],
+		10: [["thorns", "가시", "받은 피해의 30%를 때린 몬스터에게 되돌림"], ["regen", "재생", "5초 동안 안 맞으면 초당 최대 생명 1% 회복"]]},
+	"helm": {5: [["sense", "직감", "함정이 2m 더 멀리서 보이고, 함정 피해 −30%"], ["calm", "침착", "독 웅덩이·독가스·독안개 피해 −30%"]],
+		10: [["darkeye", "어둠눈", "덤불 속 몬스터가 3.5m에서 보임"], ["steady", "불굴", "느려지는 시간 −40%"]]},
+	"boots": {5: [["wade", "물살", "물과 독 웅덩이에서 느려지지 않음"], ["sneak", "잠행", "덤불 안에서 이동 속도 +20%"]],
+		10: [["sprint", "질주", "전투가 아닐 때 이동 속도 +12%"], ["hush", "발소리 죽이기", "몬스터가 알아차리는 거리 −20%"]]},
+	"ring": {5: [["keen", "눈썰미", "상자에서 고급 이상이 나올 확률 +10%"], ["harvest", "수확", "정예를 잡으면 영혼 +2"]],
+		10: [["sharp", "날카로운 눈", "치명타 피해 +15%"], ["ember", "불씨 나누기", "기술 대기 시간 −8%"]]},
+}
 # 영혼 얻기 (탈출해야 확정, 죽으면 이번 판 영혼 0)
 const SOUL_NORMAL := 1
 const SOUL_ELITE := 5
@@ -142,23 +181,25 @@ const SOUL_MEGA := 60
 const SOUL_FLOOR := 10          # 2층부터 새 층 처음 도착: 10 × 층수 (1층은 없음)
 
 func lantern(id: String) -> int:
-	return int((p.get("lantern", {}) as Dictionary).get(id, 0))
+	return mini(LANTERN_MAX, int((p.get("lantern", {}) as Dictionary).get(id, 0)))
 
 ## n단계의 % (4단계부터)
 func lantern_value_at(id: String, n: int) -> float:
-	return float(LANTERN[id]["pct"]) * float(maxi(0, n - LANTERN_PCT_FROM + 1))
+	if n < LANTERN_PCT_FROM:
+		return 0.0
+	return float((LANTERN[id]["pct"] as Array)[mini(n, LANTERN_MAX) - LANTERN_PCT_FROM])
 
 func lantern_val(id: String) -> float:
 	return lantern_value_at(id, lantern(id))
 
-## n단계의 깡수치
+## n단계의 깡수치 (3단계까지만 오른다)
 func lantern_flat_at(id: String, n: int) -> float:
-	return float(LANTERN[id]["flat"]) * float(n)
+	return float(LANTERN[id]["flat"]) * float(mini(n, LANTERN_FLAT_TO))
 
 func lantern_flat(id: String) -> float:
 	return lantern_flat_at(id, lantern(id)) if LANTERN.has(id) else 0.0
 
-## n단계 효과 글: 「공격력 +5 · 장갑 +8%」
+## n단계 효과 글: 「공격력 +3 · 장갑 +14%」
 func lantern_text(id: String, n: int) -> String:
 	if n <= 0:
 		return "없음"
@@ -182,17 +223,98 @@ func lantern_chance(id: String) -> int:
 func soul_mult(id: String) -> float:
 	return 1.0 + 0.01 * lantern_val(id) if LANTERN.has(id) else 1.0
 
-# ───────── 강화 재료: 단계가 오를수록 영혼 → 중형 영혼 → 대형 영혼 (+ 7단계부터 영혼 구슬) ─────────
-## n단계로 올릴 때 드는 것 {souls, mid, big, orb}
-const LANTERN_NEED := {
-	1: {"souls": 30}, 2: {"souls": 60}, 3: {"souls": 90},
-	4: {"mid": 1}, 5: {"mid": 1}, 6: {"mid": 2},
-	7: {"big": 1, "orb": 1}, 8: {"big": 1, "orb": 1}, 9: {"big": 2, "orb": 2},
-	10: {"big": 2, "orb": 3},
-	11: {"big": 2, "orb": 2}, 12: {"big": 2, "orb": 2}, 13: {"big": 2, "orb": 2}, 14: {"big": 2, "orb": 2}, 15: {"big": 2, "orb": 2},
-	16: {"big": 3, "orb": 3}, 17: {"big": 3, "orb": 3}, 18: {"big": 3, "orb": 3}, 19: {"big": 3, "orb": 3},
-	20: {"big": 4, "orb": 4},
-}
+# ───────── 랜턴 본체 ─────────
+func core_lv() -> int:
+	return mini(CORE_MAX, int(p.get("lantern_core", 0)))
+
+func core_oil_at(n: int) -> float:
+	return CORE_OIL * float(n)
+
+func core_light_at(n: int) -> float:
+	return CORE_LIGHT * float(n)
+
+func core_text(n: int) -> String:
+	if n <= 0:
+		return "없음"
+	return "기름 +%d초 · 빛 +%.1fm" % [int(core_oil_at(n)), core_light_at(n)]
+
+func core_need() -> Dictionary:
+	return CORE_NEED.get(core_lv() + 1, {})
+
+## 본체 키우기 (실패 없음)
+func core_up() -> bool:
+	if in_raid() or core_lv() >= CORE_MAX or not has_need(core_need()):
+		return false
+	_pay(core_need(), true)
+	p["lantern_core"] = core_lv() + 1
+	save()
+	changed.emit()
+	return true
+
+# ───────── 각인 ─────────
+## 고른 각인: p["inscribe"][부위][단계] = 0 또는 1 (-1 = 아직 안 고름)
+func inscribed(part: String, tier: int) -> int:
+	var d: Dictionary = (p.get("inscribe", {}) as Dictionary).get(part, {})
+	return int(d.get(str(tier), -1))
+
+## 각인 효과가 켜져 있나 (id로). 매 프레임 불리므로 켜진 것만 모아 둔다 (저장할 때마다 새로 셈)
+var _ins_cache := {}
+var _ins_dirty := true
+func ins_on(ins_id: String) -> bool:
+	if _ins_dirty:
+		_ins_dirty = false
+		_ins_cache = {}
+		for part: String in INSCRIBE:
+			for tier: int in INSCRIBE[part]:
+				var k := inscribed(part, tier)
+				if k >= 0 and lantern(part) >= tier:
+					_ins_cache[String(INSCRIBE[part][tier][k][0])] = true
+	return _ins_cache.has(ins_id)
+
+## 각인 효과에 쓰는 시각
+var rapid_ms := 0      # 연타: 이 시각까지 공격 속도 +15%
+var blood_ms := 0      # 피 냄새: 이 시각까지
+var blood_n := 0       # 피 냄새 겹친 수 (최대 3)
+func blood_bonus() -> float:
+	return 0.06 * float(blood_n) if Time.get_ticks_msec() < blood_ms else 0.0
+
+## 각인 고르기: 처음은 무료, 바꿀 땐 200골드
+func ins_cost(part: String, tier: int) -> int:
+	return 0 if inscribed(part, tier) < 0 else INSCRIBE_SWAP_GOLD
+
+func inscribe(part: String, tier: int, idx: int) -> bool:
+	if in_raid() or lantern(part) < tier or inscribed(part, tier) == idx:
+		return false
+	var cost := ins_cost(part, tier)
+	if int(p["gold"]) < cost:
+		return false
+	p["gold"] = int(p["gold"]) - cost
+	if not p.has("inscribe"):
+		p["inscribe"] = {}
+	if not (p["inscribe"] as Dictionary).has(part):
+		p["inscribe"][part] = {}
+	p["inscribe"][part][str(tier)] = idx
+	save()
+	changed.emit()
+	return true
+
+## 아직 고르지 않은 각인이 있나 (단추에 점 표시)
+func ins_pending(part: String) -> bool:
+	for tier: int in [5, 10]:
+		if lantern(part) >= tier and inscribed(part, tier) < 0:
+			return true
+	return false
+
+## 재료가 얼마나 모자란가 {종류: 모자란 수}
+func need_short(nd: Dictionary) -> Dictionary:
+	var out := {}
+	var have := {"souls": souls(), "mid": soul_mid(), "big": soul_big(), "orb": orbs()}
+	for k: String in have:
+		var want := int(nd.get(k, 0))
+		if want > int(have[k]):
+			out[k] = want - int(have[k])
+	return out
+
 ## 모르칸의 제련 (돈 밝히는 제련사: 수수료는 여기서 받는다)
 ## 중형 영혼 = 영혼 100 + 혼령의 재 3 + 50골드 / 대형 영혼 = 중형 영혼 3 + 정예의 핵 2 + 200골드
 const CRAFT := {
@@ -348,6 +470,14 @@ func can_any_lantern() -> bool:
 			return true
 	return false
 
+## 재료 내기 (orb=false면 영혼 구슬은 남긴다: 실패했을 때)
+func _pay(nd: Dictionary, orb: bool) -> void:
+	p["souls"] = souls() - int(nd.get("souls", 0))
+	p["soul_mid"] = soul_mid() - int(nd.get("mid", 0))
+	p["soul_big"] = soul_big() - int(nd.get("big", 0))
+	if orb:
+		use_base("soul_orb", int(nd.get("orb", 0)))
+
 ## 영혼 넣기: 성공하면 true. 결과는 lantern_result 에 ("ok" 성공 / "fail" 실패 / "no" 못 함)
 ## 실패: 단계 그대로, 영혼류 재료만 사라지고 영혼 구슬은 돌려준다. 다음 확률 +5%p
 var lantern_result := "no"
@@ -359,9 +489,7 @@ func lantern_up(id: String) -> bool:
 	var hp_before := max_hp()
 	var nd := lantern_need(id)
 	var win := lantern_sure or randf() * 100.0 < float(lantern_chance(id))
-	p["souls"] = souls() - int(nd.get("souls", 0))
-	p["soul_mid"] = soul_mid() - int(nd.get("mid", 0))
-	p["soul_big"] = soul_big() - int(nd.get("big", 0))
+	_pay(nd, win)
 	if not p.has("lantern_fail"):
 		p["lantern_fail"] = {}
 	if not win:
@@ -370,7 +498,6 @@ func lantern_up(id: String) -> bool:
 		save()
 		changed.emit()
 		return false
-	use_base("soul_orb", int(nd.get("orb", 0)))
 	p["lantern_fail"][id] = 0
 	if not p.has("lantern"):
 		p["lantern"] = {}
@@ -1400,6 +1527,13 @@ func _migrate() -> void:
 			var nid: String = LANTERN_OLD[ok]
 			ln[nid] = maxi(int(ln.get(nid, 0)), mini(int(ln[ok]), LANTERN_MAX))
 			ln.erase(ok)
+	_ins_dirty = true
+	# (12-02 랜턴 개편) 옛 20단계 → 새 10단계: 절반 올림. 실패 보정은 처음부터
+	if int(p.get("lantern_v", 1)) < LANTERN_V:
+		for k2: String in ln.keys():
+			ln[k2] = mini(LANTERN_MAX, int(ceilf(float(int(ln[k2])) / 2.0)))
+		p["lantern_fail"] = {}
+		p["lantern_v"] = LANTERN_V
 	# 12-02 메인 능력 개편: 옛 능력(가방·물약·빠른 손·행운·배움 등)은 없어졌으므로 찍은 포인트를 전부 돌려준다
 	if int(p.get("skills_v", 1)) < SKILLS_VERSION:
 		p["skills"] = {}
@@ -1431,7 +1565,10 @@ func _migrate() -> void:
 var raid := {"active": false}
 
 func start_raid(map_id: String, oil_sec: float) -> void:
-	oil_sec += skill_val("oil")
+	oil_sec += skill_val("oil") + core_oil_at(core_lv())   # 랜턴 본체: 기름
+	rapid_ms = 0
+	blood_ms = 0
+	blood_n = 0
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
 		"oil": oil_sec, "oil_max": oil_sec, "dark": false,
 		"rlv": 1, "rexp": 0.0, "perks": {}, "pending": 0, "offer": [], "reroll": 1 + int(skill_val("reroll")), "mods": _roll_mods(),
@@ -1446,7 +1583,11 @@ func in_raid() -> bool:
 func finish_raid() -> Dictionary:
 	var r := raid.duplicate()
 	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
-	p["souls"] = souls() + int(raid.get("souls", 0))   # 이번 판 영혼 확정
+	var got_souls := int(raid.get("souls", 0))
+	if core_lv() >= CORE_SOUL_LV:
+		got_souls = int(roundf(float(got_souls) * 1.1))   # 랜턴 본체 6단계: 영혼 거두기
+	r["souls"] = got_souls
+	p["souls"] = souls() + got_souls   # 이번 판 영혼 확정
 	# 메인 경험치는 탈출해야만 얻는다: 잡은 만큼 + 미궁 레벨 + 탈출 보너스 + (2층부터) 깊이 내려간 보너스
 	var deep := roundf(deep_exp() * reward_mult() * risk_reward())
 	r["deep_gain"] = deep
@@ -1733,7 +1874,7 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "skills": {}, "skills_v": SKILLS_VERSION, "bag_up": 0, "stash_up": 0,
 		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
 		"potions": 3, "scrolls": 1, "uid": 100,
-		"bag": [], "equip": {}, "runes": [], "best_floor": 0, "lantern": {}, "souls": 0,
+		"bag": [], "equip": {}, "runes": [], "best_floor": 0, "lantern": {}, "lantern_v": LANTERN_V, "souls": 0,
 	}
 	var eq: Dictionary = p["equip"]
 	# (12-02) 초심자의 천 장갑·신발을 끼고 시작
@@ -1746,6 +1887,7 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 	changed.emit()
 
 func save() -> void:
+	_ins_dirty = true
 	if has_character:
 		saver.save_data({"version": SAVE_VERSION, "player": p})
 
@@ -1830,12 +1972,12 @@ func crit_chance() -> float:
 
 ## 치명타 피해 배율 (기본 1.6배, 치명 일격 %만큼 더)
 func crit_mult() -> float:
-	return 1.6 * (1.0 + 0.01 * perk_val("critdmg") + 0.01 * _equip_sum("critdmg"))
+	return 1.6 * (1.0 + 0.01 * perk_val("critdmg") + 0.01 * _equip_sum("critdmg") + (0.15 if ins_on("sharp") else 0.0))   # 날카로운 눈 각인
 
 ## 공격 속도 보너스 % (영의 룬 등 모두 합쳐 최대 +50%) — 평타 간격·멈춤·휘두르는 동작이 함께 빨라진다
 const ASPD_CAP := 50.0
 func aspd_bonus() -> float:
-	return clampf(_equip_sum("aspd"), 0.0, ASPD_CAP)
+	return clampf(_equip_sum("aspd") + (15.0 if Time.get_ticks_msec() < rapid_ms else 0.0), 0.0, ASPD_CAP)   # 연타 각인
 
 ## 평타 시간에 곱하는 값 (+20%면 1/1.2)
 func aspd_time_mult() -> float:
@@ -1867,7 +2009,7 @@ func potion_cd() -> float:
 
 ## 기술 대기 배율 (최소 0.5 = 최대 50% 감소)
 func cd_mult() -> float:
-	return maxf(0.5, 1.0 - 0.01 * perk_val("haste") - 0.01 * ring_stat("cdr"))
+	return maxf(0.5, 1.0 - 0.01 * perk_val("haste") - 0.01 * ring_stat("cdr") - (0.08 if ins_on("ember") else 0.0))   # 불씨 나누기 각인
 
 ## 이동 속도 배율 (12-02: 신발·반지·능력 합쳐 최대 +30%)
 const SPEED_CAP := 30.0
@@ -2148,7 +2290,7 @@ func use_potion() -> bool:
 		return false
 	p["potions"] = int(p["potions"]) - 1
 	# 회복은 지금까지 쌓인 중독만큼 줄어든 채로 받고, 그다음 중독이 한 단계 쌓인다
-	heal(max_hp() * (0.45 + 0.01 * skill_val("herb")))
+	heal(max_hp() * (0.45 + 0.01 * skill_val("herb")) * (1.25 if ins_on("herb") else 1.0))   # 약초 각인
 	if in_raid():
 		raid["pot_n"] = potions_drunk() + 1
 		if tox() > 0:

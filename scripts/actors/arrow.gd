@@ -52,7 +52,7 @@ func _proc_body(delta: float) -> void:
 		if who != null:
 			pl.take_damage(dmg, who, true)
 		else:
-			pl.take_damage(dmg * main.trap_mult(), null, false)
+			pl.take_damage(dmg * main.trap_mult() * (0.7 if Game.ins_on("sense") else 1.0) * (0.7 if Game.ins_on("calm") else 1.0), null, false)   # 직감·침착 각인
 		queue_free()
 		return
 	if from_trap:

@@ -318,7 +318,7 @@ func _proc_body(delta: float) -> void:
 	match state:
 		"idle":
 			# 덤불에 숨은 플레이어는 새로 알아차리지 못한다 (같은 덤불 안이거나 바로 옆이면 들킨다)
-			if not pl.dead and dist < float(t["aggro"]) * (1.0 - 0.01 * Game.perk_val("stealth")) and not zone.bush_hides(pl.position, position):   # 고요한 발걸음
+			if not pl.dead and dist < float(t["aggro"]) * (1.0 - 0.01 * Game.perk_val("stealth") - (0.2 if Game.ins_on("hush") else 0.0)) and not zone.bush_hides(pl.position, position):   # 고요한 발걸음
 				state = "chase"
 			else:
 				wander_wait -= delta

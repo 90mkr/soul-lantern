@@ -599,6 +599,8 @@ func roll_chest_tier(bonus := 0.0) -> int:
 	shift *= 0.4
 	var p_rare := clampf((0.03 + shift * 0.3) * d, 0.0, 0.3)
 	var p_good := clampf((0.22 + shift) * d, p_rare, 0.65)
+	if Game.ins_on("keen"):
+		p_good = minf(0.75, p_good + 0.1)   # 눈썰미 각인
 	var x := randf()
 	return 2 if x < p_rare else (1 if x < p_good else 0)
 

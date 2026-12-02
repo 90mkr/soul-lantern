@@ -122,8 +122,9 @@ func _proc_body(delta: float) -> void:
 		position = zone.slide(position, lunge * delta, RADIUS)
 		lunge = lunge.lerp(Vector3.ZERO, minf(1.0, delta * 14.0))
 	potion_cd -= delta
-	slow_t -= delta
+	slow_t -= delta * (1.0 / 0.6 if Game.ins_on("steady") else 1.0)   # 불굴 각인: 느려짐 40% 짧게
 	hunt_t -= delta
+	_regen_tick(delta)
 	invuln -= delta
 	for i in 4:
 		skill_cd[i] = maxf(0.0, skill_cd[i] - delta)
@@ -181,7 +182,19 @@ func _proc_body(delta: float) -> void:
 		if dir.length() > 1.0:
 			dir = dir.normalized()
 		var speed := (2.2 if blocking else 5.4) * Game.move_mult() * (1.15 if hunt_t > 0.0 else 1.0) * (0.55 if slow_t > 0.0 else 1.0)
-		speed *= zone.move_mult_at(position, dir)   # 얕은 물·흐르는 물
+		var tm := zone.move_mult_at(position, dir)   # 얕은 물·흐르는 물
+		if Game.ins_on("wade"):
+			tm = maxf(1.0, tm)   # 물살 각인: 물에서 느려지지 않음
+		speed *= tm
+		if Game.ins_on("sneak") and zone.bush_at(position) >= 0:
+			speed *= 1.2   # 잠행 각인
+		if Game.ins_on("sprint") and Game.in_raid():
+			_sprint_t -= delta
+			if _sprint_t <= 0.0:
+				_sprint_t = 0.25
+				_sprint_on = not main.fighting_now()
+			if _sprint_on:
+				speed *= 1.12   # 질주 각인
 		position = zone.slide(position, dir * speed * delta, RADIUS)
 		if not blocking or (intent["aim"] as Vector3).length() < 0.1:
 			facing = dir.normalized()
@@ -393,6 +406,13 @@ func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 		raw *= Game.mon_atk_mult()   # 탐욕: 몬스터가 더 아프게 때린다
 	var r := Game.roll(raw, 1.0, Game.defense(), 0.0)
 	var dmg := maxf(1.0, roundf(float(r["dmg"]) * Game.taken_mult()))   # 강철 피부
+	hurt_ms = Time.get_ticks_msec()
+	if Game.ins_on("brace") and float(Game.p["hp"]) < Game.max_hp() * 0.3:
+		dmg = maxf(1.0, roundf(dmg * 0.85))   # 버팀 각인
+	if Game.ins_on("thorns") and attacker != null and is_instance_valid(attacker) and not attacker.dead:
+		var bk := attacker.position - position
+		bk.y = 0
+		attacker.take_damage(maxf(1.0, roundf(dmg * 0.3)), false, bk.normalized() if bk.length() > 0.01 else Vector3(0, 0, 1), 0.0, 1.0)   # 가시 각인
 	# 가시 갑옷: 받은 피해의 %만큼 나를 때린 몬스터가 다친다
 	if attacker != null and is_instance_valid(attacker) and not attacker.dead and Game.perk("thorn") > 0:
 		var back := attacker.position - position
@@ -424,7 +444,7 @@ func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 			main.add_shake(0.1)
 			lunge = -to_a.normalized() * 3.0
 			main.add_floater(position + Vector3(0, 1.6, 0), "-%d" % int(dmg), Color(1.0, 0.6, 0.5), false)
-			if float(Game.p["hp"]) <= 0.0 and _last_breath():
+			if float(Game.p["hp"]) <= 0.0 and (_last_breath() or _ember()):
 				return
 			if float(Game.p["hp"]) <= 0.0:
 				Game.p["hp"] = 0.0
@@ -443,13 +463,44 @@ func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 		if away.length() > 0.05:
 			lunge = away.normalized() * 4.0
 	main.add_floater(position + Vector3(0, 1.6, 0), "-%d" % int(dmg), Color(1.0, 0.35, 0.3), false)
-	if float(Game.p["hp"]) <= 0.0 and _last_breath():
+	if float(Game.p["hp"]) <= 0.0 and (_last_breath() or _ember()):
 		return
 	if float(Game.p["hp"]) <= 0.0:
 		Game.p["hp"] = 0.0
 		dead = true
 		vis.die()
 		main.on_player_dead()
+
+var hurt_ms := 0
+var _sprint_t := 0.0
+var _sprint_on := false
+var _regen_acc := 0.0
+## 재생 각인: 5초 동안 안 맞으면 초당 최대 생명 1% 회복 (출격 중)
+func _regen_tick(delta: float) -> void:
+	if dead or not Game.in_raid() or not Game.ins_on("regen") or Time.get_ticks_msec() - hurt_ms < 5000:
+		return
+	if float(Game.p["hp"]) >= Game.max_hp():
+		return
+	_regen_acc += delta
+	if _regen_acc >= 1.0:
+		_regen_acc = 0.0
+		Game.heal(Game.max_hp() * 0.01)
+
+## 꺼지지 않는 불씨 (랜턴 본체 10단계): 판마다 한 번, 죽을 피해를 생명 1로 버틴다
+func _ember() -> bool:
+	if Game.core_lv() < Game.CORE_EMBER_LV or not Game.in_raid() or bool(Game.raid.get("ember_used", false)):
+		return false
+	Game.raid["ember_used"] = true
+	Game.p["hp"] = 1.0
+	invuln = 1.5
+	Game.changed.emit()
+	main.add_floater(position + Vector3(0, 2.3, 0), "꺼지지 않는 불씨!", Color(0.8, 0.62, 1.0), true)
+	main.fx_ring(position, 2.6, Color(0.75, 0.55, 1.0, 0.85), 0.45)
+	main.hitstop(0.15)
+	main.add_shake(0.3)
+	main.sfx.play("levelup")
+	Game.message.emit("랜턴의 불씨가 죽음을 한 번 막았습니다.", Color(0.8, 0.62, 1.0))
+	return true
 
 ## 마지막 숨결: 한 판에 한 번, 죽는 대신 생명 20%로 버틴다 (그다음 1.2초 무적)
 func _last_breath() -> bool:

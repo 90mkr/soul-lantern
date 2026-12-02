@@ -266,11 +266,11 @@ func flow_push(p: Vector3) -> Vector3:
 	return flow_at(p) * STREAM_PUSH
 
 ## 덤불 속에 숨은 것이 안 보이는가 (보는 쪽이 같은 덤불 안이거나 바로 옆이면 보인다)
-func bush_hides(target: Vector3, viewer: Vector3) -> bool:
+func bush_hides(target: Vector3, viewer: Vector3, spot := BUSH_SPOT) -> bool:
 	var b := bush_at(target)
 	if b < 0:
 		return false
-	return bush_at(viewer) != b and target.distance_to(viewer) > BUSH_SPOT
+	return bush_at(viewer) != b and target.distance_to(viewer) > spot
 
 func set_terrain(x: int, zc: int, kind: int, flow := Vector3.ZERO, bid := -1) -> void:
 	_terrain_ready()
