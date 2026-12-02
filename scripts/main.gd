@@ -87,6 +87,8 @@ func _ready() -> void:
 		_terraintest()
 	elif OS.get_cmdline_user_args().has("--soultest"):
 		_soultest()
+	elif OS.get_cmdline_user_args().has("--recipetest"):
+		_recipetest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -3884,4 +3886,80 @@ func _soultest() -> void:
 	hud.show_inventory(true)
 	await _wait(0.6)
 	await _shot("soul_4_stash")
+	get_tree().quit()
+
+
+## 점검: 룬 조합식 (이슈 #19) — 판정 · 보너스 적용 · 세기 재기(희귀 2개 판 = 100) · 화면
+func _recipetest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	# 능력 하나의 값어치 (희귀 룬 중간값 = 1)
+	var worth := {"atk": 15.0, "pen": 60.0, "elite": 26.0, "def": 7.5, "hp": 115.0, "dr": 15.5, "aspd": 19.5, "crit": 13.0, "critdmg": 49.0}
+	var score := func() -> float:
+		var t := 0.0
+		for k: String in worth:
+			t += (Game.rune_sum(k) + Game.recipe_bonus(k)) / float(worth[k])
+		return t
+	# 기준: 희귀 멸 + 희귀 등 (조합식 없음) 500번 평균
+	var N := 500
+	var base := 0.0
+	for i in N:
+		Game.p["runes"] = [ItemDB.make_rune("rune_myeol", 2, 1), ItemDB.make_rune("rune_deung", 2, 2)]
+		base += score.call()
+	base /= N
+	print("T base 2R score=", snappedf(base, 0.01), " recipe=", Game.rune_recipe().is_empty())
+	for r: Dictionary in ItemDB.RECIPES:
+		var tot := 0.0
+		var hit := 0
+		var cells := 0
+		for i in N:
+			var rs: Array = []
+			var uid := 10
+			for k: String in (r["need"] as Dictionary):
+				var b := k.get_slice(":", 0)
+				var gr := int(k.get_slice(":", 1))
+				var st: Array = (ItemDB.RUNES[b]["stats"] as Array).duplicate()
+				for j in int(r["need"][k]):
+					uid += 1
+					rs.append(ItemDB.make_rune(b, gr, uid, String(st[j % st.size()])))   # 같은 종류 일반 룬은 서로 다른 능력으로 (잘 짠 판)
+			Game.p["runes"] = rs
+			if i == 0:
+				for it: Dictionary in rs:
+					var sz := ItemDB.size(it)
+					cells += sz.x * sz.y
+			if String(Game.rune_recipe().get("id", "")) == String(r["id"]):
+				hit += 1
+			tot += score.call()
+		print("T recipe ", r["name"], " cells=", cells, " on=", hit == N, " 세기=", int(roundf(tot / N / base * 100.0)), "  bonus=", ItemDB.recipe_bonus_text(r))
+	# 하나만 달라도 꺼진다 / 보너스가 실제 능력에 들어가나
+	Game.p["runes"] = [ItemDB.make_rune("rune_deung", 2, 1), ItemDB.make_rune("rune_yeong", 1, 2), ItemDB.make_rune("rune_myeol", 0, 3, "atk")]
+	var a0 := Game.atk()
+	var e0 := Game.elite_bonus()
+	var as0 := Game.aspd_bonus()
+	var gap: Array = ItemDB.recipe_gap(ItemDB.RECIPES[2], Game.p["runes"])
+	print("T 7칸: recipe=", Game.rune_recipe().get("name", "없음"), " 사냥꾼까지 모자람=", gap)
+	(Game.p["runes"] as Array).append(ItemDB.make_rune("rune_myeol", 0, 4, "pen"))
+	print("T 8칸: recipe=", Game.rune_recipe().get("name", "없음"), " elite ", e0, "→", Game.elite_bonus(), " aspd ", snappedf(as0, 0.1), "→", snappedf(Game.aspd_bonus(), 0.1), " atk ", snappedf(a0, 0.1), "→", snappedf(Game.atk(), 0.1), " crit=", snappedf(Game.crit_chance(), 0.001))
+	# 받는 피해 감소 상한: 일반 등 8개 (전부 받는 피해 감소)
+	var dr8: Array = []
+	for i in 8:
+		dr8.append(ItemDB.make_rune("rune_deung", 0, 20 + i, "dr"))
+	Game.p["runes"] = dr8
+	print("T dr cap: raw=", Game.rune_sum("dr"), " used=", Game.rune_dr(), " taken_mult=", Game.taken_mult())
+	# 화면: 사냥꾼 켜진 판 / 한 개 모자란 판
+	Game.p["runes"] = []
+	for sp: Array in [["rune_deung", 2, ""], ["rune_yeong", 1, ""], ["rune_myeol", 0, "atk"], ["rune_myeol", 0, "elite"]]:
+		Game._place("rune", ItemDB.make_rune(String(sp[0]), int(sp[1]), Game.next_uid(), String(sp[2])))
+	hud.show_inventory()
+	await _wait(0.8)
+	await _shot("recipe_1_on")
+	hud.close_modal()
+	(Game.p["runes"] as Array).pop_back()
+	hud.show_inventory()
+	await _wait(0.8)
+	await _shot("recipe_2_near")
 	get_tree().quit()

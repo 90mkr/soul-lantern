@@ -88,6 +88,75 @@ const RUNE_STAT_INFO := {
 }
 const RUNE_STATS := ["atk", "pen", "elite", "def", "hp", "dr", "aspd", "crit", "critdmg"]
 const OLD_RUNE_MAP := {"rune_destroy": "rune_myeol", "rune_arcane": "rune_myeol", "rune_guard": "rune_deung", "rune_life": "rune_deung", "rune_fortune": "rune_yeong"}
+# ───────── 룬 조합식 (12-02, 이슈 #19): 정해진 구성으로 룬 판 8칸을 딱 채우면 보너스 능력 ─────────
+## need: "룬 종류:등급(0 일반·1 고급·2 희귀)" → 개수. 전부 8칸을 채우는 구성이라 한 번에 하나만 켜진다
+## 세기 기준(희귀 2개 판 = 100): 희귀가 든 조합식 약 110 · 네 기둥 99 · 잔별 97 · 여덟 별 85
+const RECIPES := [
+	{"id": "spear", "name": "수호의 창", "need": {"rune_deung:2": 1, "rune_myeol:1": 1, "rune_yeong:1": 1}, "bonus": {"atk": 8.0, "crit": 5.0, "aspd": 8.0}},
+	{"id": "blade", "name": "파멸의 칼날", "need": {"rune_myeol:2": 1, "rune_yeong:1": 2}, "bonus": {"aspd": 12.0, "critdmg": 30.0, "atk": 6.0}},
+	{"id": "hunter", "name": "사냥꾼", "need": {"rune_deung:2": 1, "rune_yeong:1": 1, "rune_myeol:0": 2}, "bonus": {"elite": 18.0, "aspd": 14.0, "crit": 6.0}},
+	{"id": "wall", "name": "철벽", "need": {"rune_deung:2": 1, "rune_deung:1": 1, "rune_myeol:0": 2}, "bonus": {"hp": 100.0, "dr": 8.0, "atk": 7.0}},
+	{"id": "berserk", "name": "광전사", "need": {"rune_myeol:2": 1, "rune_yeong:1": 1, "rune_deung:0": 2}, "bonus": {"atk": 12.0, "hp": 70.0, "pen": 25.0}},
+	{"id": "king", "name": "왕과 병사", "need": {"rune_yeong:2": 1, "rune_myeol:0": 2, "rune_deung:0": 2}, "bonus": {"atk": 14.0, "hp": 100.0, "dr": 9.0}},
+	{"id": "pillars", "name": "네 기둥", "need": {"rune_myeol:1": 1, "rune_deung:1": 2, "rune_yeong:1": 1}, "bonus": {"atk": 7.0, "hp": 50.0, "critdmg": 20.0}},
+	{"id": "stars", "name": "잔별", "need": {"rune_deung:1": 2, "rune_myeol:0": 2, "rune_yeong:0": 2}, "bonus": {"atk": 12.0, "aspd": 12.0, "crit": 6.0, "elite": 12.0}},
+	{"id": "eight", "name": "여덟 별", "need": {"rune_myeol:0": 3, "rune_deung:0": 3, "rune_yeong:0": 2}, "bonus": {"atk": 10.0, "hp": 80.0, "dr": 6.0, "aspd": 10.0, "crit": 5.0}},
+]
+const RUNE_DR_CAP := 35.0   # 룬·조합식으로 얻는 받는 피해 감소 상한 (등은 절반 예외라 쉽게 쌓여서)
+const RUNE_CHAR := {"rune_myeol": "멸", "rune_deung": "등", "rune_yeong": "영"}
+
+## 판에 낀 룬들 → "종류:등급" 개수
+static func rune_counts(runes: Array) -> Dictionary:
+	var c := {}
+	for it: Variant in runes:
+		if typeof(it) == TYPE_DICTIONARY and is_rune(it):
+			var k := "%s:%d" % [String(it.get("base", "")), clampi(int(it.get("rarity", 0)), 0, 2)]
+			c[k] = int(c.get(k, 0)) + 1
+	return c
+
+## 지금 판에 켜진 조합식 (없으면 빈 것)
+static func recipe_of(runes: Array) -> Dictionary:
+	var c := rune_counts(runes)
+	for r: Dictionary in RECIPES:
+		var need: Dictionary = r["need"]
+		if need.size() != c.size():
+			continue
+		var ok := true
+		for k: String in need:
+			if int(c.get(k, 0)) != int(need[k]):
+				ok = false
+				break
+		if ok:
+			return r
+	return {}
+
+## 그 조합식까지 모자란 룬 ("종류:등급" → 개수)과 빼야 할 룬 수 [missing, extra]
+static func recipe_gap(r: Dictionary, runes: Array) -> Array:
+	var c := rune_counts(runes)
+	var need: Dictionary = r["need"]
+	var miss := {}
+	var extra := 0
+	for k: String in need:
+		var d := int(need[k]) - int(c.get(k, 0))
+		if d > 0:
+			miss[k] = d
+	for k: String in c:
+		extra += maxi(0, int(c[k]) - int(need.get(k, 0)))
+	return [miss, extra]
+
+## "rune_myeol:0" → "일반 멸"
+static func rune_key_text(k: String) -> String:
+	return "%s %s" % [RARITY_NAMES[clampi(int(k.get_slice(":", 1)), 0, 2)], String(RUNE_CHAR.get(k.get_slice(":", 0), "?"))]
+
+## 보너스를 글로 (예: 공격력 +8 · 치명타 확률 +5%)
+static func recipe_bonus_text(r: Dictionary, sep := " · ") -> String:
+	var out: Array[String] = []
+	var b: Dictionary = r["bonus"]
+	for k: String in b:
+		var f := String(RUNE_STAT_INFO[k]["fmt"])
+		out.append("%s %s" % [String(RUNE_STAT_INFO[k]["label"]), ("+" if not f.begins_with("+") else "") + (f % float(b[k])).replace(".0", "")])
+	return sep.join(out)
+
 ## 마력은 없앴다 (2026-12-01): 모든 레이더스가 공격력 하나로 강해진다. 옛 비전의 룬 → 파괴의 룬
 ## (12-02) 고유 무기 칸은 없앴다. 영웅마다의 차이는 기본 능력치로 남긴다 (옛 기본 공격 8 + 무기 공격)
 const HERO_BASE := {

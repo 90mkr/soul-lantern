@@ -1757,13 +1757,21 @@ func level() -> int:
 	return int(p.get("level", 1))
 
 func _equip_sum(key: String) -> float:
-	var s := _sum_items(p.get("runes", []), key)
+	var s := _sum_items(p.get("runes", []), key) + recipe_bonus(key)
 	var eq: Dictionary = p.get("equip", {})
 	for slot: String in eq:
 		var it: Variant = eq[slot]
 		if typeof(it) == TYPE_DICTIONARY:
 			s += float((it as Dictionary).get(key, 0.0)) * soul_mult(slot)   # 부위 영혼만큼 % 상승
 	return s
+
+## 지금 켜진 룬 조합식 (이슈 #19) — 없으면 빈 것
+func rune_recipe() -> Dictionary:
+	return ItemDB.recipe_of(p.get("runes", []))
+
+func recipe_bonus(key: String) -> float:
+	var r := rune_recipe()
+	return float((r["bonus"] as Dictionary).get(key, 0.0)) if not r.is_empty() else 0.0
 
 ## 룬 판에 낀 룬만의 합 (같은 종류 두 번째부터 절반 적용)
 func rune_sum(key: String) -> float:
@@ -1843,7 +1851,11 @@ func elite_bonus() -> float:
 
 ## 받는 피해 배율 (강철 피부)
 func taken_mult() -> float:
-	return maxf(0.4, 1.0 - 0.01 * perk_val("skin") - 0.01 * _equip_sum("dr"))   # 강철 피부 + 등의 룬
+	return maxf(0.4, 1.0 - 0.01 * perk_val("skin") - 0.01 * rune_dr())   # 강철 피부 + 등의 룬·조합식
+
+## 룬·조합식으로 얻는 받는 피해 감소 % (12-02: 합쳐서 최대 35%)
+func rune_dr() -> float:
+	return minf(ItemDB.RUNE_DR_CAP, _equip_sum("dr"))
 
 ## 몬스터 공격 배율 (탐욕)
 func mon_atk_mult() -> float:

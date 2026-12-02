@@ -1737,6 +1737,85 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 		b.add_theme_color_override("font_disabled_color", Color(0.42, 0.4, 0.37))
 	return b
 
+## 룬 조합식 목록 (이슈 #19): 룬 판 왼쪽에 반투명으로 작게. 글자 = 룬 종류, 색 = 등급. 켜진 것은 금색
+func _recipe_list() -> Control:
+	var runes: Array = Game._list("rune")
+	var on := Game.rune_recipe()
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.13, 0.55), 6, Color(0.36, 0.3, 0.48, 0.5), 7))
+	pc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	pc.add_child(v)
+	var hd := Label.new()
+	hd.text = "조합식  ·  판을 딱 채우면 보너스"
+	hd.add_theme_font_size_override("font_size", 11)
+	hd.add_theme_color_override("font_color", Color(0.8, 0.74, 0.95, 0.75))
+	v.add_child(hd)
+	# 가장 가까운 조합식 (켜진 게 없을 때 모자란 룬을 알려 준다)
+	var near_id := ""
+	var near_n := 99
+	if on.is_empty() and not runes.is_empty():
+		for r0: Dictionary in ItemDB.RECIPES:
+			var g0: Array = ItemDB.recipe_gap(r0, runes)
+			var n0 := int(g0[1]) * 2
+			for mk: String in (g0[0] as Dictionary):
+				n0 += int(g0[0][mk])
+			if n0 < near_n:
+				near_n = n0
+				near_id = String(r0["id"])
+	var hexes := ["b8b8b0", "6bdb80", "73adff"]
+	for r: Dictionary in ItemDB.RECIPES:
+		var is_on := not on.is_empty() and String(on["id"]) == String(r["id"])
+		var is_near := String(r["id"]) == near_id
+		var chips: Array[String] = []
+		for gr in [2, 1, 0]:
+			for b: String in ItemDB.RUNE_ORDER:
+				var k := "%s:%d" % [b, gr]
+				for i in int((r["need"] as Dictionary).get(k, 0)):
+					chips.append("[color=#%s]%s[/color]" % [hexes[gr], String(ItemDB.RUNE_CHAR[b])])
+		var row := RichTextLabel.new()
+		row.bbcode_enabled = true
+		row.fit_content = true
+		row.scroll_active = false
+		row.autowrap_mode = TextServer.AUTOWRAP_OFF
+		row.custom_minimum_size = Vector2(196, 0)
+		row.add_theme_font_size_override("normal_font_size", 12)
+		row.add_theme_font_size_override("bold_font_size", 12)
+		row.add_theme_font_override("bold_font", font_b)
+		row.add_theme_constant_override("line_separation", 0)
+		var nm := String(r["name"])
+		row.text = ("[b][color=#ffd966]▶ %s[/color][/b]  %s" if is_on else ("[color=#d9d4e8]%s[/color]  %s" if is_near else "[color=#a39fb3]%s[/color]  %s")) % [nm, " ".join(chips)]
+		row.modulate.a = 1.0 if is_on else (0.85 if is_near else 0.5)
+		var tip := "「%s」\n%s" % [nm, ItemDB.recipe_bonus_text(r, "\n")]
+		var need_t: Array[String] = []
+		for nk: String in (r["need"] as Dictionary):
+			need_t.append("%s %d개" % [ItemDB.rune_key_text(nk), int(r["need"][nk])])
+		tip += "\n\n구성: " + ", ".join(need_t)
+		if is_near:
+			var g: Array = ItemDB.recipe_gap(r, runes)
+			var ms: Array[String] = []
+			for mk2: String in (g[0] as Dictionary):
+				ms.append("%s %d개" % [ItemDB.rune_key_text(mk2), int(g[0][mk2])])
+			if not ms.is_empty():
+				tip += "\n모자란 룬: " + ", ".join(ms)
+			if int(g[1]) > 0:
+				tip += "\n빼야 할 룬: %d개" % int(g[1])
+		row.tooltip_text = tip
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		v.add_child(row)
+	var lg := RichTextLabel.new()
+	lg.bbcode_enabled = true
+	lg.fit_content = true
+	lg.scroll_active = false
+	lg.autowrap_mode = TextServer.AUTOWRAP_OFF
+	lg.add_theme_font_size_override("normal_font_size", 10)
+	lg.text = "[color=#8a8696]색: [/color][color=#%s]일반[/color] [color=#%s]고급[/color] [color=#%s]희귀[/color][color=#8a8696] · 올리면 보너스[/color]" % [hexes[0], hexes[1], hexes[2]]
+	lg.modulate.a = 0.7
+	lg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(lg)
+	return pc
+
 func _cat_header(parent: Control, text: String, right := "") -> void:
 	var hb := HBoxContainer.new()
 	var pc := PanelContainer.new()
@@ -2424,15 +2503,21 @@ func _show_inv() -> void:
 		rrow.add_theme_constant_override("separation", 14)
 		rrow.alignment = BoxContainer.ALIGNMENT_CENTER
 		lv.add_child(rrow)
+		rrow.add_child(_recipe_list())
 		rrow.add_child(_grid_canvas("rune"))
 		var rsum := Label.new()
 		var rparts: Array[String] = []
 		for rk: String in ItemDB.RUNE_STATS:
-			var rv := Game.rune_sum(rk)
+			var rv := Game.rune_sum(rk) + Game.recipe_bonus(rk)   # 조합식 보너스 포함
 			if rv > 0.0:
 				var rinf: Dictionary = ItemDB.RUNE_STAT_INFO[rk]
 				rparts.append("%s %s" % [String(rinf["label"]), String(rinf["fmt"]) % rv])
+		if Game.rune_sum("dr") + Game.recipe_bonus("dr") > ItemDB.RUNE_DR_CAP:
+			rparts.append("(받는 피해 감소는 최대 %d%%)" % int(ItemDB.RUNE_DR_CAP))
+		var rcp := Game.rune_recipe()
 		rsum.text = "룬 효과\n" + ("\n".join(rparts) if not rparts.is_empty() else "없음")
+		if not rcp.is_empty():
+			rsum.text = "룬 효과  ·  「%s」 포함\n" % String(rcp["name"]) + "\n".join(rparts)
 		rsum.custom_minimum_size = Vector2(150, 0)
 		rsum.add_theme_font_size_override("font_size", 13)
 		rsum.add_theme_color_override("font_color", Color(0.8, 0.74, 0.95))
