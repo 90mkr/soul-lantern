@@ -635,12 +635,33 @@ def _arrow(i):
     return fin(room(y, 0.12, 0.6), 0.6)
 
 
-@sound("spike")
+def swack(dur, f_hi, f_lo, bw=1500, peak=0.55, body=0.5):
+    """「솩」: 높은 쉿(ㅅ) → 낮게 훑으며 열림(ㅘ) → 뚝 끊김(ㄱ)."""
+    nn = int(dur * SR)
+    u = np.arange(nn) / nn
+    y = swept(dur, f_hi, f_lo, bw) * np.minimum((u / peak) ** 1.3, 1.0)
+    y += 0.55 * bp(nz(dur), 4500, 9000) * np.clip(1 - u / 0.45, 0, 1) * np.minimum(u / 0.04, 1)
+    y += body * bp(nz(dur), 450, 1500) * np.clip((u - 0.4) / 0.35, 0, 1)
+    cut = int(0.005 * SR)
+    y[-cut:] *= np.linspace(1, 0, cut)
+    k = mixm(0.03, [(0, 0.9 * bp(nz(0.012), 1400, 4200) * ad(0.012, 0.0003, 420)), (0, 0.5 * thump(0.03, 260, 150, 120))])
+    return mixm(dur + 0.04, [(0, y), (dur - 0.005, k)])
+
+
+@sound("spike", 2)
 def _spike(i):
-    y = mixm(0.6, [(0, 0.7 * swept(0.09, 1800, 6500, 1800) * swell(0.09, 0.6, 1.4, 1.2)),
-                   (0.07, 0.9 * modal(0.4, [(940, 1, 18), (2260, .8, 22), (3610, .6, 26), (5320, .35, 34)])),
-                   (0.07, 0.9 * thump(0.15, 170, 70, 30, click=0.8))])
-    return fin(room(y, 0.25, 1.0), 0.78)
+    # 12-02 팀장님: 「솩」 + 쇠 느낌 많이 (가시 여러 개가 겹쳐 솟고, 쇠가 긁히며 울린다)
+    k = [1.0, 0.93][i]
+    a = swack(0.22, 7600 * k, 1500 * k, bw=1300)
+    b = swack(0.20, 6800 * k, 1800 * k, bw=1500)
+    c = swack(0.19, 8200 * k, 1400 * k, bw=1200)
+    t = T(0.22)
+    scrape = bp(nz(0.22), 2900 * k, 3500 * k, 4) + 0.8 * bp(nz(0.22), 4700 * k, 5500 * k, 4) + 0.5 * bp(nz(0.22), 7000 * k, 8000 * k, 4)
+    scrape = scrape / (np.abs(scrape).max() + 1e-9) * np.minimum(t / 0.02, 1.0) * (0.6 + 0.4 * np.sin(2 * np.pi * 90 * t))
+    ring = modal(0.6, [(1180 * k, .7, 9), (2360 * k, .9, 10), (3200 * k, 1, 11), (5100 * k, .7, 14), (7400 * k, .4, 20)])
+    y = mixm(0.9, [(0, a), (0.012, 0.8 * b), (0.024, 0.7 * c), (0.0, 0.5 * scrape), (0.19, 0.45 * ring),
+                   (0.19, 0.5 * thump(0.05, 420, 210, 70, click=1.0))])
+    return fin(room(y, 0.16, 0.7), 0.82)
 
 
 @sound("plate")
