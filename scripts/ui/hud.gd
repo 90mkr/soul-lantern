@@ -91,33 +91,21 @@ func _ready() -> void:
 	dbg_panel.main = main
 	add_child(dbg_panel)
 	if pc_mode:
-		btn_map.custom_minimum_size.x = 104
-		btn_bag.custom_minimum_size.x = 116
-		btn_equip.custom_minimum_size.x = 116
 		btn_auto.custom_minimum_size.x = 136
+	# (12-02 화면 개편 1단계, 이슈 #28) 오른쪽 위 단추: 남색 네모 → 둥근 놋쇠 그림 단추 지름 44
+	HudSkin.icon_button(self, btn_map, "ui/hud_ic_map", "M", "지도")
+	HudSkin.icon_button(self, btn_bag, "ui/hud_ic_bag", "I", "가방")
+	HudSkin.icon_button(self, btn_equip, "ui/hud_ic_equip", "U", "장비")
+	HudSkin.icon_button(self, btn_menu, "ui/hud_ic_menu", "Esc", "메뉴")
 	btn_prompt = Button.new()
-	btn_prompt.add_theme_font_override("font", font_b)
-	btn_prompt.add_theme_font_size_override("font_size", 22)
+	HudSkin.leather_style(self, btn_prompt, 22)
 	btn_prompt.custom_minimum_size = Vector2(300, 58)
 	btn_prompt.pressed.connect(do_interact)
 	btn_prompt.visible = false
 	add_child(btn_prompt)
 	btn_perk = Button.new()
 	btn_perk.focus_mode = Control.FOCUS_NONE
-	btn_perk.add_theme_font_override("font", font_b)
-	btn_perk.add_theme_font_size_override("font_size", 15)
-	btn_perk.add_theme_color_override("font_color", Color(1.0, 0.9, 0.5))
-	var pst := StyleBoxFlat.new()
-	pst.bg_color = Color(0.32, 0.24, 0.06, 0.92)
-	pst.border_color = Color(1.0, 0.85, 0.4)
-	pst.set_border_width_all(1)
-	pst.set_corner_radius_all(4)
-	pst.content_margin_left = 16
-	pst.content_margin_right = 16
-	pst.content_margin_top = 3
-	pst.content_margin_bottom = 3
-	for stn: String in ["normal", "hover", "pressed"]:
-		btn_perk.add_theme_stylebox_override(stn, pst)
+	HudSkin.brass_style(self, btn_perk, 13)
 	btn_perk.pressed.connect(open_perk_choice)
 	btn_perk.visible = false
 	add_child(btn_perk)
@@ -519,7 +507,7 @@ func _draw_minimap_view() -> void:
 	cv.draw_colored_polygon(PackedVector2Array([me + fd * 9.0, me + sd * 4.0 - fd * 2.0, me - sd * 4.0 - fd * 2.0]), Color(0.6, 0.9, 1.0, 0.95))
 	cv.draw_circle(me, 3.2, Color(0.6, 0.9, 1.0))
 	cv.draw_arc(me, 3.2, 0, TAU, 12, Color(0, 0, 0, 0.7), 1.0)
-	cv.draw_rect(Rect2(Vector2.ZERO, sz), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.45), false, 1.0)
+	# (12-02 19:54 팀장님) 미니맵 테두리 없음 — 놋쇠 2px 테도, 예전 1px 선도 그리지 않는다
 
 # ───────── 전투 단추 배치 ─────────
 func _buttons() -> Dictionary:
@@ -728,11 +716,11 @@ func _proc_body(delta: float) -> void:
 	if btn_perk.visible:
 		btn_perk.text = "능력 고르기 %d%s" % [int(Game.raid.get("pending", 0)), "   전투 중" if main.fighting_now() else ("   [C]" if pc_mode else "")]
 		btn_perk.size = btn_perk.get_minimum_size()
-		btn_perk.position = Vector2(344, 104 + (30.0 - btn_perk.size.y) * 0.5)   # 미궁 레벨 줄 바로 오른쪽
-		var pk2 := 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.008)
+		btn_perk.position = Vector2(328, 86.0 - btn_perk.size.y * 0.5)   # 미궁 레벨 막대 바로 오른쪽
+		var pk2 := 0.78 + 0.22 * sin(Time.get_ticks_msec() * 0.008)   # 놋쇠 판은 너무 흐려지면 꺼진 단추처럼 보여 깜빡임 폭을 줄임
 		btn_perk.modulate = Color(1, 1, 1, pk2)
 	btn_bag.visible = playing and modal == null
-	btn_equip.visible = false   # 가방·장비가 다시 한 화면
+	btn_equip.visible = playing and modal == null   # (12-02 화면 개편) 장비 창(U)이 따로 열리므로 단추도 따로
 	btn_menu.visible = playing and modal == null
 	btn_auto.visible = false   # 탈출형으로 바뀌며 자동 사냥은 뺐다
 	btn_return.visible = false # 귀환 주문서 대신 탈출구로 나간다
@@ -740,23 +728,20 @@ func _proc_body(delta: float) -> void:
 		btn_auto.text = "자동 켜짐" if main.auto_hunt else "자동 사냥"
 		if pc_mode:
 			btn_auto.text += "  T"
-			btn_bag.text = "가방  I"
-			btn_equip.text = "장비  U"
 		btn_map.visible = playing and modal == null and main.view_on
-		if pc_mode:
-			btn_map.text = "지도  M"
 		if map_open and (modal != null or not main.view_on or main.player.dead):
 			map_open = false
 		map_view.visible = map_open
 		if map_open:
 			map_view.queue_redraw()
-		var x := size.x - 20.0
-		for b: Button in [btn_menu, btn_bag, btn_equip, btn_map, btn_return, btn_auto]:
+		# 오른쪽 위 둥근 단추: 왼쪽부터 지도 · 가방 · 장비 · 메뉴 (그림 단추는 글자를 쓰지 않는다)
+		var x := size.x - 27.0
+		for b: Button in [btn_menu, btn_equip, btn_bag, btn_map, btn_return, btn_auto]:
 			if b.visible:
 				b.size = b.custom_minimum_size
 				x -= b.size.x
-				b.position = Vector2(x, 16)
-				x -= 10.0
+				b.position = Vector2(x, 20)
+				x -= 7.0
 		cur_interact = main.nearest_interact() if modal == null else {}
 		btn_prompt.visible = not cur_interact.is_empty()
 		if btn_prompt.visible:
@@ -906,24 +891,10 @@ func _draw_body() -> void:
 		var pop := 1.0 + 0.9 * maxf(0.0, 1.0 - t / 0.13)
 		_txt(fp, String(f["text"]), int((36.0 if bool(f["big"]) else 22.0) * pop), c, 1, true, 6)
 
-	# 왼쪽 위: 내 정보
-	draw_rect(Rect2(16, 14, 318, 84), Color(0.04, 0.05, 0.075, 0.78))
-	draw_rect(Rect2(16, 14, 318, 84), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.6), false, 1.0)
-	draw_rect(Rect2(26, 24, 56, 64), Color(0.09, 0.12, 0.17))
-	draw_rect(Rect2(26, 24, 56, 64), C_BLUE, false, 1.0)
-	_txt(Vector2(54, 46), "Lv", 13, C_DIM, 1)
-	_txt(Vector2(54, 76), str(Game.level()), 28, C_BLUE, 1, true)
-	_txt(Vector2(94, 42), String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅")), 19, C_TEXT, 0, true)
-	_txt(Vector2(322, 42), "가방 %d/%d칸" % [Game.cells_used("bag"), Game.cells_total("bag")], 13, C_DIM, 2)
-	_bar(Rect2(94, 52, 228, 18), hpk, Color(0.82, 0.22, 0.22))
-	_txt(Vector2(208, 66), "%d / %d" % [int(Game.p["hp"]), int(Game.max_hp())], 13, Color(1, 1, 1), 1, true, 3)
-	_bar(Rect2(94, 76, 228, 7), float(Game.p["exp"]) / Game.exp_need(), C_BLUE)
+	# 왼쪽 위: 내 정보 (12-02 화면 개편 1단계, 이슈 #28: 남색 상자 없이 놋쇠 테 얼굴 원 + 레벨 딱지 + 막대)
+	HudSkin.draw_status(self, hpk)
+	HudSkin.draw_top_strip(self, [btn_menu, btn_equip, btn_bag, btn_map])   # (12-02 20:52 팀장님) 오른쪽 위 단추도 석판
 	if Game.in_raid():
-		# 미궁 레벨 (이번 출격에서만 유지)
-		draw_rect(Rect2(16, 104, 318, 30), Color(0.04, 0.05, 0.075, 0.72))
-		_txt(Vector2(26, 125), "미궁 Lv.%d" % Game.run_level(), 16, Color(1.0, 0.88, 0.45), 0, true, 3)
-		_bar(Rect2(118, 114, 204, 9), float(Game.raid.get("rexp", 0.0)) / Game.run_exp_need(), Color(1.0, 0.8, 0.35))
-		_txt(Vector2(20, 158), "잡은 수 %d   ·   영혼 %d" % [int(Game.raid.get("kills", 0)), Game.raid_souls()], 17, Color(1.0, 0.85, 0.4), 0, true, 4)
 		var mt: String = Game.mods_text()
 		var info_line := ""
 		if mt != "":
@@ -933,47 +904,28 @@ func _draw_body() -> void:
 			var dm: float = Game.depth_mult()
 			info_line = "%d층%s  ·  위험 · 좋은 물건 ×%s" % [Game.depth(), "  ·  %s ×%s" % [String(Game.raid.get("risk_name", "")), str(Game.risk())] if Game.risk() > 1.0 else "", str(snappedf(dm, 0.1))] + ("      " + info_line if info_line != "" else "")
 		if info_line != "":
-			_txt(Vector2(size.x * 0.5, 104), info_line, 14, Color(0.82, 0.68, 1.0) if Game.has_mod("dusk") else (Color(0.75, 1.0, 0.6) if Game.has_mod("creep") or Game.has_mod("gas") else Color(0.86, 0.9, 1.0)), 1, true, 4)
+			_txt(Vector2(size.x * 0.5, 110), info_line, 14, Color(0.82, 0.68, 1.0) if Game.has_mod("dusk") else (Color(0.75, 1.0, 0.6) if Game.has_mod("creep") or Game.has_mod("gas") else HudSkin.TXT), 1, true, 4)
 		if main.in_creep(main.player.position):
 			var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
 			for i in 6:
 				draw_rect(Rect2(i * 9, i * 9, size.x - i * 18, size.y - i * 18), Color(0.4, 0.9, 0.25, (0.22 - i * 0.035) * (0.6 + 0.4 * pulse2)), false, 9.0)
 		var pks: String = Game.perk_summary()
 		if pks != "":
-			_txt(Vector2(20, 180), pks, 13, Color(0.86, 0.9, 1.0, 0.9), 0, false, 3)
-		# 위 가운데: 랜턴 기름 (= 남은 시간)
-		var oil := float(Game.raid.get("oil", 0.0))
-		var oil_k := clampf(oil / maxf(1.0, float(Game.raid.get("oil_max", 1.0))), 0.0, 1.0)
-		var bx := size.x * 0.5 - 170.0
-		draw_rect(Rect2(bx - 8, 50, 356, 34), Color(0.04, 0.05, 0.075, 0.72))
-		var oc := Color(0.5, 0.82, 1.0) if oil_k > 0.25 else Color(1.0, 0.55, 0.3)
-		if oil <= 0.0:
-			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
-			_txt(Vector2(size.x * 0.5, 74), "랜턴이 꺼졌다 · 어서 탈출하라", 17, Color(1.0, 0.4, 0.35, 0.6 + 0.4 * pulse), 1, true, 4)
-		else:
-			_bar(Rect2(bx, 60, 250, 12), oil_k, oc)
-			_txt(Vector2(bx + 300, 73), "%d:%02d" % [int(oil) / 60, int(oil) % 60], 16, oc, 1, true, 3)
-			# 랜턴 시간 기믹 눈금 (2분): 지난 것은 붉게
-			var om := maxf(1.0, float(Game.raid.get("oil_max", 1.0)))
-			for ti in Game.TIME_STAGES.size():
-				var at := float(Game.TIME_STAGES[ti]["at"])
-				if at < om:
-					var tx := bx + 250.0 * at / om
-					draw_line(Vector2(tx, 56), Vector2(tx, 76), Color(1.0, 0.45, 0.35, 0.95) if Game.time_stage() > ti else Color(1, 1, 1, 0.55), 2.0)
+			_txt(Vector2(20, 144), pks, 13, Color(HudSkin.TXT, 0.9), 0, false, 3)
+		# 위 가운데: 미궁 시간 (= 랜턴 기름) — 원래의 푸른빛 + 혼 아이콘이 점점 떨어지는 식 (12-02 19:44 팀장님), 2분 남으면 보랏빛
+		HudSkin.draw_oil(self)
 		if z.calm:
-			_txt(Vector2(size.x * 0.5, 126 if info_line != "" else 104), "쉬어 가는 곳 · 랜턴 기름이 줄지 않습니다", 13, Color(0.7, 0.85, 1.0, 0.9), 1, false, 3)
-	else:
-		_txt(Vector2(20, 122), "골드 %d" % int(Game.p["gold"]), 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+			_txt(Vector2(size.x * 0.5, 132 if info_line != "" else 110), "쉬어 가는 곳 · 랜턴 기름이 줄지 않습니다", 13, Color(HudSkin.TXT_DIM, 0.95), 1, false, 3)
 
 	# 위 가운데: 지역 이름 / 보스
-	_txt(Vector2(w * 0.5, 38), zone_title, 18, Color(0.82, 0.88, 0.98), 1, true, 5)
+	_txt(Vector2(w * 0.5, 38), zone_title, 18, HudSkin.TXT, 1, true, 5)
 	if title_t < 2.6:
 		var ta := clampf(minf(title_t * 3.0, (2.6 - title_t) * 2.0), 0.0, 1.0)
-		_txt(Vector2(w * 0.5, h * 0.3), zone_title, 46, Color(0.9, 0.95, 1.0, ta), 1, true, 8)
-		draw_rect(Rect2(w * 0.5 - 150, h * 0.3 + 16, 300, 1), Color(0.5, 0.82, 1.0, ta * 0.8))
+		_txt(Vector2(w * 0.5, h * 0.3), zone_title, 46, Color(HudSkin.TXT, ta), 1, true, 8)
+		draw_rect(Rect2(w * 0.5 - 150, h * 0.3 + 16, 300, 1), Color(HudSkin.BRASS, ta * 0.8))
 	for m: Monster in z.monsters:
 		if m.is_boss and m.state != "idle":
-			var by := 62.0 if Game.in_raid() else 0.0   # 층·특성 안내 줄을 가리지 않게
+			var by := 68.0 if Game.in_raid() else 0.0   # 층·특성 안내 줄을 가리지 않게
 			_txt(Vector2(w * 0.5, 74 + by), m.display_name(), 20, Color(1.0, 0.8, 0.7), 1, true, 5)
 			_bar(Rect2(w * 0.5 - 230, 84 + by, 460, 14), m.hp / m.max_hp, Color(0.75, 0.2, 0.3))
 	if p.awaken_t > 0.0:
@@ -981,7 +933,7 @@ func _draw_body() -> void:
 		_bar(Rect2(w * 0.5 - 120, h - 186, 240, 8), p.awaken_t / 10.0, C_BLUE)
 
 	# 알림 글
-	var ly := 152.0 if not Game.in_raid() else (212.0 if Game.perk_summary() != "" else 190.0)
+	var ly := 152.0 if not Game.in_raid() else (172.0 if Game.perk_summary() != "" else 152.0)
 	for l: Dictionary in logs:
 		var lc: Color = l["color"]
 		lc.a = clampf(5.5 - float(l["t"]), 0.0, 1.0)
@@ -1037,18 +989,7 @@ func _draw_joystick(h: float) -> void:
 const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방 · 장비", "I · U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
-	if not show_guide:
-		_txt(Vector2(20, h - 20), "F1  조작 안내", 14, C_DIM, 0, false, 3)
-		return
-	var rows := GUIDE.size()
-	var top := h - 30.0 - rows * 22.0
-	draw_rect(Rect2(14, top - 30, 300, rows * 22.0 + 46), Color(0.03, 0.04, 0.06, 0.62))
-	_txt(Vector2(26, top - 8), "조작 안내", 15, C_BLUE, 0, true)
-	_txt(Vector2(302, top - 8), "F1 숨기기", 12, C_DIM, 2)
-	for i in rows:
-		var y := top + 18.0 + i * 22.0
-		_txt(Vector2(26, y), String(GUIDE[i][0]), 14, C_DIM)
-		_txt(Vector2(110, y), String(GUIDE[i][1]), 14, C_TEXT, 0, true)
+	HudSkin.draw_guide(self, h)   # (12-02 화면 개편 1단계) 남색 상자 → 가죽 쪽지 폭 260 · 글자 13
 
 func _key_badge(c: Vector2, key: String) -> void:
 	var w := 16.0 + key.length() * 3.0
@@ -1112,6 +1053,8 @@ func _open_modal(panel: Control, kind := "") -> void:
 	modal_kind = kind
 	_release_all()
 	modal = panel
+	if panel.has_meta("slate"):
+		HudSkin.fit_panel(panel)   # 석판 창: 단추 높이 46
 	add_child(panel)
 	# 버리기 확인 상자는 새로 그린 창보다 항상 위 (창이 다시 그려지면 상자가 밑에 깔려 단추가 안 눌리던 것)
 	if is_instance_valid(_discard_box):
@@ -1149,20 +1092,24 @@ func _drop_modal() -> void:
 	modal_kind = ""
 	get_tree().paused = false
 
-func _panel(title: String, min_w: float) -> Array:
+## slate = true: (12-02 화면 개편 2단계, 이슈 #28) 남색 창 대신 황혼빛 석판 · 제목 놋쇠빛 24 · 안의 단추는 놋쇠 선 단추(높이 46)
+func _panel(title: String, min_w: float, slate := false) -> Array:
 	var pc := PanelContainer.new()
 	pc.custom_minimum_size = Vector2(min_w, 0)
+	if slate:
+		pc.theme = HudSkin.panel_theme(self)
+		pc.set_meta("slate", true)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 12 if slate else 14)
 	pc.add_child(vb)
 	var t := Label.new()
 	t.text = title
 	t.add_theme_font_override("font", font_b)
-	t.add_theme_font_size_override("font_size", 26)
-	t.add_theme_color_override("font_color", C_BLUE)
+	t.add_theme_font_size_override("font_size", 24 if slate else 26)
+	t.add_theme_color_override("font_color", HudSkin.PAN_TITLE if slate else C_BLUE)
 	vb.add_child(t)
 	var line := ColorRect.new()
-	line.color = Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7)
+	line.color = Color(HudSkin.BRASS_LINE, 0.55) if slate else Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.7)
 	line.custom_minimum_size = Vector2(0, 1)
 	vb.add_child(line)
 	return [pc, vb]
@@ -1226,7 +1173,7 @@ func _with_portrait(pv: Array, who: String) -> void:
 	hb.add_child(vb)
 
 func show_dialog(title: String, text: String, options: Array) -> void:
-	var pv := _panel(title, 560)
+	var pv := _panel(title, 560, true)
 	var vb: VBoxContainer = pv[1]
 	var l := Label.new()
 	l.text = text
@@ -1602,7 +1549,7 @@ func _deep_buy(sz: SpecialZone, i: int) -> void:
 
 ## 창고지기: 창고·가방 넓히기
 func show_keeper() -> void:
-	var pv := _panel("창고지기", 560)
+	var pv := _panel("창고지기", 560, true)
 	var vb: VBoxContainer = pv[1]
 	var l := Label.new()
 	l.text = "자리가 모자라면 말하게. 값만 치르면 넓혀 주지.\n넓힌 자리는 쓰러져도 사라지지 않네."
@@ -2661,7 +2608,7 @@ func _ask_discard(uid: int, src: String, it: Dictionary) -> void:
 func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: String, yes_cb: Callable) -> void:
 	_close_discard_box()
 	var pc := PanelContainer.new()
-	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.08, 0.97), 10, Color(0.75, 0.62, 0.4), 18))
+	pc.theme = HudSkin.panel_theme(self)   # (12-02 화면 개편 2단계) 작은 석판
 	pc.z_index = 80
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
@@ -2674,7 +2621,7 @@ func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: Str
 	var sub := Label.new()
 	sub.text = sub_text
 	sub.add_theme_font_size_override("font_size", 14)
-	sub.add_theme_color_override("font_color", Color(0.75, 0.75, 0.72))
+	sub.add_theme_color_override("font_color", HudSkin.PAN_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
 	var hb := HBoxContainer.new()
@@ -2683,6 +2630,7 @@ func _ask_box(title: String, title_color: Color, sub_text: String, yes_text: Str
 	vb.add_child(hb)
 	hb.add_child(_btn(yes_text, yes_cb, 120))
 	hb.add_child(_btn("그만둔다", _close_discard_box, 120))
+	HudSkin.fit_panel(pc)
 	add_child(pc)
 	_discard_box = pc
 	pc.reset_size()
@@ -3749,9 +3697,11 @@ func _ask_give_up() -> void:
 func show_menu() -> void:
 	if main.player == null or main.player.dead:
 		return
-	var pv := _panel("메뉴", 380)
+	var pv := _panel("메뉴", 380, true)
 	var vb: VBoxContainer = pv[1]
-	vb.add_child(_btn("계속하기", close_modal))
+	var go_on := _btn("계속하기", close_modal)
+	HudSkin.brass_style(self, go_on, 19, 18, 9, 8)   # 창마다 가장 중요한 단추 하나만 놋쇠
+	vb.add_child(go_on)
 	vb.add_child(_btn("가방 · 장비%s" % ("   I" if pc_mode else ""), show_inventory))
 	vb.add_child(_btn("능력 (포인트 %d)" % Game.skill_points(), show_skills))
 	vb.add_child(_btn("직업 기술 설명%s" % ("   K" if pc_mode else ""), show_job_skills))
@@ -3760,7 +3710,7 @@ func show_menu() -> void:
 		show_menu.call_deferred()))
 	vb.add_child(_btn("설정", show_settings.bind(show_menu)))
 	var dbb := _btn("디버그 패널 열기  (F2)" if Game.debug_on else "디버그 모드", open_debug_panel if Game.debug_on else show_debug_pw)
-	dbb.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45) if Game.debug_on else C_DIM)
+	dbb.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45) if Game.debug_on else HudSkin.PAN_DIM)
 	vb.add_child(dbb)
 	if Game.in_raid():
 		var gb := _btn("포기하고 탈출", _ask_give_up)
@@ -3769,8 +3719,8 @@ func show_menu() -> void:
 	vb.add_child(_btn("타이틀 화면으로", _to_title))
 	var info := Label.new()
 	info.text = "진행 상황은 자동으로 저장됩니다."
-	info.add_theme_font_size_override("font_size", 14)
-	info.add_theme_color_override("font_color", C_DIM)
+	info.add_theme_font_size_override("font_size", 13)
+	info.add_theme_color_override("font_color", HudSkin.PAN_DIM)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(info)
 	_open_modal(pv[0], "menu")
@@ -3786,13 +3736,13 @@ func show_job_skills() -> void:
 		return
 	var p: Player = main.player
 	var hero := String(Game.p.get("hero", "knight"))
-	var pv := _panel("직업 기술  ·  %s" % String(ModelActor.HERO_NAMES.get(hero, "영웅")), 1000)
+	var pv := _panel("직업 기술  ·  %s" % String(ModelActor.HERO_NAMES.get(hero, "영웅")), 1000, true)
 	var vb: VBoxContainer = pv[1]
 	vb.add_theme_constant_override("separation", 8)
 	var sub := Label.new()
 	sub.text = "칼과 방패의 검사 기술 (지금은 모든 영웅이 같은 기술을 씁니다)"
 	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", C_DIM)
+	sub.add_theme_color_override("font_color", HudSkin.PAN_DIM)
 	vb.add_child(sub)
 	var haste := Game.cd_mult()
 	var rows: Array = [
@@ -3818,7 +3768,7 @@ func show_job_skills() -> void:
 	for r: Array in rows:
 		var pc := PanelContainer.new()
 		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pc.add_theme_stylebox_override("panel", _box(Color(0.085, 0.09, 0.11), 6, Color(0.24, 0.27, 0.32), 10))
+		pc.add_theme_stylebox_override("panel", _box(Color(0.04, 0.05, 0.07, 0.42), 7, Color(HudSkin.BRASS_LINE, 0.28), 10))   # 돌에 얕게 판 칸
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 12)
 		pc.add_child(hb)
@@ -3834,7 +3784,7 @@ func show_job_skills() -> void:
 		kl.custom_minimum_size = Vector2(64, 0)
 		kl.add_theme_font_override("font", font_b)
 		kl.add_theme_font_size_override("font_size", 15)
-		kl.add_theme_color_override("font_color", C_BLUE)
+		kl.add_theme_color_override("font_color", C_PRICE)
 		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		hb.add_child(kl)
 		var tv := VBoxContainer.new()
@@ -3852,7 +3802,7 @@ func show_job_skills() -> void:
 		dl.custom_minimum_size = Vector2(330, 0)
 		dl.add_theme_font_size_override("font_size", 13)
 		dl.add_theme_constant_override("line_spacing", 2)
-		dl.add_theme_color_override("font_color", Color(0.78, 0.82, 0.9))
+		dl.add_theme_color_override("font_color", Color(0.78, 0.77, 0.76))
 		tv.add_child(dl)
 		grid.add_child(pc)
 	var cl := _btn("닫기%s" % ("   K" if pc_mode else ""), close_modal)
@@ -3873,8 +3823,8 @@ func _toggle_row(parent: Control, label: String, key: String) -> void:
 	hb.add_child(l)
 	var on := bool(Game.settings.get(key, false))
 	var b := _btn("켜짐" if on else "꺼짐", _toggle_setting.bind(key), 110)
-	b.custom_minimum_size = Vector2(110, 42)
-	_pill(b, on, 21)
+	b.custom_minimum_size = Vector2(110, 40)
+	HudSkin.toggle_style(self, b, on)   # 켜짐 = 놋쇠 판, 꺼짐 = 돌에 판 홈
 	hb.add_child(b)
 	parent.add_child(hb)
 
@@ -3889,7 +3839,7 @@ func _toggle_setting(key: String) -> void:
 
 func show_settings(back := Callable()) -> void:
 	_settings_back = back
-	var pv := _panel("설정", 460)
+	var pv := _panel("설정", 460, true)
 	var vb: VBoxContainer = pv[1]
 	_bgm_row(vb)
 	var hb := HBoxContainer.new()
