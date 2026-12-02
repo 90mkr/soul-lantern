@@ -124,6 +124,7 @@ func _proc_body(delta: float) -> void:
 	potion_cd -= delta
 	slow_t -= delta * (1.0 / 0.6 if Game.ins_on("steady") else 1.0)   # 불굴 각인: 느려짐 40% 짧게
 	hunt_t -= delta
+	bog = zone.bog_step(position, bog, delta)
 	_regen_tick(delta)
 	invuln -= delta
 	for i in 4:
@@ -186,6 +187,7 @@ func _proc_body(delta: float) -> void:
 		if Game.ins_on("wade"):
 			tm = maxf(1.0, tm)   # 물살 각인: 물에서 느려지지 않음
 		speed *= tm
+		speed *= zone.bog_mult(position, bog)   # 늪: 오래 있을수록 느려진다 (물살 각인은 듣지 않음)
 		if Game.ins_on("sneak") and zone.bush_at(position) >= 0:
 			speed *= 1.2   # 잠행 각인
 		if Game.ins_on("sprint") and Game.in_raid():
@@ -396,6 +398,7 @@ func _update_waves(delta: float) -> void:
 
 var slow_t := 0.0   # 독 웅덩이 등: 느려짐
 var hunt_t := 0.0   # 사냥꾼 반지: 처치 뒤 빨라짐
+var bog := 0.0      # 늪에 빠진 정도 0~1 (늪 안에서 2.5초면 1, 나오면 0.8초에 0)
 
 func take_damage(raw: float, attacker: Monster, blockable: bool) -> void:
 	if dead or invuln > 0.0:
@@ -520,6 +523,7 @@ func _last_breath() -> bool:
 
 func reset_state() -> void:
 	dead = false
+	bog = 0.0
 	vis.revive()
 	pending.clear()
 	for w: Dictionary in waves:

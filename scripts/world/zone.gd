@@ -204,6 +204,11 @@ func init_grid(w: int, h: int, fill: bool) -> void:
 const T_BUSH := 1
 const T_SHALLOW := 2
 const T_STREAM := 3
+const T_SWAMP := 4             # 늪 (12-02 팀장님): 밟으면 점점 느려진다
+const SWAMP_STEP := 0.85       # 밟는 순간 이동 속도 ×0.85
+const SWAMP_MIN := 0.45        # 오래 있으면 ×0.45까지
+const SWAMP_SINK_SEC := 2.5    # 최저까지 걸리는 시간
+const SWAMP_OUT_SEC := 0.8     # 빠져나온 뒤 원래 속도로 돌아오는 시간
 const SHALLOW_SLOW := 0.75     # 얕은 물: 이동 속도 ×0.75
 const STREAM_PUSH := 1.5       # 흐르는 물: 초당 이만큼 밀린다
 const STREAM_AGAINST := 0.6    # 거슬러 가면 ×0.6
@@ -261,6 +266,16 @@ func move_mult_at(p: Vector3, dir: Vector3) -> float:
 		return 0.85
 	return 1.0
 
+## 늪: 얼마나 빠졌는지(bog 0~1)를 한 프레임 진행시킨다. 늪 안이면 차오르고 밖이면 빠진다
+func bog_step(p: Vector3, bog: float, delta: float) -> float:
+	if terrain_at(p) == T_SWAMP:
+		return minf(1.0, bog + delta / SWAMP_SINK_SEC)
+	return maxf(0.0, bog - delta / SWAMP_OUT_SEC)
+
+## 늪 속도 배율: 밟는 순간 ×0.85, 다 빠지면 ×0.45. 밖으로 나오면 남은 만큼만 느리다
+func bog_mult(p: Vector3, bog: float) -> float:
+	return (SWAMP_STEP if terrain_at(p) == T_SWAMP else 1.0) - (SWAMP_STEP - SWAMP_MIN) * bog
+
 ## 흐르는 물에 서 있으면 밀리는 속도
 func flow_push(p: Vector3) -> Vector3:
 	return flow_at(p) * STREAM_PUSH
@@ -317,6 +332,43 @@ func _bush_node(x: int, zc: int, bid: int) -> void:
 		root.add_child(mi)
 	put(root, Vector3(x + 0.5, 0.0, zc + 0.5))
 
+## 늪의 갈대: 늪 칸 셋에 하나꼴로 가느다란 줄기 3~4대 (길을 막지 않는 장식)
+var swamp_cells: Array = []          # 늪 칸 가운데 자리 (거품 효과용)
+static var _reed_meshes: Array = []
+static var _reed_mats: Array = []
+func _reed_node(x: int, zc: int) -> void:
+	var h := x * 97 + zc * 131
+	if h % 3 != 0:
+		return
+	if _reed_meshes.is_empty():
+		for i in 3:
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.008
+			cm.bottom_radius = 0.028
+			cm.height = [0.55, 0.8, 0.42][i]
+			cm.radial_segments = 4
+			cm.rings = 1
+			_reed_meshes.append(cm)
+		for c: Color in [Color(0.36, 0.4, 0.2), Color(0.24, 0.3, 0.15)]:
+			var m := StandardMaterial3D.new()
+			m.albedo_color = c
+			m.roughness = 1.0
+			m.metallic_specular = 0.0
+			_reed_mats.append(m)
+	var root := Node3D.new()
+	for i in 3 + (h % 2):
+		var mi := MeshInstance3D.new()
+		var mesh: CylinderMesh = _reed_meshes[(h + i) % 3]
+		mi.mesh = mesh
+		mi.material_override = _reed_mats[(h + i) % 2]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ox := float((h * (i + 3) * 37) % 100) / 100.0 - 0.5
+		var oz := float((h * (i + 5) * 53) % 100) / 100.0 - 0.5
+		mi.position = Vector3(ox * 0.5, mesh.height * 0.5, oz * 0.5)
+		mi.rotation = Vector3(oz * 0.35, float(i) * 1.7, -ox * 0.35)
+		root.add_child(mi)
+	put(root, Vector3(x + 0.5, 0.0, zc + 0.5))
+
 ## 덤불 덩어리를 비쳐 보이게 (내가 안에 들어가 있을 때)
 func set_bush_clear(bid: int, on: bool) -> void:
 	if not bush_mats.has(bid):
@@ -335,18 +387,21 @@ func finish_terrain() -> void:
 render_mode blend_mix, depth_draw_never, cull_back, specular_disabled;
 uniform vec2 flow = vec2(0.0);
 uniform vec4 tint : source_color = vec4(0.1, 0.3, 0.42, 0.6);
+uniform vec3 shine = vec3(0.3, 0.42, 0.46);
+uniform float speed = 1.0;
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec2 uv = wp.xz - flow * TIME * 1.6;
-	float a = sin(uv.x * 3.1 + sin(uv.y * 2.3 + TIME * 0.9) * 1.4) * 0.5 + 0.5;
-	float b = sin(uv.y * 4.3 + sin(uv.x * 1.7 - TIME * 0.7) * 1.2) * 0.5 + 0.5;
+	float t = TIME * speed;
+	vec2 uv = wp.xz - flow * t * 1.6;
+	float a = sin(uv.x * 3.1 + sin(uv.y * 2.3 + t * 0.9) * 1.4) * 0.5 + 0.5;
+	float b = sin(uv.y * 4.3 + sin(uv.x * 1.7 - t * 0.7) * 1.2) * 0.5 + 0.5;
 	float moving = step(0.1, length(flow));
 	float streak = smoothstep(0.7, 0.97, a * b + moving * 0.14 * sin(dot(uv, flow) * 5.0));
 	float edge = smoothstep(0.08, 0.5, COLOR.a + (a - 0.5) * 0.16);
 	float rim = smoothstep(0.5, 0.2, COLOR.a) * edge;
-	ALBEDO = tint.rgb + vec3(0.3, 0.42, 0.46) * (streak + rim * 0.5);
-	EMISSION = tint.rgb * 0.12 + vec3(0.1, 0.16, 0.2) * streak;
+	ALBEDO = tint.rgb + shine * (streak + rim * 0.5);
+	EMISSION = tint.rgb * 0.12 + shine * 0.4 * streak;
 	ROUGHNESS = 0.3;
 	ALPHA = edge * (tint.a + streak * 0.25 + rim * 0.15);
 }"""
@@ -356,12 +411,19 @@ void fragment() {
 			if k < T_SHALLOW:
 				continue
 			var flow: Vector3 = flows.get(zc * gw + x, Vector3.ZERO)
-			var key := Vector2i(roundi(flow.x), roundi(flow.z))
+			var swamp := k == T_SWAMP
+			var key := Vector2i(9, 9) if swamp else Vector2i(roundi(flow.x), roundi(flow.z))
 			if not _water_mats.has(key):
 				var sm := ShaderMaterial.new()
 				sm.shader = _water_shader
 				sm.set_shader_parameter("flow", Vector2(flow.x, flow.z))
-				if flow.length() > 0.1:
+				if swamp:
+					# 늪: 탁한 풀빛 진흙, 천천히 일렁인다
+					sm.set_shader_parameter("flow", Vector2.ZERO)
+					sm.set_shader_parameter("tint", Color(0.1, 0.12, 0.055, 0.93))
+					sm.set_shader_parameter("shine", Vector3(0.15, 0.2, 0.08))
+					sm.set_shader_parameter("speed", 0.3)
+				elif flow.length() > 0.1:
 					sm.set_shader_parameter("tint", Color(0.09, 0.3, 0.5, 0.68))
 				_water_mats[key] = sm
 			# 3×3 꼭짓점: 그 꼭짓점을 함께 쓰는 칸이 모두 물이면 1, 아니면 0
@@ -375,7 +437,8 @@ void fragment() {
 						for dx in ([-1, 0] if i == 0 else ([0, 1] if i == 2 else [0])):
 							var nx: int = x + int(dx)
 							var nz: int = zc + int(dz)
-							if nx < 0 or nz < 0 or nx >= gw or nz >= gh or terrain[nz * gw + nx] < T_SHALLOW:
+							# 물은 물끼리, 늪은 늪끼리 이어진다 (맞닿은 물과 늪은 서로 가장자리로 본다)
+							if nx < 0 or nz < 0 or nx >= gw or nz >= gh or terrain[nz * gw + nx] < T_SHALLOW or (terrain[nz * gw + nx] == T_SWAMP) != swamp:
 								wet = 0.0
 					vs.append([Vector3(float(i) * 0.5 - 0.5, 0, float(j) * 0.5 - 0.5), wet])
 			for j in 2:
@@ -389,6 +452,9 @@ void fragment() {
 			mi.material_override = _water_mats[key]
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			put(mi, Vector3(x + 0.5, 0.07, zc + 0.5))
+			if swamp:
+				swamp_cells.append(Vector3(x + 0.5, 0, zc + 0.5))
+				_reed_node(x, zc)
 
 func set_block(x: int, z: int, v: bool) -> void:
 	if x >= 0 and z >= 0 and x < gw and z < gh:

@@ -392,7 +392,55 @@ const BUSH_MON_P := 0.20
 var bush_chests := 0
 var bush_mons := 0
 ## 흐르는 물: 층마다 1줄(2층 50%, 3층부터 100%), 방 1~2개를 폭 2칸으로 가로지른다
-var terrain_count := {"bush": 0, "shallow": 0, "stream": 0}
+var terrain_count := {"bush": 0, "shallow": 0, "stream": 0, "swamp": 0}
+## 늪 (12-02 팀장님): 방(가로 10 × 세로 9칸 이상)의 20%에 1덩어리, 층당 최대 4개. 한 덩어리 12~20칸, 폭 3칸 이상 (작은 늪은 안 만든다)
+const SWAMP_P := 0.2
+const SWAMP_MAX := 4
+const SWAMP_CELLS := Vector2i(12, 20)
+var swamp_sizes: Array = []
+
+## 뭉친 덩어리: 이미 채운 칸과 많이 맞닿은 칸부터 번져서 길쭉한 줄이 아니라 웅덩이 모양이 된다.
+## n칸을 못 채우거나 폭이 3칸이 안 되면 빈 배열 (작은 늪은 만들지 않는다)
+func _swamp_blob(r: Rect2i, n: int, min_n: int) -> Array:
+	for tries in 10:
+		var s := Vector2i(randi_range(r.position.x + 2, r.end.x - 3), randi_range(r.position.y + 2, r.end.y - 3))
+		if not _terrain_free(s.x, s.y):
+			continue
+		var out: Array = [s]
+		var guard := 0
+		while out.size() < n and guard < 60:
+			guard += 1
+			# 테두리 후보와, 후보마다 맞닿은 채운 칸 수
+			var best: Array = []
+			var best_n := 0
+			for b: Vector2i in out:
+				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nb: Vector2i = b + d
+					if out.has(nb) or nb.x <= r.position.x or nb.y <= r.position.y or nb.x >= r.end.x - 1 or nb.y >= r.end.y - 1 or not _terrain_free(nb.x, nb.y):
+						continue
+					var touch := 0
+					for d2: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+						if out.has(nb + d2):
+							touch += 1
+					if touch > best_n:
+						best_n = touch
+						best = [nb]
+					elif touch == best_n and not best.has(nb):
+						best.append(nb)
+			if best.is_empty():
+				break
+			out.append(best[randi() % best.size()])
+		if out.size() < min_n:
+			continue
+		var lo := Vector2i(9999, 9999)
+		var hi := Vector2i(-1, -1)
+		for c: Vector2i in out:
+			lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
+			hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
+		if hi.x - lo.x + 1 >= 3 and hi.y - lo.y + 1 >= 3:
+			return out
+	return []
+
 func _terrain_free(x: int, zc: int) -> bool:
 	if is_blocked(x, zc) or (not terrain.is_empty() and terrain[zc * gw + x] != 0):
 		return false
@@ -466,7 +514,17 @@ func _place_terrain(skip_rooms: Array) -> void:
 	# 얕은 물 · 덤불
 	for ri: int in ids:
 		var r: Rect2i = rooms[ri]
-		if randf() < 0.3:
+		# 늪: 넓은 방에만. 늪이 생긴 방에는 물웅덩이를 만들지 않는다
+		var swamped := false
+		if terrain_count["swamp"] < SWAMP_MAX and r.size.x >= 10 and r.size.y >= 9 and randf() < SWAMP_P:
+			var sc := _swamp_blob(r, randi_range(SWAMP_CELLS.x, SWAMP_CELLS.y), SWAMP_CELLS.x)
+			if not sc.is_empty():
+				for c: Vector2i in sc:
+					set_terrain(c.x, c.y, T_SWAMP)
+				terrain_count["swamp"] += 1
+				swamp_sizes.append(sc.size())
+				swamped = true
+		if not swamped and randf() < 0.3:
 			for c: Vector2i in _terrain_blob(r, randi_range(6, 14)):
 				set_terrain(c.x, c.y, T_SHALLOW)
 				terrain_count["shallow"] += 1

@@ -137,6 +137,7 @@ const LASER_LEN := 12.0      # 레이저 길이 (벽에 막힌다)
 const LASER_MULT := 1.6      # 레이저 피해 = 공격 × 1.6 (1층 기준 32)
 const TAIL_MULT := 1.2       # 꼬리 휘두르기 = 공격 × 1.2 (24)
 var heavy := false           # 덩치가 커서 밀리지도 멈칫하지도 않는다
+var bog := 0.0               # 늪에 빠진 정도 0~1
 var laser_cd := 2.5
 var laser_len := 12.0
 var quick_first := false   # 덮칠 때 첫 공격은 예고가 짧다
@@ -250,7 +251,7 @@ func _move(dir: Vector3, speed: float, delta: float) -> void:
 		var min_d := radius + o.radius + 0.25
 		if dist < min_d and dist > 0.001:
 			push += d / dist * (min_d - dist) * 3.0
-	var v := dir * speed * spd_mul * (FROST_SLOW if frost_t > 0.0 else 1.0) * zone.move_mult_at(position, dir) + push + zone.flow_push(position)
+	var v := dir * speed * spd_mul * (FROST_SLOW if frost_t > 0.0 else 1.0) * zone.move_mult_at(position, dir) * (1.0 if type_id == "wraith" else zone.bog_mult(position, bog)) + push + zone.flow_push(position)
 	position = zone.slide(position, v * delta, radius)
 	position.y = 0.0
 
@@ -273,6 +274,8 @@ func _proc_body(delta: float) -> void:
 		return
 	if type_id == "wraith" and _ghost_tick(delta):
 		return
+	if type_id != "wraith":
+		bog = zone.bog_step(position, bog, delta)   # 늪: 몬스터도 똑같이 빠진다 (떠다니는 혼령은 예외)
 	show_hp_t -= delta
 	if frost_t > 0.0:
 		frost_t -= delta

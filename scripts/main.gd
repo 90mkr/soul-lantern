@@ -107,6 +107,8 @@ func _ready() -> void:
 		_dbg2test()
 	elif OS.get_cmdline_user_args().has("--walltest"):
 		_walltest()
+	elif OS.get_cmdline_user_args().has("--swamptest"):
+		_swamptest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -663,6 +665,7 @@ func start_raid(map_id: String) -> void:
 	last_fight_ms = 0
 	Game.start_raid(map_id, float(info["oil"]))
 	dark_spawn_t = 0.0
+	swamp_told = false
 	goto_zone(map_id, floor_level())
 	Game.message.emit("출격! 랜턴 기름이 다 타기 전에 탈출구를 찾으세요.", Color(1.0, 0.86, 0.5))
 	_announce_mods(true)
@@ -895,6 +898,8 @@ func _creep_tick(delta: float) -> void:
 				add_floater(player.position + Vector3(0, 2.2, 0), "독안개!", Color(0.6, 1.0, 0.45), false)
 
 # ───────── 지형: 내가 든 덤불은 비쳐 보이고, 물에서는 물결이 인다 ─────────
+var swamp_told := false   # 이번 출격에서 늪 안내를 했나
+var bubble_t := 0.0
 var cur_bush := -1
 var splash_t := 0.0
 var _terrain_zone: Zone
@@ -912,7 +917,22 @@ func _terrain_tick(delta: float) -> void:
 		cur_bush = b
 	splash_t -= delta
 	var tk: int = zone.terrain_at(player.position)
-	if tk >= Zone.T_SHALLOW and splash_t <= 0.0 and (player.vis.moving or tk == Zone.T_STREAM):
+	# 늪 거품: 보이는 늪 어딘가에서 가끔 보글거린다
+	bubble_t -= delta
+	if bubble_t <= 0.0 and not zone.swamp_cells.is_empty():
+		bubble_t = randf_range(0.35, 0.8)
+		var bc: Vector3 = zone.swamp_cells[randi() % zone.swamp_cells.size()]
+		if bc.distance_to(player.position) < 9.0 and can_see(bc, 0.5):
+			fx_ring(bc + Vector3(randf_range(-0.35, 0.35), 0.0, randf_range(-0.35, 0.35)), randf_range(0.1, 0.2), Color(0.55, 0.62, 0.3, 0.55), 0.6)
+	if tk == Zone.T_SWAMP:
+		# 늪: 탁한 진흙 물결. 처음 밟으면 한 번 알려 준다
+		if not swamp_told:
+			swamp_told = true
+			Game.message.emit("늪입니다. 오래 있을수록 발이 빠져 느려집니다.", Color(0.72, 0.85, 0.5))
+		if splash_t <= 0.0 and player.vis.moving:
+			splash_t = 0.45
+			fx_ring(player.position + Vector3(0, 0.03, 0), 0.5, Color(0.5, 0.6, 0.28, 0.5), 0.55)
+	elif tk >= Zone.T_SHALLOW and splash_t <= 0.0 and (player.vis.moving or tk == Zone.T_STREAM):
 		splash_t = 0.32
 		fx_ring(player.position + Vector3(0, 0.03, 0), 0.55, Color(0.75, 0.9, 1.0, 0.45), 0.4)
 
@@ -5153,4 +5173,108 @@ func _stashtest() -> void:
 	await _shot("s8_sell_unchanged")
 	hud.close_modal()
 	print("STASHTEST DONE")
+	get_tree().quit()
+
+
+## 늪 점검 (12-02): 크기(12~20칸·폭 3 이상)·층당 개수 / 밟으면 점점 느려지고 나오면 돌아오는지 / 몬스터·혼령
+func _swamptest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	var per_floor: Array = []
+	var sizes: Array = []
+	var thin := 0
+	var with_pond := 0
+	var shot_done := false
+	for run in 14:
+		start_raid("dungeon")
+		hud.close_modal()
+		await _wait(0.2)
+		var dz: DungeonZone = zone
+		per_floor.append(int(dz.terrain_count["swamp"]))
+		sizes.append_array(dz.swamp_sizes)
+		# 방마다: 늪 칸의 테두리 상자 폭, 같은 방에 얕은 물이 있는지
+		for r: Rect2i in dz.rooms:
+			var lo := Vector2i(9999, 9999)
+			var hi := Vector2i(-1, -1)
+			var pond := false
+			var n := 0
+			for zc in range(r.position.y, r.end.y):
+				for x in range(r.position.x, r.end.x):
+					var k: int = dz.terrain[zc * dz.gw + x]
+					if k == Zone.T_SWAMP:
+						n += 1
+						lo = Vector2i(mini(lo.x, x), mini(lo.y, zc))
+						hi = Vector2i(maxi(hi.x, x), maxi(hi.y, zc))
+					elif k == Zone.T_SHALLOW:
+						pond = true
+			if n > 0:
+				if hi.x - lo.x + 1 < 3 or hi.y - lo.y + 1 < 3:
+					thin += 1
+				if pond:
+					with_pond += 1
+		if not shot_done and not dz.swamp_cells.is_empty():
+			shot_done = true
+			var sc: Vector3 = dz.swamp_cells[dz.swamp_cells.size() / 2]
+			player.invuln = 999.0
+			for m: Monster in zone.monsters.duplicate():
+				m.queue_free()
+			zone.monsters.clear()
+			player.position = sc + Vector3(2.5, 0, 2.5)
+			hud._dbg_reveal()
+			await _wait(1.5)
+			hud.close_modal()
+			get_tree().paused = false
+			hud.logs.clear()
+			hud.title_t = 99.0
+			await _wait(1.0)
+			await _shot("swamp_maze")
+		give_up()
+		hud.close_modal()
+		await _wait(0.1)
+	sizes.sort()
+	print("T swamp 14 floors: per_floor=", per_floor, " total=", sizes.size(), " size min=", sizes[0] if sizes.size() > 0 else 0, " max=", sizes[sizes.size() - 1] if sizes.size() > 0 else 0, " thin=", thin, " room_with_pond=", with_pond)
+	# 시험방의 늪에서 속도 재기
+	Game.debug_on = true
+	dbg_enter_test()
+	await _wait(0.6)
+	hud.close_modal()
+	var sw := Vector3(TestZone.PAD + 5.0, 0, TestZone.PAD + TestZone.ROOM - 6.0)
+	print("T test swamp terrain=", zone.terrain_at(sw), " (4=늪)")
+	player.position = sw
+	await get_tree().process_frame
+	await get_tree().process_frame
+	print("T enter: bog=%.2f mult=%.2f" % [player.bog, zone.bog_mult(player.position, player.bog)])
+	await _wait(1.25)
+	print("T 1.25s: bog=%.2f mult=%.2f" % [player.bog, zone.bog_mult(player.position, player.bog)])
+	await _wait(1.4)
+	print("T 2.65s: bog=%.2f mult=%.2f told=%s" % [player.bog, zone.bog_mult(player.position, player.bog), swamp_told])
+	await _shot("swamp_in")
+	# 실제로 걸어서 거리 재기: 늪 안 1초 vs 맨바닥 1초
+	player.position = sw + Vector3(-1.5, 0, 0)
+	player.bog = 1.0
+	var p0 := player.position
+	move_path = [sw + Vector3(1.5, 0, 0)]
+	await _wait(1.0)
+	var d_swamp := player.position.distance_to(p0)
+	move_path.clear()
+	player.position = Vector3(TestZone.PAD + 15.0, 0, TestZone.PAD + 15.0)
+	await _wait(1.0)
+	print("T out 1.0s: bog=%.2f mult=%.2f" % [player.bog, zone.bog_mult(player.position, player.bog)])
+	p0 = player.position
+	move_path = [p0 + Vector3(6.0, 0, 0)]
+	await _wait(1.0)
+	var d_floor := player.position.distance_to(p0)
+	move_path.clear()
+	print("T walk 1s: swamp(deep)=%.2fm floor=%.2fm ratio=%.2f" % [d_swamp, d_floor, d_swamp / maxf(0.01, d_floor)])
+	# 몬스터: 해골은 빠지고 혼령은 안 빠진다
+	Game.debug_god = true
+	var sk := spawn_monster("skeleton", 1, sw, false, false, true)
+	var wr := spawn_monster("wraith", 1, sw + Vector3(1, 0, 0), false, false, true)
+	await _wait(3.0)
+	print("T monsters in swamp 3s: skeleton bog=%.2f wraith bog=%.2f" % [sk.bog if is_instance_valid(sk) else -1.0, wr.bog if is_instance_valid(wr) else -1.0])
+	dbg_exit_test()
 	get_tree().quit()

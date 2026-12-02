@@ -2,7 +2,7 @@ class_name TestZone
 extends DungeonZone
 ## 시험방 (12-02 팀장님): 디버그로만 들어오는 빈 방. 몬스터·함정·상자 없이 시작하고, 디버그 패널로 불러내 시험한다.
 ## 규칙(시야·전투·랜턴 기믹)은 미궁과 같다. 기름은 줄지 않고(Game.debug_oil_hold) 탈출구가 없다.
-## 방 30×30m. 한쪽 구석에 덤불 · 얕은 물 · 흐르는 물을 미리 놓아 둔다 (물은 한꺼번에 그리는 구조라 나중에 못 놓음)
+## 방 30×30m. 구석마다 덤불 · 얕은 물 · 흐르는 물 · 늪을 미리 놓아 둔다 (물은 한꺼번에 그리는 구조라 나중에 못 놓음)
 
 const ROOM := 30
 const PAD := 5
@@ -30,6 +30,10 @@ func build() -> void:
 	for zc in range(PAD + 9, PAD + 11):
 		for x in range(PAD + ROOM - 9, PAD + ROOM - 3):
 			set_terrain(x, zc, T_STREAM, Vector3(-1, 0, 0))
+	# 왼쪽 아래 늪 4×4
+	for zc in range(PAD + ROOM - 8, PAD + ROOM - 4):
+		for x in range(PAD + 3, PAD + 7):
+			set_terrain(x, zc, T_SWAMP)
 	finish_terrain()
 	# 네 구석과 가운데에 은은한 빛
 	for tp: Vector3 in [Vector3(PAD + 1.5, 0, PAD + 1.5), Vector3(PAD + ROOM - 1.5, 0, PAD + 1.5), Vector3(PAD + 1.5, 0, PAD + ROOM - 1.5), Vector3(PAD + ROOM - 1.5, 0, PAD + ROOM - 1.5)]:

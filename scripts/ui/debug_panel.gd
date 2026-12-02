@@ -259,7 +259,7 @@ func _rebuild() -> void:
 	xb.append(["덤불 3×3", main.dbg_bush, false, no])
 	xb.append(["함정 지우기", func() -> void: main.dbg_clear("traps"), false, no])
 	xb.append(["바닥 물건 지우기", func() -> void: main.dbg_clear("drops")])
-	_section("함정·상자·지형", "내 앞 2m · 물은 시험방 오른쪽 위에 미리 있음" if raid else "미궁 안에서만", xb)
+	_section("함정·상자·지형", "내 앞 2m · 물(오른쪽 위)·늪(왼쪽 아래)은 시험방에 미리 있음" if raid else "미궁 안에서만", xb)
 	var off := Button.new()
 	off.text = "디버그 끄기"
 	off.focus_mode = Control.FOCUS_NONE
