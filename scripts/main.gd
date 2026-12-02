@@ -5962,11 +5962,14 @@ func _magetest() -> void:
 	aim_at.call(c + Vector3(3.2, 0, -3.1))
 	player.lock_t = 0.0
 	player.skill_cd[3] = 0.0
+	var fx_base := zone.get_child_count()
 	player._use_skill(3)
 	await _wait(0.8)
 	if shots:
 		await _shot("mage_r_build")
+	var fx_nodes0 := zone.get_child_count()
 	await _wait(0.28)
+	print("T R fx nodes: before=", fx_base, " build=", fx_nodes0, " boom=", zone.get_child_count(), " fps=", Engine.get_frames_per_second())
 	if shots:
 		await _shot("mage_r_boom")
 	await _wait(0.6)

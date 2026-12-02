@@ -1027,9 +1027,9 @@ func _draw_buttons(p: Player) -> void:
 	var ready := p.orbs >= 3.0
 	var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
 	if ready:
-		draw_circle(wb[0], float(wb[1]) + 6.0, Color(0.4, 0.75, 1.0, 0.25 + 0.25 * glow))
-	_round_btn(wb[0], wb[1], ("해방" if p.is_mage() else "각성") if ready or p.orbs < 1.0 else "강화", false, C_BLUE if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17, Art.tex("icons/skill_awaken"))
-	if p.orbs < 1.0 and Art.tex("icons/skill_awaken"):
+		draw_circle(wb[0], float(wb[1]) + 6.0, Color(0.62, 0.45, 1.0, 0.25 + 0.25 * glow) if p.is_mage() else Color(0.4, 0.75, 1.0, 0.25 + 0.25 * glow))
+	_round_btn(wb[0], wb[1], ("해방" if p.is_mage() else "각성") if ready or p.orbs < 1.0 else "강화", false, (Color(0.72, 0.56, 1.0, 0.95) if p.is_mage() else C_BLUE) if p.orbs >= 1.0 else Color(0.4, 0.45, 0.55, 0.8), 17, p.awaken_icon())
+	if p.orbs < 1.0 and p.awaken_icon():
 		draw_circle(wb[0], float(wb[1]) - 3.0, Color(0, 0, 0, 0.5))
 	for i in 3:
 		var oc := Vector2(wb[0]) + Vector2(-26 + i * 26, -float(wb[1]) - 16.0)
@@ -3769,7 +3769,7 @@ func show_job_skills() -> void:
 		rows.append([("icons/mage_skill_%d" if p.is_mage() else "icons/skill_%d") % i, keys[i], String(sks[i]["name"]), "재사용 %.1f초" % (float(sks[i]["cd"]) * haste), long[i]])
 
 	if p.is_mage():
-		rows.append(["icons/skill_awaken", "D", "황혼의 룬 · 룬 해방", "룬 %d / 3" % int(p.orbs), "기술을 맞히면 룬 조각이 차서 몸 둘레를 돈다(최대 3개).\n룬 1개: 다음 기술 하나가 1.5배로 강해진다(룬 파편 5개·관통, 범위 넓어짐).\n룬 3개: 「황혼의 룬 해방」 10초 — 공격력 +30%, 모든 기술 강화, 평타가 세 갈래로."])
+		rows.append(["icons/mage_skill_awaken", "D", "황혼의 룬 · 룬 해방", "룬 %d / 3" % int(p.orbs), "기술을 맞히면 룬 조각이 차서 몸 둘레를 돈다(최대 3개).\n룬 1개: 다음 기술 하나가 1.5배로 강해진다(룬 파편 5개·관통, 범위 넓어짐).\n룬 3개: 「황혼의 룬 해방」 10초 — 공격력 +30%, 모든 기술 강화, 평타가 세 갈래로."])
 	else:
 		rows.append(["icons/skill_awaken", "D", "검기 구슬 · 검신 각성", "구슬 %d / 3" % int(p.orbs), "구슬 1개: 다음 기술 하나가 1.5배로 강해진다.\n구슬 3개: 「검신 각성」 10초 — 공격력 +30%, 모든 공격이 검기를 날리고, 끝날 때 크게 폭발한다."])
 	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다. 대기 60초.\n한 층에서 2개째부터 물약 중독: 단계마다 최대 생명 -5%%, 받는 치유 -15%%. 층을 내려가면 풀린다." % int(roundf(45.0 + Game.skill_val("herb")))])

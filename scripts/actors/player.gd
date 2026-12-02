@@ -48,9 +48,13 @@ func is_mage() -> bool:
 func skill_list() -> Array:
 	return MageKit.SKILLS if is_mage() else SKILLS
 
-## 기술 단추 그림 (마법사 그림은 아직 없어 글자로 보인다)
+## 기술 단추 그림
 func skill_icon(i: int) -> Texture2D:
 	return Art.tex("icons/mage_skill_%d" % i) if is_mage() else Art.tex("icons/skill_%d" % i)
+
+## D(구슬·룬) 단추 그림
+func awaken_icon() -> Texture2D:
+	return Art.tex("icons/mage_skill_awaken") if is_mage() else Art.tex("icons/skill_awaken")
 
 ## 공격하러 다가가는 거리 (마법사는 멀리서 쏜다)
 func reach() -> float:
@@ -391,7 +395,7 @@ func _try_awaken() -> void:
 		orbs = 0.0
 		awaken_t = 10.0
 		invuln = 0.6
-		main.sfx.play("awaken")
+		main.sfx.play("mage_unleash" if is_mage() else "awaken")
 		main.hitstop(0.12)
 		main.fx_ring(position, 5.0, Color(0.67, 0.46, 1.0, 0.7) if is_mage() else Color(0.5, 0.8, 1.0, 0.7), 0.5)
 		main.add_shake(0.3)
@@ -406,7 +410,7 @@ func _try_awaken() -> void:
 	elif orbs >= 1.0 and not empower:
 		orbs -= 1.0
 		empower = true
-		main.sfx.play("empower")
+		main.sfx.play("mage_empower" if is_mage() else "empower")
 		main.add_floater(position + Vector3(0, 1.9, 0), "다음 기술 강화", Color(0.78, 0.66, 1.0) if is_mage() else Color(0.55, 0.85, 1.0), false)
 		if is_mage() and kit:
 			kit.on_empower()
@@ -416,7 +420,10 @@ func _awaken_finish() -> void:
 		kit.on_awaken_end()
 	main.fx_ring(position, 4.8, Color(0.72, 0.55, 1.0, 0.8) if is_mage() else Color(0.6, 0.85, 1.0, 0.8), 0.45)
 	main.add_shake(0.4)
-	main.sfx.play("slam", -2.0, 1.3)
+	if is_mage():
+		main.sfx.play("mage_mark", 0.0, 0.8)
+	else:
+		main.sfx.play("slam", -2.0, 1.3)
 	main.hit_circle(position, 4.8, 3.0, 0.5, 8.0)
 	refresh_light()
 

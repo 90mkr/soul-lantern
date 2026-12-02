@@ -10,7 +10,8 @@ const BASE_DB := -6.0     # 설정 80%일 때 기본 크기
 const RATE := 22050
 ## 음이 있는 소리(종·합창·하프 등)는 높낮이를 흔들지 않는다
 const TONAL := ["levelup", "perk", "revive", "rune_set", "lantern_up", "soul_bind", "dusk", "omen", "awaken", "shout",
-	"alarm", "craft", "spring", "death", "fail", "boss_roar", "ambush", "inscribe", "extract", "wraith", "enter"]
+	"alarm", "craft", "spring", "death", "fail", "boss_roar", "ambush", "inscribe", "extract", "wraith", "enter",
+	"mage_mark", "mage_circle", "mage_boom", "mage_rune", "mage_unleash"]
 ## 같은 소리가 너무 촘촘히 겹치지 않게 하는 최소 간격(ms). 없는 이름은 45.
 const GAP_MS := {"growl": 650, "wraith": 900, "step": 140, "step_water": 140, "step_swamp": 180, "soul": 70, "ui_click": 60, "bush": 300}
 
