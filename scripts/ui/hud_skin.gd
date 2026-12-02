@@ -167,16 +167,16 @@ static func draw_guide(h: Hud, hh: float) -> void:
 		return
 	var rows: int = Hud.GUIDE.size()
 	var step := 21.0
-	var top := hh - 44.0 - rows * step
-	var box := Rect2(14, top - 34, 260, rows * step + 64)
+	var top := hh - 46.0 - rows * step
+	var box := Rect2(14, top - 46, 260, rows * step + 78)   # 놋쇠 선(가장자리에서 14~18 안쪽)에 글자가 닿지 않게 여백을 둔다
 	h.draw_style_box(panel_box(), box)
-	h._txt(Vector2(36, top - 6), "조작 안내", 14, PAN_TITLE, 0, true)
-	h._txt(Vector2(252, top - 6), "F1 숨기기", 11, PAN_DIM, 2)
-	h.draw_rect(Rect2(36, top + 2, 216, 1), Color(BRASS_LINE, 0.45))
+	h._txt(Vector2(40, top - 8), "조작 안내", 14, PAN_TITLE, 0, true)
+	h._txt(Vector2(248, top - 8), "F1 숨기기", 11, PAN_DIM, 2)
+	h.draw_rect(Rect2(40, top + 1, 208, 1), Color(BRASS_LINE, 0.45))
 	for i in rows:
 		var y := top + 20.0 + i * step
-		h._txt(Vector2(36, y), String(Hud.GUIDE[i][0]), 13, PAN_DIM)
-		h._txt(Vector2(112, y), String(Hud.GUIDE[i][1]), 13, PAN_TXT, 0, true)
+		h._txt(Vector2(40, y), String(Hud.GUIDE[i][0]), 13, PAN_DIM)
+		h._txt(Vector2(116, y), String(Hud.GUIDE[i][1]), 13, PAN_TXT, 0, true)
 
 ## 오른쪽 위 둥근 놋쇠 그림 단추 (지름 44): 어두운 바닥 + 그림 + 놋쇠 테 + (PC) 단축키 딱지
 static func icon_button(h: Hud, b: Button, icon_key: String, key: String, tip: String) -> void:
