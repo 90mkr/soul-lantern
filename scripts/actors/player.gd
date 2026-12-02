@@ -168,7 +168,8 @@ func _proc_body(delta: float) -> void:
 		e["t"] = float(e["t"]) - delta
 		if float(e["t"]) <= 0.0:
 			pending.erase(e)
-			(e["fn"] as Callable).call()
+			if (e["fn"] as Callable).is_valid():   # 영웅을 바꿔 기술 묶음이 사라졌으면 건너뛴다
+				(e["fn"] as Callable).call()
 	_update_waves(delta)
 	if is_mage():
 		if kit == null:
@@ -396,6 +397,8 @@ func _try_awaken() -> void:
 		main.add_shake(0.3)
 		main.hit_circle(position, 4.0, 0.8, 0.8, 6.0)
 		if is_mage():
+			if kit:
+				kit.on_awaken()
 			Game.message.emit("황혼의 룬 해방! 10초 동안 모든 기술이 강화되고 평타가 세 갈래로 날아갑니다.", Color(0.78, 0.66, 1.0))
 		else:
 			Game.message.emit("검신 각성! 10초 동안 모든 공격이 검기를 날립니다.", Color(0.55, 0.85, 1.0))
@@ -405,8 +408,12 @@ func _try_awaken() -> void:
 		empower = true
 		main.sfx.play("empower")
 		main.add_floater(position + Vector3(0, 1.9, 0), "다음 기술 강화", Color(0.78, 0.66, 1.0) if is_mage() else Color(0.55, 0.85, 1.0), false)
+		if is_mage() and kit:
+			kit.on_empower()
 
 func _awaken_finish() -> void:
+	if is_mage() and kit:
+		kit.on_awaken_end()
 	main.fx_ring(position, 4.8, Color(0.72, 0.55, 1.0, 0.8) if is_mage() else Color(0.6, 0.85, 1.0, 0.8), 0.45)
 	main.add_shake(0.4)
 	main.sfx.play("slam", -2.0, 1.3)

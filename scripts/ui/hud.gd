@@ -929,7 +929,7 @@ func _draw_body() -> void:
 			_txt(Vector2(w * 0.5, 74 + by), m.display_name(), 20, Color(1.0, 0.8, 0.7), 1, true, 5)
 			_bar(Rect2(w * 0.5 - 230, 84 + by, 460, 14), m.hp / m.max_hp, Color(0.75, 0.2, 0.3))
 	if p.awaken_t > 0.0:
-		_txt(Vector2(w * 0.5, h - 196), "검신 각성", 20, C_BLUE, 1, true, 5)
+		_txt(Vector2(w * 0.5, h - 196), "황혼의 룬 해방" if p.is_mage() else "검신 각성", 20, Color(0.78, 0.66, 1.0) if p.is_mage() else C_BLUE, 1, true, 5)
 		_bar(Rect2(w * 0.5 - 120, h - 186, 240, 8), p.awaken_t / 10.0, C_BLUE)
 
 	# 알림 글

@@ -39,12 +39,15 @@ const PALE := Color(0.87, 0.81, 1.0)
 var pl: Player
 var bolts: Array = []           # 날아가는 룬 {kind, node, pos, dir, speed, left, tgt, mult, step, hit, pierce, tr}
 var marks: Dictionary = {}      # Monster → {t, node}
-var orbit_nodes: Array = []     # 몸 둘레를 도는 황혼의 룬 3개
+var orbit_nodes: Array = []     # 몸 둘레를 도는 황혼의 룬 3개 {node, shadow, light}
+var aura: MeshInstance3D = null # 해방 중 발밑 마법진
+var fx: MageFx
 var orbit_ph := 0.0
 var orbit_n := 0
 
 func _init(p: Player) -> void:
 	pl = p
+	fx = MageFx.new(p)
 
 # ───────── 공용 ─────────
 static func emp_of(p: Player) -> bool:
@@ -143,7 +146,9 @@ func basic() -> void:
 
 func _fire_basic(dir: Vector3, tgt: Variant, step: int) -> void:
 	var hand := _hand(dir)
-	_flash(hand, PALE, 0.5 if step < 2 else 0.8, 0.12)
+	fx.glow(hand, PALE, 0.6 if step < 2 else 1.0, 0.14)
+	if step == 2:
+		fx.star(hand, 0.9, 0.14, PALE, false)
 	var tgts: Array = [tgt]
 	var n := 1
 	if pl.awaken_t > 0.0:   # 해방: 가까운 적 3명에게 갈라져 날아간다
@@ -191,7 +196,8 @@ func _cast_q(em: float, emp: bool) -> void:
 	var n := 5 if emp else 3
 	var order := [1, 0, 2] if n == 3 else [2, 1, 3, 0, 4]
 	var hand := _hand(dir)
-	_flash(hand, VIO, 1.0, 0.25)
+	fx.glow(hand, VIO, 1.3, 0.3)
+	_hand_seal(hand + dir * 0.35, dir, 1.5 if emp else 1.15, 0.4, 1)
 	for k in n:
 		var idx: int = order[k]
 		var u := 0.0 if n == 1 else float(idx) / float(n - 1) - 0.5
@@ -220,7 +226,8 @@ func _cast_w(em: float, emp: bool) -> void:
 	pl.vis.play_attack(0.12)
 	pl.main.sfx.play("charge", -6.0, 1.6)
 	var hand := _hand(dir)
-	_flash(hand, VIO, 0.9, 0.2)
+	fx.glow(hand, VIO, 1.1, 0.24)
+	fx.star(hand, 1.0, 0.16, PALE, false)
 	var left := 99.0 if tgt else maxf(1.5, _flat(pt - pl.position).length())
 	pl._after(0.1, _spawn.bind("orb", hand, dir, 19.0, left, tgt, W_MULT * em, 0, emp, 1.0))
 
@@ -246,17 +253,23 @@ func _cast_e(em: float, emp: bool) -> void:
 	pl.lunge = Vector3.ZERO
 	pl.main.move_path.clear()
 	pl.main.sfx.play("dash", -2.0, 1.35)
-	_seal(origin, 1.1, VIO, 0.6)
-	_flash(origin + Vector3(0, 1.0, 0), VIO, 1.6, 0.25)
+	# 떠나는 자리: 틈이 벌어지고 먹 자국·인장이 남는다
+	fx.rift(origin, 2.5, 0.46)
+	fx.seal(origin, 1.1, 0.8, 2)
+	fx.ink_splat(origin, 1.3, 1.8)
+	fx.glow(origin + Vector3(0, 1.0, 0), VIO, 1.8, 0.25)
 	pl.position = dest
 	var len := _flat(dest - origin).length()
-	_seal(dest, 1.3, PALE, 0.7)
-	_flash(dest + Vector3(0, 1.0, 0), CORE, 1.8, 0.22)
-	pl.main.fx_ring(dest, 2.4, Color(VIO.r, VIO.g, VIO.b, 0.55), 0.35)
-	pl.main.add_shake(0.22)
+	# 나타나는 자리: 틈 + 가시 별빛 + 붓 고리 + 인장
+	fx.rift(dest, 2.7, 0.44)
+	fx.seal(dest, 1.3, 0.9, 2)
+	fx.burst(dest, 2.6, 1.8)
+	fx.glyph_bits(dest + Vector3(0, 0.9, 0), 5, 1.6)
+	pl.main.fx_sparks(dest + Vector3(0, 0.9, 0), dir, 10, PALE, 6.0, 9.0, 0.5)
+	pl.main.add_shake(0.26)
 	if len < 0.3:
 		return
-	_tear(origin, dest, E_WIDTH * (1.3 if emp else 1.0))
+	fx.tear(origin, dest, E_WIDTH * (1.3 if emp else 1.0))
 	var wid := E_WIDTH * (1.3 if emp else 1.0)
 	var n := 0
 	for m: Monster in pl.zone.monsters.duplicate():
@@ -276,7 +289,8 @@ func _rift_hit(m: Variant, mult: float, dir: Vector3) -> void:
 	if not _alive(m):
 		return
 	pl.main.deal(m, mult, dir, 0.0, 6.0)
-	_flash(_chest(m), VIO, 1.2, 0.18)
+	fx.star(_chest(m), 1.5, 0.2)
+	fx.stamp(_chest(m), 0.9, 0.26, 2, false)
 
 ## R 황혼의 마법진: 땅에 마법진(반지름 4.2) → 1초 뒤 빛기둥 3.5배 + 기절 0.8초, 안의 낙인 전부 터짐(+1.2배)
 func _cast_r(em: float, emp: bool) -> void:
@@ -301,38 +315,49 @@ func _cast_r(em: float, emp: bool) -> void:
 	pl.lock_t = 0.6
 	pl.vis.play_attack(0.3)
 	pl.main.sfx.play("charge", -2.0, 0.8)
-	_flash(pl.position + Vector3(0, 2.0, 0), VIO, 1.4, 0.45)
+	fx.glow(pl.position + Vector3(0, 2.0, 0), VIO, 1.8, 0.45)
+	fx.star(pl.position + Vector3(0, 1.9, 0), 1.3, 0.2, PALE, false)
 	var nodes: Array = []
-	# 바닥 원판(옅게) + 바깥 고리 + 안쪽 고리 + 육각 고리 + 하늘 고리
-	var disc := _mesh(_ring_mesh(r, r, 48), _add_mat(Color(DEEP.r, DEEP.g, DEEP.b, 0.0)))
-	disc.position = pt + Vector3(0, 0.05, 0)
-	nodes.append(disc)
-	var specs := [[r, 0.16, 64, VIO, 0.05, 1.0], [r * 0.72, 0.07, 48, PALE, 0.06, -1.6], [r * 0.95, 0.1, 6, SILVER, 0.07, 0.7], [r * 0.5, 0.08, 6, VIO, 0.08, -0.9], [r * 0.8, 0.12, 48, VIO, 6.5, 0.5]]
-	for s: Array in specs:
-		var ring := _mesh(_ring_mesh(float(s[0]), float(s[1]), int(s[2])), _add_mat(Color((s[3] as Color).r, (s[3] as Color).g, (s[3] as Color).b, 0.0), float(s[4]) < 1.0))
-		ring.position = pt + Vector3(0, float(s[4]), 0)
-		ring.set_meta("spin", float(s[5]))
-		nodes.append(ring)
-	# 둘레에 솟는 룬 조각 6개
+	var size := r * 2.13   # 그림 속 고리 반지름이 그림 너비의 0.47
+	# 바닥이 먹색으로 어두워지고 그 위에 마법진 두 겹이 서로 반대로 돌며 열린다
+	var dim := fx.decal(MageFx._radial(), MageFx.rgba(MageFx.INK, 0.0), false, pt, r * 3.0, 0.0, 0.03, -2)
+	fx.fade_in(dim, 0.72, R_BUILD * 0.5)
+	nodes.append(dim)
+	for spec: Array in [["circle_a", 0.06, 1.3, 1.0, 0.0, 1.0], ["circle_b", 0.075, -1.9, 1.0, 0.12, 1.0], ["circle_a", 6.5, -1.1, 0.6, 0.2, 0.55], ["circle_b", 6.52, 1.5, 0.6, 0.3, 0.5]]:
+		var c := fx.decal(MageFx.tex(String(spec[0])), Color(1, 1, 1, 0), true, pt, size * float(spec[3]) * 0.25, randf() * TAU, float(spec[1]), 1)
+		fx.fade_in(c, float(spec[5]), R_BUILD * 0.45, float(spec[4]))
+		c.create_tween().tween_property(c, "scale", Vector3(size * float(spec[3]), 1, size * float(spec[3])), R_BUILD * 0.7).set_delay(float(spec[4])).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		c.create_tween().tween_property(c, "rotation:y", c.rotation.y + float(spec[2]), R_BUILD + 0.6)
+		nodes.append(c)
+	# 둘레에 문양 룬 조각 6개가 솟고, 하늘 마법진에서 빛줄이 내려온다
 	for k in 6:
 		var an := k * TAU / 6.0
-		var c := _crystal(0.15, 0.7, k % 3)
-		c.position = pt + Vector3(cos(an) * r * 1.1, -0.6, sin(an) * r * 1.1)
-		c.set_meta("rise", true)
+		var pp := pt + Vector3(cos(an) * r * 1.08, 0, sin(an) * r * 1.08)
+		var c := fx.plate(0.25, 0.45, k % 3, 0.3)
+		c.position = pp + Vector3(0, -0.7, 0)
+		c.rotation.y = atan2(cos(an), sin(an))
+		c.set_meta("plate", true)
+		pl.zone.add_child(c)
+		var tw := c.create_tween()
+		tw.tween_property(c, "position:y", 1.35, R_BUILD * 0.55).set_delay(0.06 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(fx.stamp.bind(pp + Vector3(0, 1.3, 0), 1.1, 0.3, k % 3, false))
 		nodes.append(c)
-	for nd: Node3D in nodes:
-		pl.zone.add_child(nd)
-	var tw := pl.zone.create_tween().set_parallel(true)
-	for nd: Node3D in nodes:
-		if nd.has_meta("rise"):
-			tw.tween_property(nd, "position:y", 1.3, R_BUILD * 0.8).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			continue
-		var m := (nd as MeshInstance3D).material_override as StandardMaterial3D
-		var a := 0.22 if nd == disc else 0.9
-		tw.tween_property(m, "albedo_color:a", a, R_BUILD * 0.6)
-		nd.scale = Vector3(0.3, 1, 0.3) if nd != disc else Vector3.ONE
-		tw.tween_property(nd, "scale", Vector3.ONE, R_BUILD * 0.7).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw.tween_property(nd, "rotation:y", float(nd.get_meta("spin", 0.0)) * 1.6, R_BUILD + 0.5)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.03, 6.5, 0.03)
+		var th := MageFx._mi(bm, MageFx.mat(null, MageFx.rgba(PALE, 0.0), true, false, 1))
+		th.position = pt + Vector3(cos(an) * r * 0.64, 3.25, sin(an) * r * 0.64)
+		pl.zone.add_child(th)
+		fx.fade_in(th, 0.26, R_BUILD * 0.4, R_BUILD * 0.4)
+		nodes.append(th)
+	# 빛이 가운데로 모여든다
+	for k in 12:
+		var an2 := randf() * TAU
+		var g := fx.sprite(MageFx._radial(), MageFx.rgba(PALE if k % 2 == 0 else VIO, 0.0), true, pt + Vector3(cos(an2) * r * 1.5, randf_range(0.2, 1.0), sin(an2) * r * 1.5), Vector2(0.4, 0.4))
+		var dl := randf_range(0.0, R_BUILD * 0.7)
+		fx.fade_in(g, 0.9, 0.08, dl)
+		var tw2 := g.create_tween()
+		tw2.tween_property(g, "position", pt + Vector3(0, 1.0, 0), 0.3).set_delay(dl).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw2.tween_callback(g.queue_free)
 	pl._after(R_BUILD, _r_boom.bind(pt, r, em, nodes))
 
 func _r_boom(pt: Vector3, r: float, em: float, nodes: Array) -> void:
@@ -342,28 +367,17 @@ func _r_boom(pt: Vector3, r: float, em: float, nodes: Array) -> void:
 	pl.main.sfx.play("awaken", -6.0, 1.3)
 	pl.main.add_shake(0.55)
 	pl.main.hitstop(0.09)
-	# 빛기둥 (넓은 보라 + 가는 흰 심)
-	for spec: Array in [[r * 0.55, Color(VIO.r, VIO.g, VIO.b, 0.55)], [r * 0.2, Color(CORE.r, CORE.g, CORE.b, 0.9)]]:
-		var col := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = float(spec[0]) * 0.6
-		cm.bottom_radius = float(spec[0])
-		cm.height = 12.0
-		cm.radial_segments = 24
-		cm.rings = 1
-		col.mesh = cm
-		col.material_override = _add_mat(spec[1], false)
-		col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		col.position = pt + Vector3(0, 6.0, 0)
-		pl.zone.add_child(col)
-		var tw := col.create_tween().set_parallel(true)
-		tw.tween_property(col, "scale", Vector3(0.05, 1.0, 0.05), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_property(col.material_override, "albedo_color:a", 0.0, 0.45)
-		tw.chain().tween_callback(col.queue_free)
-	pl.main.fx_impact(pt + Vector3(0, 1.0, 0), CORE, 4.5)
-	pl.main.fx_ring(pt, r * 1.15, Color(PALE.r, PALE.g, PALE.b, 0.7), 0.35)
-	pl.main.fx_sparks(pt + Vector3(0, 0.6, 0), Vector3.ZERO, 22, PALE, 9.0, 12.0, 0.6)
-	_seal(pt, r * 0.9, VIO, 1.0)
+	fx.pillar(pt, r * 0.5, 12.0, 0.5)
+	fx.star(pt + Vector3(0, 1.2, 0), r * 2.5, 0.32)
+	fx.star(pt + Vector3(0, 1.2, 0), r * 1.5, 0.22, PALE, false)
+	fx.pool(pt, r * 1.3, 0.85, 0.24, CORE)
+	fx.brush_ring(pt, r * 0.3, r * 1.3, 0.42)
+	fx.ink_splat(pt, r * 1.0, 2.8)
+	fx.seal(pt, r * 0.6, 1.3, 2, 0.8)
+	fx.glyph_bits(pt + Vector3(0, 0.8, 0), 10, r)
+	pl.main.fx_sparks(pt + Vector3(0, 0.6, 0), Vector3.ZERO, 18, PALE, 9.0, 12.0, 0.6)
+	pl.main.fx_sparks(pt + Vector3(0, 0.3, 0), Vector3.ZERO, 12, VIO, 2.6, -4.0, 0.9)   # 피어오르는 불티
+	pl._after(0.26, fx.brush_ring.bind(pt, r * 0.5, r * 1.65, 0.5, PALE, false))
 	if pl.main.has_method("_hit_barrels"):
 		pl.main._hit_barrels(pt, r)
 	var n := 0
@@ -378,17 +392,13 @@ func _r_boom(pt: Vector3, r: float, em: float, nodes: Array) -> void:
 				pl._after(0.1, _pop.bind(m, POP_MULT, Vector3.ZERO, false))
 	if n > 0:
 		pl.gain_orb(0.1 * minf(4.0, float(n)))
-	for nd: Node3D in nodes:
+	for nd: Variant in nodes:
 		if not is_instance_valid(nd):
 			continue
-		var mi := nd as MeshInstance3D
-		var tw := mi.create_tween().set_parallel(true)
-		tw.tween_property(mi.material_override, "albedo_color:a", 0.0, 0.5)
-		if nd.has_meta("rise"):
-			tw.tween_property(nd, "scale", Vector3(0.2, 0.2, 0.2), 0.3)
+		if (nd as Node).has_meta("plate"):
+			fx.plate_pop(nd, 0.32)
 		else:
-			tw.tween_property(nd, "scale", nd.scale * 1.2, 0.5)
-		tw.chain().tween_callback(nd.queue_free)
+			fx.fade(nd, 0.4)
 
 # ───────── 낙인 ─────────
 func mark(m: Monster) -> void:
@@ -397,14 +407,12 @@ func mark(m: Monster) -> void:
 	if marks.has(m):
 		marks[m]["t"] = MARK_SEC
 		return
-	var node := _crystal(0.07, 0.3, 0)
+	var node := fx.plate(0.13, 0.235, 0, 0.3)
 	pl.zone.add_child(node)
 	node.position = _head(m)
-	var glow := Art.flash_quad(Color(VIO.r, VIO.g, VIO.b, 0.5))
-	glow.scale = Vector3(0.9, 0.9, 0.9)
-	node.add_child(glow)
 	marks[m] = {"t": MARK_SEC, "node": node}
-	_seal(m.position, 0.9, VIO, 0.4)
+	fx.stamp(_head(m), 1.0, 0.3, 0)
+	fx.seal(m.position, 0.8, 0.5, 0, 0.8)
 	pl.main.sfx.play("rune_set", -10.0, 1.5)
 
 func _unmark(m: Variant) -> void:
@@ -423,15 +431,18 @@ func _pop(m: Variant, mult: float, dir: Vector3, chain: bool) -> void:
 	if not _alive(m):
 		return
 	var c := _chest(m)
-	_flash(c, CORE, 1.6, 0.25)
-	pl.main.fx_sparks(c, Vector3.ZERO, 10, PALE, 6.0, 10.0, 0.45)
-	_seal(m.position, 1.6, VIO, 0.5)
+	fx.star(c, 2.0, 0.24)
+	fx.stamp(c, 1.3, 0.26, 0)
+	fx.ink_splat(m.position, 1.2, 1.6)
+	fx.brush_ring(m.position, 0.3, 1.7, 0.32)
+	fx.glyph_bits(_head(m), 4, 1.2)
+	pl.main.fx_sparks(c, Vector3.ZERO, 8, PALE, 6.0, 10.0, 0.45)
 	pl.main.deal(m, mult, dir if dir.length() > 0.1 else Vector3(0, 0, 1), 0.0, 4.0)
 	if not chain:
 		return
 	for o: Variant in marks.keys():
 		if _alive(o) and (o as Monster).position.distance_to(m.position) <= SPREAD_R:
-			_link(c, _chest(o), 0.25)
+			fx.link(c, _chest(o), 0.25)
 			pl._after(0.12, _pop.bind(o, mult, _flat((o as Monster).position - m.position).normalized(), true))
 
 # ───────── 날아가는 룬 ─────────
@@ -442,15 +453,13 @@ func _spawn(kind: String, pos: Vector3, dir: Vector3, speed: float, left: float,
 	pl.zone.add_child(node)
 	node.position = pos
 	if kind == "orb":
-		var g := Art.flash_quad(Color(VIO.r, VIO.g, VIO.b, 0.85))
-		g.scale = Vector3.ONE * 1.3
+		var g := Art.flash_quad(Color(VIO.r, VIO.g, VIO.b, 0.8))
+		g.scale = Vector3.ONE * 1.5
 		node.add_child(g)
-		var g2 := Art.flash_quad(Color(CORE.r, CORE.g, CORE.b, 0.9))
-		g2.scale = Vector3.ONE * 0.5
-		node.add_child(g2)
-		var c := _crystal(0.08, 0.34, 0)
+		var c := fx.plate(0.17, 0.3, 0, 0.0)
 		c.set_meta("spin", true)
 		node.add_child(c)
+		fx.add_trail(node, 1.7, 0.5)
 	else:
 		var c := _crystal(0.055 * size * 1.6, 0.5 * size, step % 3)
 		c.rotation = Vector3(PI * 0.5, 0, 0)
@@ -458,6 +467,10 @@ func _spawn(kind: String, pos: Vector3, dir: Vector3, speed: float, left: float,
 		var g := Art.flash_quad(Color(VIO.r, VIO.g, VIO.b, 0.7))
 		g.scale = Vector3.ONE * 0.9 * size
 		node.add_child(g)
+		if kind == "lance":
+			fx.add_trail(node, 2.3 * size, 0.42 * size)
+		else:
+			fx.add_trail(node, 1.1 if step == 2 else 0.8, 0.22 if step == 2 else 0.15, PALE)
 	node.rotation.y = atan2(dir.x, dir.z)
 	bolts.append({"kind": kind, "node": node, "pos": pos, "dir": dir, "speed": speed, "left": left, "tgt": tgt, "mult": mult, "step": step, "hit": [], "pierce": pierce, "tr": 0.0, "size": size, "homing": _alive(tgt)})
 
@@ -508,8 +521,8 @@ func _update_bolts(delta: float) -> void:
 		# 꼬리 빛
 		b["tr"] = float(b["tr"]) - delta
 		if float(b["tr"]) <= 0.0:
-			b["tr"] = 0.03
-			_flash(pos - dir * 0.3, VIO if b["kind"] != "bolt" else PALE, 0.45 * float(b["size"]) * (1.6 if b["kind"] == "orb" else 1.0), 0.18)
+			b["tr"] = 0.05
+			fx.glow(pos - dir * 0.4 + Vector3(randf_range(-0.1, 0.1), randf_range(-0.1, 0.1), randf_range(-0.1, 0.1)), VIO if b["kind"] != "bolt" else PALE, 0.4 * float(b["size"]) * (1.6 if b["kind"] == "orb" else 1.0), 0.22, 0.6)
 		if hit:
 			(b["hit"] as Array).append(hit)
 			_impact(b, hit)
@@ -522,7 +535,7 @@ func _update_bolts(delta: float) -> void:
 			if b["kind"] == "orb":
 				_impact(b, null)
 			else:
-				_flash(pos, VIO, 0.7, 0.15)
+				fx.star(pos, 0.9, 0.16, VIO, false)
 			bolts.erase(b)
 			node.queue_free()
 
@@ -531,21 +544,28 @@ func _impact(b: Dictionary, m: Monster) -> void:
 	var kind: String = b["kind"]
 	if kind == "bolt":
 		var big := int(b["step"]) == 2
-		_flash(_chest(m), PALE, 1.0 if big else 0.7, 0.14)
+		fx.star(_chest(m), 1.5 if big else 0.9, 0.16, PALE, big)
+		if big:
+			fx.stamp(_chest(m), 0.8, 0.26, 1, false)
+			fx.ink_splat(m.position, 0.7, 1.2)
 		pl.main.deal(m, float(b["mult"]), dir, 0.25 if big else 0.0, 4.0 if big else 2.5)
 		pl.gain_orb(0.12 if big else 0.07)
 	elif kind == "lance":
-		_flash(_chest(m), VIO, 1.1, 0.18)
+		fx.star(_chest(m), 1.7, 0.2)
+		fx.ink_splat(m.position + dir * 0.5, 0.9, 1.5)
+		pl.main.fx_sparks(_chest(m), dir, 5, PALE, 7.0, 10.0, 0.35)
 		pl.main.deal(m, float(b["mult"]), dir, 0.0, 3.0)
 		pl.gain_orb(0.06)
 		if marks.has(m):
 			pl._after(0.06, _pop.bind(m, POP_MULT, dir, true))
 	elif kind == "orb":
 		var at: Vector3 = _flat(m.position) if m else _flat(b["pos"])
-		_flash(at + Vector3(0, 1.0, 0), CORE, 1.8, 0.25)
+		fx.burst(at, 2.6, 1.5)
+		fx.seal(at, 1.6, 1.0, 0)
+		fx.stamp(at + Vector3(0, 1.0, 0), 1.3, 0.3, 0, false)
+		fx.glyph_bits(at + Vector3(0, 0.9, 0), 4, 1.3)
 		pl.main.fx_sparks(at + Vector3(0, 0.9, 0), dir, 10, PALE, 7.0, 10.0, 0.45)
 		pl.main.add_shake(0.18)
-		_seal(at, 1.7, VIO, 0.8)
 		if m == null:
 			return
 		var re := marks.has(m)
@@ -553,11 +573,11 @@ func _impact(b: Dictionary, m: Monster) -> void:
 		pl.main.deal(m, float(b["mult"]), dir, 0.0, 4.0)
 		mark(m)
 		pl.gain_orb(0.12)
-		pl.main.fx_ring(m.position, rad, Color(VIO.r, VIO.g, VIO.b, 0.35), 0.45)
+		fx.brush_ring(m.position, rad * 0.3, rad, 0.42, VIO, false)   # 번지는 범위
 		for o: Monster in pl.zone.monsters.duplicate():
 			if o == m or o.dead or o.position.distance_to(m.position) > rad or not _los(m.position, o.position):
 				continue
-			_link(_chest(m), _chest(o), 0.3)
+			fx.link(_chest(m), _chest(o), 0.3)
 			pl._after(0.16, _spread.bind(o, re, float(b["mult"]) * 0.5, _flat(o.position - m.position).normalized()))
 
 func _spread(o: Variant, re: bool, mult: float, dir: Vector3) -> void:
@@ -566,43 +586,100 @@ func _spread(o: Variant, re: bool, mult: float, dir: Vector3) -> void:
 	if re:
 		pl.main.deal(o, mult, dir, 0.0, 2.0)
 	mark(o)
-	_flash(_chest(o), VIO, 0.8, 0.16)
+	fx.star(_chest(o), 1.0, 0.16, VIO, false)
 
-# ───────── 몸 둘레를 도는 황혼의 룬 (D) ─────────
+# ───────── 몸 둘레를 도는 황혼의 룬 (D): 멸·등·영 문양이 새겨진 세로로 긴 육각 조각 ─────────
+const ORBIT_R := 1.15
+func _orbit_pos(i: int) -> Vector3:
+	var an := orbit_ph + i * TAU / 3.0
+	return pl.position + Vector3(cos(an) * ORBIT_R, 1.2, sin(an) * ORBIT_R)
+
 func _update_orbit(delta: float) -> void:
 	var awk := pl.awaken_t > 0.0
 	var n := 3 if awk else int(floor(pl.orbs + 0.0001))
 	var frac := 0.0 if awk else pl.orbs - float(n)
-	orbit_ph += delta * (2.6 if awk else 1.3)
+	orbit_ph += delta * (2.8 if awk else 1.3)
+	var t := Time.get_ticks_msec() * 0.001
 	for i in 3:
-		var nd: Node3D = orbit_nodes[i] if i < orbit_nodes.size() else null
-		if nd == null or not is_instance_valid(nd) or nd.get_parent() != pl.zone:
-			nd = _crystal(0.1, 0.42, i)
+		var e: Dictionary = orbit_nodes[i] if i < orbit_nodes.size() else {}
+		if e.is_empty() or not is_instance_valid(e["node"]) or (e["node"] as Node).get_parent() != pl.zone:
+			var nd := fx.plate(0.2, 0.36, i, 0.2)
 			pl.zone.add_child(nd)
-			var g := Art.flash_quad(Color(VIO.r, VIO.g, VIO.b, 0.4))
-			g.scale = Vector3.ONE * 0.75
-			nd.add_child(g)
+			e = {"node": nd,
+				"shadow": fx.decal(MageFx._radial(), MageFx.rgba(MageFx.INK, 0.5), false, pl.position, 0.75, 0.0, 0.035, -2),
+				"light": fx.decal(MageFx._radial(), MageFx.rgba(VIO, 0.2), true, pl.position, 1.0, 0.0, 0.05, 0)}
 			if i < orbit_nodes.size():
-				orbit_nodes[i] = nd
+				orbit_nodes[i] = e
 			else:
-				orbit_nodes.append(nd)
+				orbit_nodes.append(e)
+		var nd2: Node3D = e["node"]
 		var on := i < n or (i == n and frac > 0.05)
-		nd.visible = on
+		for key: String in ["node", "shadow", "light"]:
+			(e[key] as Node3D).visible = on
 		if not on:
 			continue
 		var an := orbit_ph + i * TAU / 3.0
-		var t := Time.get_ticks_msec() * 0.001
-		nd.position = pl.position + Vector3(cos(an) * 0.95, 1.15 + sin(t * 2.6 + i * 2.1) * 0.05, sin(an) * 0.95)
-		nd.rotation = Vector3(0, -an + PI * 0.5, sin(t * 1.9 + i * 2.4) * 0.08)
+		var p := _orbit_pos(i)
+		nd2.position = p + Vector3(0, sin(t * 2.6 + i * 2.1) * 0.05, 0)
+		# 바깥을 보며 돈다 + 진행 방향으로 살짝 기운다
+		nd2.rotation = Vector3(0, atan2(cos(an), sin(an)), sin(t * 1.9 + i * 2.4) * 0.07)
 		var k := 1.0 if i < n else 0.45 + 0.5 * frac
 		if awk:
-			k *= 1.12
-		nd.scale = Vector3.ONE * k
-	if n > orbit_n and not awk and n > 0:
-		var nd2: Node3D = orbit_nodes[n - 1]
-		_flash(nd2.position, CORE, 1.0, 0.3)
+			k *= 1.15
+		nd2.scale = Vector3.ONE * k
+		(e["shadow"] as Node3D).position = Vector3(p.x, 0.035, p.z)
+		(e["light"] as Node3D).position = Vector3(p.x, 0.05, p.z)
+	if n > orbit_n and not awk and n > 0:   # 룬 하나가 다 찬 순간
+		var pp := _orbit_pos(n - 1)
+		fx.stamp(pp, 1.3, 0.36, n - 1)
+		fx.star(pp, 1.3, 0.2, CORE, false)
 		pl.main.sfx.play("rune_set", -8.0, 1.3)
 	orbit_n = n
+	# 해방 중: 발밑에 마법진이 돈다
+	if awk:
+		if aura == null or not is_instance_valid(aura) or aura.get_parent() != pl.zone:
+			aura = fx.decal(MageFx.tex("circle_b"), Color(1, 1, 1, 0.0), true, pl.position, 4.6, 0.0, 0.055, 0)
+			fx.fade_in(aura, 0.6, 0.3)
+		aura.position = Vector3(pl.position.x, 0.055, pl.position.z)
+		aura.rotation.y += delta * 1.2
+	elif aura != null:
+		if is_instance_valid(aura):
+			fx.fade(aura, 0.5)
+		aura = null
+
+## 룬 1개를 써서 다음 기술을 강화: 마지막 룬이 몸으로 빨려 든다
+func on_empower() -> void:
+	var i := clampi(int(floor(pl.orbs + 0.0001)), 0, 2)   # 이미 1개 줄어든 뒤
+	var from := _orbit_pos(i)
+	var to := pl.position + Vector3(0, 1.2, 0)
+	fx.stamp(from, 1.0, 0.22, i, false)
+	fx.link(from, to, 0.22)
+	fx.star(to, 1.3, 0.2, PALE, false)
+	fx.seal(pl.position, 1.0, 0.6, i, 0.8)
+
+## 룬 3개로 해방: 붓 고리 두 겹 + 가시 별빛 + 빛기둥 + 큰 먹 자국
+func on_awaken() -> void:
+	var p := pl.position
+	for i in 3:
+		fx.link(_orbit_pos(i), p + Vector3(0, 1.2, 0), 0.25)
+	fx.pillar(p, 1.3, 9.0, 0.5)
+	fx.star(p + Vector3(0, 1.1, 0), 6.0, 0.34)
+	fx.brush_ring(p, 0.5, 5.2, 0.55)
+	pl._after(0.12, fx.brush_ring.bind(p, 0.3, 3.4, 0.45, SILVER, false))
+	fx.ink_splat(p, 3.6, 2.6)
+	fx.pool(p, 5.0, 0.6, 0.45)
+	fx.glyph_bits(p + Vector3(0, 1.0, 0), 12, 3.2)
+	for i in 3:
+		fx.stamp(p + Vector3(cos(i * TAU / 3.0 - PI * 0.5) * 1.5, 2.2, sin(i * TAU / 3.0 - PI * 0.5) * 1.5), 1.3, 0.5, i, false)
+	pl.main.fx_sparks(p + Vector3(0, 0.4, 0), Vector3.ZERO, 16, VIO, 3.0, -4.0, 0.9)
+
+## 해방이 끝날 때
+func on_awaken_end() -> void:
+	var p := pl.position
+	fx.star(p + Vector3(0, 1.1, 0), 5.0, 0.3)
+	fx.brush_ring(p, 0.5, 4.8, 0.5)
+	fx.ink_splat(p, 3.0, 2.2)
+	fx.pool(p, 4.5, 0.5, 0.4, CORE)
 
 # ───────── 매 프레임 ─────────
 func update(delta: float) -> void:
@@ -619,7 +696,7 @@ func update(delta: float) -> void:
 		var nd: Node3D = e["node"]
 		if is_instance_valid(nd):
 			nd.position = _head(m) + Vector3(0, sin(t * 4.0) * 0.05, 0)
-			nd.rotation.y = t * 2.0
+			nd.rotation.y = t * 1.6
 			nd.visible = float(e["t"]) > 1.0 or int(t * 8.0) % 2 == 0   # 끝나기 1초 전 깜빡임
 	_update_orbit(delta)
 
@@ -630,99 +707,35 @@ func clear() -> void:
 	bolts.clear()
 	for m: Variant in marks.keys():
 		_unmark(m)
-	for nd: Variant in orbit_nodes:
-		if nd != null and is_instance_valid(nd):
-			(nd as Node).queue_free()
+	for e: Variant in orbit_nodes:
+		if e is Dictionary:
+			for key: String in ["node", "shadow", "light"]:
+				if is_instance_valid(e[key]):
+					(e[key] as Node).queue_free()
 	orbit_nodes.clear()
 	orbit_n = 0
+	if aura != null and is_instance_valid(aura):
+		aura.queue_free()
+	aura = null
 
 # ───────── 그림 도구 ─────────
 func _hand(dir: Vector3) -> Vector3:
 	return pl.position + dir * 0.55 + Vector3(0, 1.25, 0)
 
-## 가산 재질 (depth면 벽·캐릭터에 가려진다)
-func _add_mat(c: Color, depth := true) -> StandardMaterial3D:
-	var m := Art.glow_mat(c)
-	m.no_depth_test = not depth
-	return m
+## 손 앞에 세워지는 육각 룬 진 (날아갈 쪽을 본다)
+func _hand_seal(pos: Vector3, dir: Vector3, size: float, dur: float, kind: int) -> void:
+	var mi := MageFx._mi(MageFx._quad(), MageFx.mat(MageFx.tex("seal_%d" % kind), Color(1, 1, 1, 1), true, false, 2))
+	mi.position = pos
+	mi.rotation.y = atan2(dir.x, dir.z)
+	mi.scale = Vector3.ONE * size * 0.4
+	pl.zone.add_child(mi)
+	fx.grow(mi, Vector3(size, size, 1), dur * 0.45, true)
+	mi.create_tween().tween_property(mi, "rotation:z", 0.7, dur)
+	fx.fade(mi, dur * 0.5, dur * 0.5)
 
-func _mesh(mesh: Mesh, m: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return mi
-
-## 잠깐 번쩍이는 빛
-func _flash(pos: Vector3, c: Color, size: float, dur: float) -> void:
-	if pl.zone == null:
-		return
-	var q := Art.flash_quad(Color(c.r, c.g, c.b, 0.85))
-	q.position = pos
-	q.scale = Vector3.ONE * size
-	pl.zone.add_child(q)
-	var tw := q.create_tween().set_parallel(true)
-	tw.tween_property(q, "scale", Vector3.ONE * size * 0.25, dur)
-	tw.tween_property(q.material_override, "albedo_color:a", 0.0, dur)
-	tw.chain().tween_callback(q.queue_free)
-
-## 바닥에 찍히는 육각 인장 (육각 고리 2겹 + 원)
-func _seal(pos: Vector3, r: float, c: Color, dur: float) -> void:
-	if pl.zone == null:
-		return
-	for s: Array in [[r, 0.09, 6, 0.0], [r * 0.7, 0.06, 6, PI / 6.0], [r * 1.1, 0.04, 40, 0.0]]:
-		var mi := _mesh(_ring_mesh(float(s[0]), float(s[1]), int(s[2])), _add_mat(Color(c.r, c.g, c.b, 0.85)))
-		mi.position = _flat(pos) + Vector3(0, 0.06, 0)
-		mi.rotation.y = float(s[3])
-		mi.scale = Vector3(0.6, 1, 0.6)
-		pl.zone.add_child(mi)
-		var tw := mi.create_tween().set_parallel(true)
-		tw.tween_property(mi, "scale", Vector3(1, 1, 1), dur * 0.4).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw.tween_property(mi, "rotation:y", float(s[3]) + 0.6, dur)
-		tw.tween_property(mi.material_override, "albedo_color:a", 0.0, dur).set_delay(dur * 0.3)
-		tw.chain().tween_callback(mi.queue_free)
-
-## 공간 균열 자국: 지나간 길을 따라 찢어진 빛 띠
-func _tear(a: Vector3, b: Vector3, wid: float) -> void:
-	var d := _flat(b - a)
-	var len := d.length()
-	if len < 0.2:
-		return
-	for spec: Array in [[wid * 0.9, Color(DEEP.r, DEEP.g, DEEP.b, 0.75), 0.05], [wid * 0.28, Color(CORE.r, CORE.g, CORE.b, 0.95), 0.07]]:
-		var bx := Art.box(Vector3(float(spec[0]), 0.02, len), spec[1], 3.0)
-		bx.material_override = _add_mat(spec[1])
-		bx.position = _flat(a + b) * 0.5 + Vector3(0, float(spec[2]), 0)
-		bx.rotation.y = atan2(d.x, d.z)
-		pl.zone.add_child(bx)
-		var tw := bx.create_tween().set_parallel(true)
-		tw.tween_property(bx, "scale", Vector3(0.1, 1, 1), 0.6).set_delay(0.15)
-		tw.tween_property(bx.material_override, "albedo_color:a", 0.0, 0.6).set_delay(0.15)
-		tw.chain().tween_callback(bx.queue_free)
-	var steps := int(len / 0.8)
-	for k in steps:
-		var p := a + d * (float(k) + 0.5) / float(steps)
-		_flash(p + Vector3(randf_range(-0.2, 0.2), randf_range(0.3, 1.3), randf_range(-0.2, 0.2)), VIO, randf_range(0.5, 0.9), 0.3)
-
-## 두 점을 잇는 룬 줄기 (낙인 번짐·연쇄)
-func _link(a: Vector3, b: Vector3, dur: float) -> void:
-	var d := b - a
-	var len := d.length()
-	if len < 0.1 or pl.zone == null or absf(d.y / len) > 0.97:
-		return
-	var bx := Art.box(Vector3(0.07, 0.07, len), VIO, 3.0)
-	bx.material_override = _add_mat(Color(PALE.r, PALE.g, PALE.b, 0.9), false)
-	bx.position = (a + b) * 0.5
-	pl.zone.add_child(bx)
-	bx.look_at(b, Vector3.UP)
-	var tw := bx.create_tween().set_parallel(true)
-	tw.tween_property(bx.material_override, "albedo_color:a", 0.0, dur)
-	tw.tween_property(bx, "scale", Vector3(0.2, 0.2, 1), dur)
-	tw.chain().tween_callback(bx.queue_free)
-
-## 세로로 긴 육각 룬 조각 (위아래가 뾰족한 육각 결정). kind 0 멸 · 1 등 · 2 영 (문양은 2단계에서 새김)
+## 날아가는 룬 파편 (위아래가 뾰족한 긴 육각 결정)
 func _crystal(r: float, h: float, _kind: int) -> MeshInstance3D:
-	var mi := _mesh(crystal_mesh(r, h), _crystal_mat())
-	return mi
+	return MageFx._mi(crystal_mesh(r, h), _crystal_mat())
 
 static var _cmat: StandardMaterial3D
 static func _crystal_mat() -> StandardMaterial3D:
@@ -733,7 +746,7 @@ static func _crystal_mat() -> StandardMaterial3D:
 		_cmat.roughness = 0.3
 		_cmat.emission_enabled = true
 		_cmat.emission = VIO
-		_cmat.emission_energy_multiplier = 0.55
+		_cmat.emission_energy_multiplier = 0.9
 		_cmat.rim_enabled = true
 		_cmat.rim = 0.8
 		_cmat.rim_tint = 0.2
@@ -777,27 +790,4 @@ static func crystal_mesh(r: float, h: float) -> ArrayMesh:
 			st.add_vertex(p)
 	var mesh := st.commit()
 	_cmesh[key] = mesh
-	return mesh
-
-## 바닥 고리 (segs 6이면 육각 고리)
-static var _rmesh: Dictionary = {}
-static func _ring_mesh(r_out: float, width: float, segs: int) -> ArrayMesh:
-	var key := "%.2f|%.2f|%d" % [r_out, width, segs]
-	if _rmesh.has(key):
-		return _rmesh[key]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var r_in := maxf(0.0, r_out - width)
-	for k in segs:
-		var a0 := k * TAU / float(segs)
-		var a1 := (k + 1) * TAU / float(segs)
-		var o0 := Vector3(sin(a0) * r_out, 0, cos(a0) * r_out)
-		var o1 := Vector3(sin(a1) * r_out, 0, cos(a1) * r_out)
-		var i0 := Vector3(sin(a0) * r_in, 0, cos(a0) * r_in)
-		var i1 := Vector3(sin(a1) * r_in, 0, cos(a1) * r_in)
-		for p: Vector3 in [i0, o1, o0, i0, i1, o1]:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(p)
-	var mesh := st.commit()
-	_rmesh[key] = mesh
 	return mesh

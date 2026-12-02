@@ -5892,7 +5892,7 @@ func _magetest() -> void:
 	zone.monsters.clear()
 	var c := player.position
 	var dummies: Array = []
-	var spots := [Vector3(5.0, 0, -1.0), Vector3(6.2, 0, 0.8), Vector3(5.6, 0, 2.2), Vector3(7.4, 0, -0.4), Vector3(-3.5, 0, 3.0)]
+	var spots := [Vector3(2.4, 0, -2.8), Vector3(3.5, 0, -2.2), Vector3(2.9, 0, -3.8), Vector3(4.1, 0, -3.4), Vector3(-4.5, 0, 4.0)]
 	for sp: Vector3 in spots:
 		var m := spawn_monster("skeleton", 3, c + sp, false)
 		m.max_hp = 99999.0
@@ -5959,7 +5959,7 @@ func _magetest() -> void:
 	for m: Monster in dummies:
 		wm.call(m)
 	h0 = hp_sum.call()
-	aim_at.call(c + Vector3(6.0, 0, 0.5))
+	aim_at.call(c + Vector3(3.2, 0, -3.1))
 	player.lock_t = 0.0
 	player.skill_cd[3] = 0.0
 	player._use_skill(3)
@@ -6002,8 +6002,8 @@ func _magetest() -> void:
 	player.orbs = 2.4
 	await _wait(0.4)
 	var vis_n := 0
-	for nd: Variant in player.kit.orbit_nodes:
-		if is_instance_valid(nd) and (nd as Node3D).visible:
+	for e: Variant in player.kit.orbit_nodes:
+		if e is Dictionary and is_instance_valid(e["node"]) and (e["node"] as Node3D).visible:
 			vis_n += 1
 	print("T orbit orbs=2.4 visible=", vis_n)
 	if shots:
@@ -6011,12 +6011,23 @@ func _magetest() -> void:
 			m.position = m.position + Vector3(0, 0, 30)
 		await _wait(0.3)
 		await _shot("mage_orbit")
-	player.orbs = 3.0
+	player.orbs = 1.3
 	player._try_awaken()
-	await _wait(0.4)
-	print("T awaken=", snappedf(player.awaken_t, 0.1), " orbs=", player.orbs)
+	await _wait(0.07)
+	if shots:
+		await _shot("mage_empower")
+	print("T empower=", player.empower, " orbs=", snappedf(player.orbs, 0.01))
+	player.empower = false
+	player.orbs = 3.0
+	await _wait(0.5)
+	player._try_awaken()
+	await _wait(0.1)
 	if shots:
 		await _shot("mage_awaken")
+	await _wait(0.5)
+	print("T awaken=", snappedf(player.awaken_t, 0.1), " orbs=", player.orbs)
+	if shots:
+		await _shot("mage_awaken2")
 	# 자동 사냥: 멀리서 쏘고, 붙으면 균열로 빠진다
 	player.awaken_t = 0.0
 	player.orbs = 0.0
