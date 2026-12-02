@@ -2013,9 +2013,9 @@ var _bag_sc: ScrollContainer = null
 var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
 
 ## (12-02 16:15 팀장님) 가방 그림 통일: 낀 가방에 따라 겉 그림이 바뀌지 않는다. 틀 크기도 고정
-## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (1063×1337, 절반 크기로 그림 · 황혼·영혼 컨셉)
-const BAG_U_SIZE := Vector2(531.5, 668.5)
-const BAG_U_IN := Rect2(119.0, 206.0, 284.0, 293.0)   # 그림 속 어두운 안쪽
+## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (699×969, 내용물에 맞춘 날씬한 가방, 절반 크기로 그림 · 황혼·영혼 컨셉)
+const BAG_U_SIZE := Vector2(349.5, 484.5)
+const BAG_U_IN := Rect2(31.5, 123.5, 284.0, 274.5)   # 그림 속 어두운 안쪽
 const BAG_U_ROWS := 5
 func _bag_frame(dims: Vector2i) -> Control:
 	var utex := Art.tex("ui/inv_bag")
@@ -2939,15 +2939,9 @@ func _leather_tag(text: String, w := 150.0, strong := "") -> Control:
 
 ## 장비 칸을 꿰맨 가죽 주머니로 (등급 색 테두리는 안쪽에 얇게)
 func _leather_slot(b: Button, it: Dictionary) -> void:
-	var pk := Art.tex("ui/inv_pocket")
-	if pk == null:
-		return
+	# (12-02 17:13 팀장님) 박음질 테두리 없이: 가죽이 살짝 눌린 어두운 자리만
 	for stn: String in ["normal", "hover", "pressed", "disabled"]:
-		var st := StyleBoxTexture.new()
-		st.texture = pk
-		if stn == "hover":
-			st.modulate_color = Color(1.2, 1.15, 1.05)
-		b.add_theme_stylebox_override(stn, st)
+		b.add_theme_stylebox_override(stn, _box(Color(0.05, 0.035, 0.08, 0.62 if stn == "hover" else 0.46), 7, Color(0, 0, 0, 0), 0))
 	b.add_theme_color_override("font_disabled_color", C_LEATHER_DIM)
 	b.add_theme_color_override("font_color", C_LEATHER_DIM)
 	if it.is_empty():
@@ -2967,25 +2961,50 @@ func _leather_slot(b: Button, it: Dictionary) -> void:
 
 var inv_recipes := false   # 조합표를 보는 중인가 (가죽 판 위에 덮어 보여 준다)
 
-## 영혼의 글씨: 레이저로 지져 새긴 듯 그을린 글씨 + 남은 열기의 은은한 불빛 (12-02 팀장님)
-## glow_k: 불빛 세기 (전투력 줄은 크게, 나머지는 약하게). motes: 글씨에서 빛 알갱이가 천천히 피어오름
+## 영혼의 글씨 (12-02 17:13 팀장님): 레이저로 가죽을 지져 판 「탄 홈」 안에서 영혼의 빛이 새어 나온다. 글자 테두리 선은 없다
+## 글자마다 두 겹: 아래 = 굵은 글자를 까맣게 (탄 홈 + 둘레 그을음), 위 = 같은 글자를 가는 굵기로 밝게 (홈 속의 빛)
+## glow_k: 번지는 불빛 세기. motes: 빛 알갱이가 천천히 피어오름
 static var _soul_glow_tex: GradientTexture2D = null
-func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_override("font", font_b)
-	l.add_theme_font_size_override("font_size", fsize)
-	# (12-02 17:09 팀장님) 레이저로 가죽을 지져 새긴 느낌: 글자 속은 아직 식지 않은 영혼빛,
-	# 글자 가장자리는 까맣게 탄 테, 그 둘레 가죽은 넓게 그을린 자국
-	l.add_theme_color_override("font_color", Color(0.075, 0.05, 0.1))                 # 까맣게 탄 홈
-	l.add_theme_color_override("font_outline_color", Color(0.68, 0.58, 1.0, 0.85))    # 홈 가장자리에 남은 영혼빛 불씨
-	l.add_theme_constant_override("outline_size", 3 if fsize >= 24 else 2)
-	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.025, 0.05, 0.42))   # 둘레 가죽이 그을린 자국
-	l.add_theme_constant_override("shadow_outline_size", maxi(12, fsize * 4 / 5))
-	l.add_theme_constant_override("shadow_offset_x", 0)
-	l.add_theme_constant_override("shadow_offset_y", 0)
-	# 글씨 뒤로 번지는 부드러운 불빛 (더하기 섞기라 가죽이 그 자리만 밝아진다)
+func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in text.length():
+		var ch := text[i]
+		var w := font_b.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
+		var hgt := font_b.get_height(fsize)
+		var cell := Control.new()
+		cell.custom_minimum_size = Vector2(w, hgt)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(cell)
+		if ch == " ":
+			continue
+		var burn := Label.new()
+		burn.text = ch
+		burn.add_theme_font_override("font", font_b)
+		burn.add_theme_font_size_override("font_size", fsize)
+		burn.add_theme_color_override("font_color", Color(0.05, 0.03, 0.07))
+		burn.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.07, 0.9))   # 홈을 글자보다 조금 넓게 판다
+		burn.add_theme_constant_override("outline_size", 4 if fsize >= 24 else 3)
+		burn.add_theme_color_override("font_shadow_color", Color(0.04, 0.025, 0.05, 0.3))   # 둘레 가죽의 옅은 그을음
+		burn.add_theme_constant_override("shadow_outline_size", maxi(8, fsize / 2))
+		burn.add_theme_constant_override("shadow_offset_x", 0)
+		burn.add_theme_constant_override("shadow_offset_y", 0)
+		burn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		burn.size = Vector2(w, hgt)
+		burn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_child(burn)
+		var lit := Label.new()
+		lit.text = ch
+		lit.add_theme_font_override("font", font)
+		lit.add_theme_font_size_override("font_size", fsize)
+		lit.add_theme_color_override("font_color", Color(0.82, 0.79, 1.0))
+		lit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lit.size = Vector2(w, hgt)
+		lit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_child(lit)
+	# 홈에서 번져 나오는 부드러운 불빛 (더하기 섞기)
 	if _soul_glow_tex == null:
 		var g := Gradient.new()
 		g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
@@ -2997,23 +3016,27 @@ func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Labe
 		_soul_glow_tex.fill_to = Vector2(1.0, 0.5)
 		_soul_glow_tex.width = 128
 		_soul_glow_tex.height = 128
+	var tw_all := font_b.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
 	var glow := TextureRect.new()
 	glow.texture = _soul_glow_tex
 	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	glow.stretch_mode = TextureRect.STRETCH_SCALE
-	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	glow.offset_left = -float(fsize) * 1.5
-	glow.offset_right = float(fsize) * 1.5
-	glow.offset_top = -float(fsize) * 0.75
-	glow.offset_bottom = float(fsize) * 0.75
 	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var gm := CanvasItemMaterial.new()
 	gm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	glow.material = gm
-	glow_k *= 0.45   # 불빛은 타고 남은 잔열 정도로만
+	glow_k *= 0.7
 	glow.modulate = Color(1, 1, 1, glow_k)
-	l.add_child(glow)
-	# 불빛이 숨 쉬듯 천천히 밝아졌다 잦아든다 (글자는 또렷한 채로)
+	var hgt_all := font_b.get_height(fsize)
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(tw_all.x, hgt_all)
+	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.size = Vector2(tw_all.x + float(fsize) * 3.0, hgt_all + float(fsize) * 1.5)
+	glow.position = Vector2(tw_all.x, hgt_all) * 0.5 - glow.size * 0.5
+	box.add_child(glow)
+	row.size = Vector2(tw_all.x, hgt_all)
+	box.add_child(row)
 	var tw := glow.create_tween().set_loops()
 	tw.tween_property(glow, "modulate:a", glow_k * 0.5, 1.9).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(glow, "modulate:a", glow_k, 1.9).set_trans(Tween.TRANS_SINE)
@@ -3023,6 +3046,7 @@ func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Labe
 		ps.lifetime = 2.4
 		ps.preprocess = 2.4
 		ps.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		ps.emission_rect_extents = Vector2(tw_all.x * 0.42, 3.0)
 		ps.direction = Vector2(0, -1)
 		ps.spread = 18.0
 		ps.gravity = Vector2(0, -6)
@@ -3035,12 +3059,9 @@ func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Labe
 		pg.colors = PackedColorArray([Color(0.75, 0.72, 1.0, 0.0), Color(0.78, 0.75, 1.0, 0.75), Color(0.6, 0.55, 1.0, 0.0)])
 		ps.color_ramp = pg
 		ps.material = gm
-		l.add_child(ps)
-		(func() -> void:
-			if is_instance_valid(l) and is_instance_valid(ps):
-				ps.position = Vector2(l.size.x * 0.5, l.size.y * 0.45)
-				ps.emission_rect_extents = Vector2(l.size.x * 0.42, 3.0)).call_deferred()
-	return l
+		ps.position = Vector2(tw_all.x, hgt_all) * 0.5
+		box.add_child(ps)
+	return box
 
 func _show_inv_b() -> void:
 	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
@@ -3267,7 +3288,7 @@ func _show_inv_b() -> void:
 	rc.add_child(hold)
 	hold.add_child(_bag_frame(dims))
 	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, dims.x * dims.y])
-	tg1.position = Vector2(-44, 250)
+	tg1.position = Vector2(-52, 44)
 	tg1.rotation = deg_to_rad(-7.0)
 	hold.add_child(tg1)
 	var xb := _btn("✕", close_modal, 40)
@@ -3280,18 +3301,18 @@ func _show_inv_b() -> void:
 	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
 	hold.add_child(xb)
 	# 골드·물약: 가방 앞 놋쇠 판에 새긴 글씨
-	for pl: Array in [["골드", str(int(Game.p["gold"])), 107.0], ["물약", str(int(Game.p["potions"])), 309.0]]:
+	for pl: Array in [["골드", str(int(Game.p["gold"])), 53.0], ["물약", str(int(Game.p["potions"])), 212.0]]:
 		var pl_l := Label.new()
 		pl_l.text = "%s  %s" % [String(pl[0]), String(pl[1])]
 		pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pl_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pl_l.add_theme_font_override("font", font_b)
-		pl_l.add_theme_font_size_override("font_size", 13)
+		pl_l.add_theme_font_size_override("font_size", 12)
 		pl_l.add_theme_color_override("font_color", Color(0.93, 0.9, 1.0))
 		pl_l.add_theme_color_override("font_outline_color", Color(0.1, 0.07, 0.14, 0.8))
 		pl_l.add_theme_constant_override("outline_size", 3)
-		pl_l.position = Vector2(float(pl[2]), 553.0)
-		pl_l.size = Vector2(112, 30)
+		pl_l.position = Vector2(float(pl[2]), 415.0)
+		pl_l.size = Vector2(84, 30)
 		pl_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hold.add_child(pl_l)
 	var foot := _inv_foot(eq, in_home)
@@ -3306,10 +3327,7 @@ func _show_inv_b() -> void:
 				(fb0 as Button).custom_minimum_size.y = 42
 	else:
 		foot.custom_minimum_size = Vector2(BAG_FRAME_W, 0)
-	# 가방 그림이 커서, 단추는 가방 아래 끝(끈 자리)에 겹쳐 놓는다
-	hold.add_child(foot)
-	foot.position = Vector2(0, BAG_U_SIZE.y - 50.0)
-	foot.size = Vector2(BAG_U_SIZE.x, 50)
+	rc.add_child(foot)
 	_open_modal(pc, "inventory")
 	# 어두운 막은 창 바로 뒤에, 화면 전체로. 창이 닫히면 함께 사라진다
 	add_child(shade)
