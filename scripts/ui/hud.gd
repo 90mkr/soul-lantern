@@ -2967,7 +2967,7 @@ func _leather_slot(b: Button, it: Dictionary) -> void:
 
 var inv_recipes := false   # 조합표를 보는 중인가 (가죽 판 위에 덮어 보여 준다)
 
-## 영혼의 글씨: 글씨 자체에서 은은한 불빛이 번져 나온다 (12-02 17:07 팀장님)
+## 영혼의 글씨: 레이저로 지져 새긴 듯 그을린 글씨 + 남은 열기의 은은한 불빛 (12-02 팀장님)
 ## glow_k: 불빛 세기 (전투력 줄은 크게, 나머지는 약하게). motes: 글씨에서 빛 알갱이가 천천히 피어오름
 static var _soul_glow_tex: GradientTexture2D = null
 func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Label:
@@ -2976,12 +2976,13 @@ func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Labe
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.add_theme_font_override("font", font_b)
 	l.add_theme_font_size_override("font_size", fsize)
-	l.add_theme_color_override("font_color", Color(0.93, 0.94, 1.0))
-	# 글자 둘레의 가까운 빛 (얇고 진하게) + 조금 먼 빛 (넓고 옅게)
-	l.add_theme_color_override("font_outline_color", Color(0.5, 0.45, 1.0, 0.4))
-	l.add_theme_constant_override("outline_size", maxi(5, fsize / 4))
-	l.add_theme_color_override("font_shadow_color", Color(0.45, 0.4, 1.0, 0.22))
-	l.add_theme_constant_override("shadow_outline_size", maxi(12, fsize * 3 / 4))
+	# (12-02 17:09 팀장님) 레이저로 가죽을 지져 새긴 느낌: 글자 속은 아직 식지 않은 영혼빛,
+	# 글자 가장자리는 까맣게 탄 테, 그 둘레 가죽은 넓게 그을린 자국
+	l.add_theme_color_override("font_color", Color(0.075, 0.05, 0.1))                 # 까맣게 탄 홈
+	l.add_theme_color_override("font_outline_color", Color(0.68, 0.58, 1.0, 0.85))    # 홈 가장자리에 남은 영혼빛 불씨
+	l.add_theme_constant_override("outline_size", 3 if fsize >= 24 else 2)
+	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.025, 0.05, 0.42))   # 둘레 가죽이 그을린 자국
+	l.add_theme_constant_override("shadow_outline_size", maxi(12, fsize * 4 / 5))
 	l.add_theme_constant_override("shadow_offset_x", 0)
 	l.add_theme_constant_override("shadow_offset_y", 0)
 	# 글씨 뒤로 번지는 부드러운 불빛 (더하기 섞기라 가죽이 그 자리만 밝아진다)
@@ -3005,11 +3006,11 @@ func _soul_text(text: String, fsize: int, glow_k := 0.6, motes := false) -> Labe
 	glow.offset_right = float(fsize) * 1.5
 	glow.offset_top = -float(fsize) * 0.75
 	glow.offset_bottom = float(fsize) * 0.75
-	glow.show_behind_parent = true
 	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var gm := CanvasItemMaterial.new()
 	gm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	glow.material = gm
+	glow_k *= 0.45   # 불빛은 타고 남은 잔열 정도로만
 	glow.modulate = Color(1, 1, 1, glow_k)
 	l.add_child(glow)
 	# 불빛이 숨 쉬듯 천천히 밝아졌다 잦아든다 (글자는 또렷한 채로)
