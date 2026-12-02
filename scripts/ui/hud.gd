@@ -1612,6 +1612,8 @@ func _shop_sell_open() -> void:
 	close_modal()
 	inv_mode = "sell"
 	inv_stash = true
+	inv_eq = false    # 팔기 창의 ✕는 창을 닫는다
+	inv_bag = true
 	sel_uid = -1
 	_show_inv()
 
@@ -2722,11 +2724,15 @@ func show_loot(items: Array, tier := 0) -> void:
 func _show_inv() -> void:
 	if main.player == null:
 		return
+	inv_pos = _pos_sell if inv_mode == "sell" else _pos_main   # 팔기 창은 창 자리를 따로 기억 (판매대와 겹치지 않게)
 	if inv_mode == "char":
 		_show_inv_b()
 		return
 	if inv_mode == "loot" and Art.tex("ui/inv_loot") != null:
 		_show_loot_b()
+		return
+	if inv_mode == "sell" and Art.tex(SELL_TEX) != null:
+		_show_sell_b()   # (12-02 19:06) 팔기 창도 검은 창 없이: 창고 궤짝 + 가방 + 나무 판매대
 		return
 	if inv_mode == "stash" and Art.tex(STASH_TEX) != null:
 		_show_stash_b()   # (12-02 18:07) 창고도 검은 창 없이 궤짝 그림 + 가방 그림
@@ -3123,7 +3129,9 @@ func _inv_close(k: String) -> void:
 		close_modal()
 
 ## 창이 뜨는 자리. 처음엔 장비 창 왼쪽·가방 창 오른쪽(둘을 나란히 놓고 가운데 맞춘 자리), 끌어 옮겼으면 그 자리 (이번 실행 동안만 기억)
-var inv_pos := {}
+var _pos_main := {}
+var _pos_sell := {}
+var inv_pos := _pos_main
 var inv_top := "bag"   # 마지막에 잡은 창이 위에 온다
 var _win_drag := {}
 func _win_size(k: String) -> Vector2:
@@ -3131,6 +3139,8 @@ func _win_size(k: String) -> Vector2:
 		return _stash_win_size()
 	if k == "loot":
 		return LOOT_FRAME["size"]
+	if k == "sell":
+		return SELL_SIZE
 	return INV_ROLL if k == "eq" else BAG_U_SIZE
 func _win_pos(k: String) -> Vector2:
 	if pc_mode and inv_pos.has(k):
@@ -5584,4 +5594,167 @@ func _loot_frame() -> Control:
 	box.add_child(tb)
 	# 뚜껑을 잡고 끌면 창이 움직인다 (PC만)
 	_win_grip(box, "loot", Rect2(0, 0, fsize.x, fin.position.y - 6.0))
+	return box
+
+# ───────── 상인에게 팔기 창 = 창고 궤짝 + 가방 + 나무 판매대 (12-02 19:06 팀장님 「가방 열고 장비 팔기 인터페이스도 만들어야지」) ─────────
+## 검은 창·제목 줄 없이 그림 틀 셋. 마을: 창고 궤짝(5줄 보임) + 가방 + 아래 판매대 / 미궁 떠돌이 상인: 가방 + 판매대 (창고는 못 씀)
+## 판매대 그림 ui/inv_sell (1889×396, 2배 크기 · 칸 108). 안쪽 빈 자리 (74, 118) 1740×222 = 16칸×2줄. 위 널빤지(높이 59)에 이름·안내·단추
+const SELL_TEX := "ui/inv_sell"
+const SELL_SIZE := Vector2(944.5, 198.0)
+const SELL_IN := Rect2(37.0, 59.0, 870.0, 111.0)
+const SELL_RAIL_H := 59.0
+const SELL_STASH_ROWS := 5      # 팔기 창에서 창고는 5줄만 보인다 (아래 판매대 자리)
+const C_WOOD_TXT := Color(0.97, 0.91, 0.78)   # 나무 위 글자 (창고 이름판 글자와 같은 밝은 빛)
+const C_WOOD_DIM := Color(0.86, 0.76, 0.6)
+
+func _show_sell_b() -> void:
+	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
+	var eq: Dictionary = Game.p["equip"]
+	var with_stash: bool = not Game.in_raid()
+	var pc := Control.new()
+	pc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.set_meta("free_layout", true)
+	var tw := _sell_frame()
+	var bw := _inv_bagwin(eq, in_home)
+	var sw: Control = _stash_frame(Game._dims("stash"), SELL_STASH_ROWS) if with_stash else null
+	# 처음 자리: 위에 창고·가방 나란히(아래를 맞춤), 그 밑에 판매대. 화면 가운데
+	var gap := 8.0
+	var y0 := maxf(4.0, (size.y - (BAG_U_SIZE.y + gap + SELL_SIZE.y)) * 0.5)
+	var cx := size.x * 0.5
+	var tp := Vector2(cx - SELL_SIZE.x * 0.5, y0 + BAG_U_SIZE.y + gap).round()
+	var bp := Vector2(cx - BAG_U_SIZE.x * 0.5, y0).round()
+	var sp := Vector2.ZERO
+	if with_stash:
+		var roww := sw.size.x + 22.0 + BAG_U_SIZE.x
+		sp = Vector2(cx - roww * 0.5, y0 + BAG_U_SIZE.y - sw.size.y).round()
+		bp = Vector2(cx - roww * 0.5 + sw.size.x + 22.0, y0).round()
+	if pc_mode:
+		if inv_pos.has("sell"):
+			tp = _win_clamp(inv_pos["sell"], "sell")
+		if inv_pos.has("bag"):
+			bp = _win_clamp(inv_pos["bag"], "bag")
+		if with_stash and inv_pos.has("stash"):
+			sp = _win_clamp(inv_pos["stash"], "stash")
+	tw.position = tp
+	bw.position = bp
+	var wins := {"sell": tw, "bag": bw}
+	pc.add_child(tw)
+	if with_stash:
+		sw.position = sp
+		pc.add_child(sw)
+		wins["stash"] = sw
+	pc.add_child(bw)
+	if wins.has(inv_top):
+		pc.move_child(wins[inv_top], -1)   # 마지막에 잡은 창이 위
+	# 터치 화면: 고른 물건의 단추 줄은 화면 위 가운데 (아래는 판매대 자리)
+	var foot: Control = null
+	if not pc_mode and bw.get_child_count() > 0 and bw.get_child(bw.get_child_count() - 1) is PanelContainer:
+		foot = bw.get_child(bw.get_child_count() - 1)
+		bw.remove_child(foot)
+		foot.custom_minimum_size = Vector2.ZERO
+		pc.add_child(foot)
+	_open_modal(pc, "inventory")
+	if not pc_mode:
+		var shade := ColorRect.new()
+		shade.color = Color(0.03, 0.025, 0.07, 0.62)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(shade)
+		move_child(shade, pc.get_index())
+		pc.tree_exited.connect(shade.queue_free)
+		if foot != null:
+			(func() -> void:
+				if is_instance_valid(foot):
+					foot.reset_size()
+					foot.position = Vector2((size.x - foot.size.x) * 0.5, 6.0).round()).call_deferred()
+
+## 놋쇠 단추: 창마다 가장 중요한 단추 하나에만
+func _brass_btn(text: String, fn: Callable, h := 34.0) -> Button:
+	var b := _btn(text, fn, 0)
+	b.custom_minimum_size = Vector2(0, h)
+	b.add_theme_font_override("font", font_b)
+	b.add_theme_font_size_override("font_size", 14)
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		var bg := Color(0.8, 0.62, 0.28)
+		if stn == "hover":
+			bg = Color(0.9, 0.72, 0.36)
+		elif stn == "pressed":
+			bg = Color(0.7, 0.53, 0.22)
+		elif stn == "disabled":
+			bg = Color(0.4, 0.32, 0.2, 0.85)
+		b.add_theme_stylebox_override(stn, _box(bg, 6, Color(0.4, 0.27, 0.09), 12))
+	b.add_theme_color_override("font_color", C_BRASS_TXT)
+	b.add_theme_color_override("font_hover_color", C_BRASS_TXT)
+	b.add_theme_color_override("font_pressed_color", C_BRASS_TXT)
+	b.add_theme_color_override("font_disabled_color", Color(0.22, 0.17, 0.1))
+	return b
+
+func _sell_frame() -> Control:
+	var box := Control.new()
+	box.custom_minimum_size = SELL_SIZE
+	box.size = SELL_SIZE
+	box.add_child(_tex_rect(SELL_TEX, SELL_SIZE))
+	var dims: Vector2i = Game._dims("sell")
+	var gc := _grid_canvas("sell")
+	gc.position = (SELL_IN.position + (SELL_IN.size - Vector2(dims.x * CELL, dims.y * CELL)) * 0.5).round()
+	box.add_child(gc)
+	if Game.sell_items.is_empty():
+		var em := Label.new()
+		em.text = "팔 물건을 여기에 끌어다 놓으세요  ·  우클릭으로도 올라갑니다" if pc_mode else "팔 물건을 두 번 눌러 여기에 올리세요"
+		em.add_theme_font_size_override("font_size", 15)
+		em.add_theme_color_override("font_color", Color(0.6, 0.55, 0.47))
+		em.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		em.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		em.position = SELL_IN.position
+		em.size = SELL_IN.size
+		em.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(em)
+	# 위 널빤지를 잡고 끌면 창이 움직인다 (PC만). 단추는 그 위에 얹는다
+	_win_grip(box, "sell", Rect2(0, 0, SELL_SIZE.x, SELL_RAIL_H - 2.0))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	hb.position = Vector2(60, 12)
+	hb.size = Vector2(SELL_SIZE.x - 120.0, 34)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(hb)
+	var t1 := Label.new()
+	t1.text = "판매대"
+	t1.add_theme_font_override("font", font_b)
+	t1.add_theme_font_size_override("font_size", 17)
+	t1.add_theme_color_override("font_color", C_WOOD_TXT)
+	t1.add_theme_color_override("font_shadow_color", Color(0.1, 0.05, 0.02, 0.8))
+	t1.add_theme_constant_override("shadow_offset_x", 0)
+	t1.add_theme_constant_override("shadow_offset_y", 1)
+	t1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(t1)
+	var t2 := Label.new()
+	t2.text = "판 돈은 바로 금고로 · 쓰러져도 남습니다" if Game.in_raid() else "닫으면 가방으로 돌아갑니다"
+	t2.add_theme_font_size_override("font_size", 12)
+	t2.add_theme_color_override("font_color", C_WOOD_DIM)
+	t2.add_theme_color_override("font_shadow_color", Color(0.1, 0.05, 0.02, 0.7))
+	t2.add_theme_constant_override("shadow_offset_x", 0)
+	t2.add_theme_constant_override("shadow_offset_y", 1)
+	t2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t2.clip_text = true
+	t2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(t2)
+	var where := "가방의" if Game.in_raid() else "가방과 창고의"
+	var vt := Game.valuables_total()
+	var vbtn := _leather_btn("귀중품 일괄 판매  +%d" % vt, _sell_valuables, 0.0, 34.0)
+	vbtn.add_theme_font_size_override("font_size", 13)
+	vbtn.disabled = vt <= 0
+	vbtn.tooltip_text = "%s 귀중품(금반지·보석·골드바)을 한 번에 팝니다." % where
+	hb.add_child(vbtn)
+	var jt := Game.valuables_total(true)
+	var jbtn := _leather_btn("잡동사니 일괄 판매  +%d" % jt, _sell_junk, 0.0, 34.0)
+	jbtn.add_theme_font_size_override("font_size", 13)
+	jbtn.disabled = jt <= 0
+	jbtn.tooltip_text = "%s 잡동사니(못·뼛조각·천·도자기)를 한 번에 팝니다." % where
+	hb.add_child(jbtn)
+	var tot: int = Game.sell_total()
+	var sbtn := _brass_btn("모두 판매  +%d 골드" % tot, _sell_all)
+	sbtn.disabled = tot <= 0
+	sbtn.tooltip_text = "판매대에 올린 물건을 모두 팝니다."
+	hb.add_child(sbtn)
 	return box

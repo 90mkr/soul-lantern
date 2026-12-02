@@ -5168,7 +5168,7 @@ func _stashtest() -> void:
 	await _shot("s7_touch")
 	hud.close_modal()
 	hud.pc_mode = true
-	# ⑪ 상인 판매창(옛 검은 창)은 그대로 열린다
+	# ⑪ 상인 판매창도 열린다 (12-02 19:06부터 그림 틀 창)
 	hud._shop_sell_open()
 	await _wait(0.4)
 	print("T sell modal ok=", hud.modal != null, " free_layout=", hud.modal != null and hud.modal.has_meta("free_layout"))
@@ -5301,7 +5301,15 @@ func _shopchesttest() -> void:
 	hud._shop_sell_open()
 	await _wait(0.5)
 	await _shot("s2_sell")
+	# 판매대에 물건을 올린 모습 + 물건 고른 모습
+	var sell_it: Dictionary = (Game.p["bag"] as Array)[0]
+	Game.to_sell(int(sell_it["uid"]), "bag")
+	hud._show_inv()
+	await _wait(0.4)
+	await _shot("s2b_sell_item")
+	print("T sell free_layout=", hud.modal.has_meta("free_layout"), " sell_items=", Game.sell_items.size(), " total=", Game.sell_total())
 	hud.close_modal()
+	print("T sell closed -> returned to bag: sell_items=", Game.sell_items.size(), " bag=", (Game.p["bag"] as Array).size())
 	start_raid("dungeon")
 	await _wait(0.4)
 	hud.close_modal()
@@ -5320,4 +5328,8 @@ func _shopchesttest() -> void:
 	hud.show_deep_shop(zone as SpecialZone)
 	await _wait(0.5)
 	await _shot("s3_deepshop")
+	hud._shop_sell_open()
+	await _wait(0.5)
+	await _shot("s4_deepsell")
+	hud.close_modal()
 	get_tree().quit()
