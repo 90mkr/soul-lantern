@@ -620,20 +620,26 @@ func give_up_raid() -> Dictionary:
 	r["gave_up"] = true
 	return r
 
+## 갈림길·특별한 방(상인·보물 창고·등불 샘·무덤지기 방)에서는 미궁 특성이 적용되지 않는다 (main.goto_zone이 켜고 끈다)
+var mods_off := false
 func has_mod(id: String) -> bool:
-	return in_raid() and (raid.get("mods", []) as Array).has(id)
+	return in_raid() and not mods_off and (raid.get("mods", []) as Array).has(id)
 
 ## 보상 배율: 험한 안개 특성의 작은 보상을 더한다 (골드·미궁 경험치·탈출 경험치·상자 등급)
 func reward_mult() -> float:
 	var k := 1.0
-	for id: String in raid.get("mods", []):
+	for id: String in (raid.get("mods", []) if not mods_off else []):
 		k += float(MODS[id]["reward"])
 	return clampf(k, 1.0, 1.1)   # 안개 두 개가 겹쳐도 +10%까지 (12-01 B안)
 
-func _roll_mods() -> Array:
+## (12-02 팀장님) 층마다 새로 굴린다. skip = 바로 앞 층에 나온 특성 (연달아 같은 특성이 나오지 않게 뺀다)
+func _roll_mods(skip: Array = []) -> Array:
 	var x := randf()
 	var n := 0 if x < 0.45 else (1 if x < 0.85 else 2)
-	var pool: Array = MOD_ORDER.duplicate()
+	var pool: Array = []
+	for id0: String in MOD_ORDER:
+		if not skip.has(id0):
+			pool.append(id0)
 	pool.shuffle()
 	var out: Array = []
 	var good := 0
@@ -650,6 +656,8 @@ func _roll_mods() -> Array:
 
 func mods_text() -> String:
 	var parts: Array[String] = []
+	if mods_off:
+		return ""
 	for id: String in raid.get("mods", []):
 		parts.append(String(MODS[id]["name"]))
 	return " · ".join(parts)
@@ -724,12 +732,49 @@ func go_deeper() -> Dictionary:
 	var bonus := DEPTH_EXP * float(d)
 	raid["deep_exp"] = deep_exp() + bonus
 	add_oil(DEPTH_OIL)
-	raid["special"] = _roll_special(d)
-	raid["maze_left"] = randf() < 0.5
+	raid["mods"] = _roll_mods(raid.get("mods", []))   # 미궁 특성은 층마다 바뀐다 (12-02 팀장님)
+	raid["fork"] = _roll_fork(d)
+	# (옛 저장·점검 호환) 미궁 쪽이 왼쪽인가 · 「?」 뒤의 방
+	raid["maze_left"] = String(raid["fork"][0]["kind"]) == "maze"
+	raid["special"] = String(raid["fork"][1]["kind"]) if String(raid["fork"][0]["kind"]) == "maze" else String(raid["fork"][0]["kind"])
 	changed.emit()
 	return {"depth": d, "oil": DEPTH_OIL, "exp": bonus}
 
-## 「?」 길 끝에 무엇이 있는지 미리 정해 둔다. 5층·10층…으로 내려갈 때는 반드시 무덤지기의 방
+## (12-02 팀장님) 갈림길 두 길: 종류도 무작위, 이름이 보일지 「?」일지도 무작위
+## 종류 비율: 미궁 30 · 상인 24 · 성난 무덤지기 18 · 보물 창고 16 · 등불 샘 12 (두 길은 서로 다른 종류)
+## 길마다 따로 50%는 이름 공개 · 50%는 「?」 → 둘 다 ? 25% · 한쪽만 50% · 둘 다 보임 25%
+## 5·10층…은 한쪽이 반드시 무덤지기의 방. 바로 앞에 들른 특별한 방은 연달아 나오지 않는다
+const FORK_WEIGHTS := {"maze": 30, "shop": 24, "boss": 18, "vault": 16, "spring": 12}
+const FORK_ORDER := ["maze", "shop", "boss", "vault", "spring"]
+const FORK_SHOW := 0.5
+func _fork_pick(skip: Array) -> String:
+	var total := 0
+	for id: String in FORK_ORDER:
+		if not skip.has(id):
+			total += int(FORK_WEIGHTS[id])
+	var x := randi() % maxi(1, total)
+	for id: String in FORK_ORDER:
+		if skip.has(id):
+			continue
+		x -= int(FORK_WEIGHTS[id])
+		if x < 0:
+			return id
+	return "maze"
+
+func _roll_fork(d: int) -> Array:
+	var last := String(raid.get("last_special", ""))
+	var a := "boss" if d % 5 == 0 else _fork_pick([last])
+	var b := _fork_pick([a, last, "boss"] if d % 5 == 0 else [a, last])
+	var out := [{"kind": a, "shown": randf() < FORK_SHOW}, {"kind": b, "shown": randf() < FORK_SHOW}]
+	if randf() < 0.5:
+		out.reverse()
+	return out
+
+## 갈림길 문에 적힐 이름
+func fork_name(kind: String) -> String:
+	return "미궁" if kind == "maze" else String(SPECIALS[kind]["name"])
+
+## (옛) 「?」 길 끝에 무엇이 있는지 미리 정해 둔다. 5층·10층…으로 내려갈 때는 반드시 무덤지기의 방
 func _roll_special(d: int) -> String:
 	if d % 5 == 0:
 		return "boss"
@@ -1914,6 +1959,103 @@ func _equip_sum(key: String) -> float:
 ## 지금 켜진 룬 조합식 (이슈 #19) — 없으면 빈 것
 func rune_recipe() -> Dictionary:
 	return ItemDB.recipe_of(p.get("runes", []))
+
+# ───────── 조합식 자동 맞추기 (12-02 팀장님): 가방 + 룬 판의 룬으로 되는 조합식을 단추 하나로 판에 끼운다 ─────────
+## 그 조합식에 쓸 룬 고르기 (없으면 빈 배열). 같은 룬이 여러 개면 판에 낀 것 먼저, 그다음 수치가 높은 것
+func recipe_pick(r: Dictionary) -> Array:
+	var on_board: Array = []
+	var pool: Array = []
+	for it: Dictionary in _list("rune"):
+		if ItemDB.is_rune(it) and not ItemDB.is_soul(it):
+			on_board.append(it)
+			pool.append(it)
+	for it: Dictionary in _list("bag"):
+		if ItemDB.is_rune(it) and not ItemDB.is_soul(it):
+			pool.append(it)
+	var out: Array = []
+	var need: Dictionary = r["need"]
+	for k: String in need:
+		var cands: Array = []
+		for it: Dictionary in pool:
+			if "%s:%d" % [String(it.get("base", "")), clampi(int(it.get("rarity", 0)), 0, 2)] == k:
+				cands.append(it)
+		if cands.size() < int(need[k]):
+			return []
+		cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ab := on_board.has(a)
+			var bb := on_board.has(b)
+			if ab != bb:
+				return ab
+			return ItemDB.power(a) > ItemDB.power(b))
+		out.append_array(cands.slice(0, int(need[k])))
+	return out
+
+## 지금 가방 + 판의 룬으로 맞출 수 있는가 (이미 켜진 조합식은 아님)
+func recipe_can(r: Dictionary) -> bool:
+	var on := rune_recipe()
+	if not on.is_empty() and String(on["id"]) == String(r["id"]):
+		return false
+	return not recipe_pick(r).is_empty()
+
+## 조합식대로 룬 판을 다시 짠다: 판의 다른 룬(혼 포함)은 가방으로. 가방 자리가 모자라면 아무것도 바꾸지 않는다
+func recipe_apply(r: Dictionary) -> bool:
+	var chosen := recipe_pick(r)
+	if chosen.is_empty():
+		return false
+	var runes := _list("rune")
+	var bag := _list("bag")
+	var runes0: Array = runes.duplicate()
+	var bag0: Array = bag.duplicate()
+	var pos0 := {}
+	for it: Dictionary in runes0 + bag0:
+		pos0[int(it["uid"])] = [int(it.get("gx", 0)), int(it.get("gy", 0)), int(it.get("rot", 0))]
+	var out_runes: Array = []
+	for it: Dictionary in runes0:
+		if not chosen.has(it):
+			out_runes.append(it)
+	for it: Dictionary in chosen:
+		bag.erase(it)
+	runes.clear()
+	var ok := true
+	# 큰 룬부터 판에 놓는다 (희귀 2×2 → 고급 1×2 → 일반 1×1)
+	var big_first: Array = chosen.duplicate()
+	big_first.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var sa := ItemDB.base_size(a)
+		var sb := ItemDB.base_size(b)
+		return sa.x * sa.y > sb.x * sb.y)
+	for it: Dictionary in big_first:
+		var sp := find_spot_rot(runes, it, ItemDB.RUNE_DIMS)
+		if sp.x < 0:
+			ok = false
+			break
+		it["gx"] = sp.x
+		it["gy"] = sp.y
+		runes.append(it)
+	if ok:
+		for it: Dictionary in out_runes:
+			var sp2 := find_spot_rot(bag, it, _dims("bag"))
+			if sp2.x < 0:
+				ok = false
+				break
+			it["gx"] = sp2.x
+			it["gy"] = sp2.y
+			bag.append(it)
+	if not ok:
+		# 되돌리기
+		runes.clear()
+		runes.append_array(runes0)
+		bag.clear()
+		bag.append_array(bag0)
+		for it: Dictionary in runes0 + bag0:
+			var g: Array = pos0[int(it["uid"])]
+			it["gx"] = g[0]
+			it["gy"] = g[1]
+			it["rot"] = g[2]
+		message.emit("가방 자리가 모자라 조합식을 맞추지 못했습니다. 가방을 비우고 다시 눌러 주세요.", Color(1, 0.6, 0.5))
+		return false
+	message.emit("조합식 「%s」에 맞춰 룬 판을 짰습니다." % String(r["name"]), Color(1.0, 0.85, 0.4))
+	_after_equip("bag")
+	return true
 
 func recipe_bonus(key: String) -> float:
 	var r := rune_recipe()

@@ -128,6 +128,7 @@ func setup(m: Node, z: Zone, tid: String, lv: int, pos: Vector3, do_respawn: boo
 ## 그림자 추적자: 내가 안 보고 있을 때만 다가온다. 쳐다보면 그 자리에 멈춘다. 오래 쳐다보면 정체를 드러내고 덤빈다.
 const LURK_TRIGGER := 3.4
 var lurker := false
+var bush_hide := false   # 덤불에 숨어 기다린다: 플레이어가 그 덤불에 들어서거나 바로 옆(2m)에 오면 덮친다
 var stalker := false
 # 강철 거미
 const LASER_CD := 6.0        # 레이저 간격
@@ -318,7 +319,15 @@ func _proc_body(delta: float) -> void:
 	match state:
 		"idle":
 			# 덤불에 숨은 플레이어는 새로 알아차리지 못한다 (같은 덤불 안이거나 바로 옆이면 들킨다)
-			if not pl.dead and dist < float(t["aggro"]) * (1.0 - 0.01 * Game.perk_val("stealth") - (0.2 if Game.ins_on("hush") else 0.0)) and not zone.bush_hides(pl.position, position):   # 고요한 발걸음
+			if bush_hide:
+				# 덤불 매복: 돌아다니지 않고 숨어 있다가, 들어서는 순간 덮친다
+				vis.moving = false
+				if not pl.dead and (dist < Zone.BUSH_SPOT or (zone.bush_at(position) >= 0 and zone.bush_at(pl.position) == zone.bush_at(position))):
+					bush_hide = false
+					state = "chase"
+					hunt_t = 6.0
+					main.add_floater(position + Vector3(0, 2.0, 0), "매복!", Color(1.0, 0.6, 0.5), false)
+			elif not pl.dead and dist < float(t["aggro"]) * (1.0 - 0.01 * Game.perk_val("stealth") - (0.2 if Game.ins_on("hush") else 0.0)) and not (zone.bush_hides(pl.position, position) and Time.get_ticks_msec() > main.bush_reveal_ms):   # 고요한 발걸음 · 덤불 속에서 공격하면 3초 동안 들킨다
 				state = "chase"
 			else:
 				wander_wait -= delta

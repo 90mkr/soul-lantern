@@ -173,7 +173,8 @@ func _build_rooms() -> void:
 	cand2.shuffle()
 	for ti: int in cand2.slice(0, 6 if Game.has_mod("bounty") else 4):   # 보물 방은 4곳(미궁이 넓어진 만큼), 방마다 상자 1~2개
 		var r2: Rect2i = rooms[ti]
-		var spots := [Vector3(r2.position.x + 1.5, 0, r2.position.y + 1.5), Vector3(r2.end.x - 1.5, 0, r2.position.y + 1.5), Vector3(r2.position.x + r2.size.x * 0.5, 0, r2.position.y + 1.5)]
+		# (12-02 버그) 방 모서리 한 칸 안쪽은 기둥 자리라 상자가 기둥과 겹쳤다 → 상자는 기둥 옆 칸에 놓는다
+		var spots := [Vector3(r2.position.x + 2.5, 0, r2.position.y + 1.5), Vector3(r2.end.x - 2.5, 0, r2.position.y + 1.5), Vector3(r2.position.x + r2.size.x * 0.5, 0, r2.position.y + 1.5)]
 		var n_ch := randi_range(1, 2)
 		for ci in n_ch:
 			var cp: Vector3 = spots[ci]
@@ -184,7 +185,7 @@ func _build_rooms() -> void:
 		main.spawn_monster("skeleton" if randf() < 0.6 else "thief", floor_no + 1, _center(r2) + Vector3(0, 0, 1.0), false, true)
 	if boss_room >= 0:
 		var br: Rect2i = rooms[boss_room]
-		add_chest(Vector3(br.position.x + 1.5, 0, br.position.y + 1.5), 2)
+		add_chest(Vector3(br.position.x + 2.5, 0, br.position.y + 1.5), 2)
 	if boss_room >= 0:
 		main.spawn_monster("boss", floor_no, _center(rooms[boss_room]), false)
 		Game.message.emit("미궁 깊은 곳에서 무덤지기의 기척이 느껴진다…", Color(1.0, 0.7, 0.6))
@@ -207,6 +208,14 @@ func _build_rooms() -> void:
 		if r.size.x >= 8 and r.size.y >= 7 and randf() < 0.7:
 			for cx: int in [r.position.x + 1, r.end.x - 2]:
 				for cz: int in [r.position.y + 1, r.end.y - 2]:
+					# 상자·탈출구·내려가는 길 자리에는 기둥을 세우지 않는다 (겹침 방지)
+					var pc := Vector3(cx + 0.5, 0, cz + 0.5)
+					var taken := pc.distance_to(stairs_pos) < 1.5
+					for it0: Dictionary in interactables:
+						if (it0["pos"] as Vector3).distance_to(pc) < 0.9:
+							taken = true
+					if taken:
+						continue
 					set_block(cx, cz, true)
 					if Zone.has_models():
 						model("dungeon/pillar.glb".trim_suffix(".glb"), Vector3(cx + 0.5, 0, cz + 0.5), 0.55)
@@ -374,6 +383,11 @@ var lurker_count := 0
 ## 함정과 매복 지점 놓기
 # ───────── 지형 놓기 (12-02 팀장님): 덤불 · 얕은 물 · 흐르는 물 ─────────
 ## 덤불: 방의 40%에 덩어리 1~2개(3~8칸) / 얕은 물: 방의 30%에 웅덩이(6~14칸)
+## (12-02 팀장님) 덤불 덩어리마다 10% 확률로 상자가 숨어 있고, 20% 확률로 몬스터 1~2마리가 숨어 있다 (들어서면 덮친다)
+const BUSH_CHEST_P := 0.10
+const BUSH_MON_P := 0.20
+var bush_chests := 0
+var bush_mons := 0
 ## 흐르는 물: 층마다 1줄(2층 50%, 3층부터 100%), 방 1~2개를 폭 2칸으로 가로지른다
 var terrain_count := {"bush": 0, "shallow": 0, "stream": 0}
 func _terrain_free(x: int, zc: int) -> bool:
@@ -462,7 +476,26 @@ func _place_terrain(skip_rooms: Array) -> void:
 				for c: Vector2i in cells:
 					set_terrain(c.x, c.y, T_BUSH, Vector3.ZERO, bush_n)
 				terrain_count["bush"] += 1
+				_bush_secrets(cells, bush_n)
 	finish_terrain()
+
+## 덤불 속 비밀: 숨은 상자(10%) · 숨은 몬스터(20%, 1~2마리). 둘 다 나올 수도 있다
+func _bush_secrets(cells: Array, bid: int) -> void:
+	var free: Array = cells.duplicate()
+	free.shuffle()
+	if randf() < BUSH_CHEST_P and not free.is_empty():
+		var cc: Vector2i = free.pop_back()
+		add_chest(Vector3(cc.x + 0.5, 0, cc.y + 0.5), roll_chest_tier())
+		interactables[interactables.size() - 1]["bush"] = bid   # 그 덤불에 들어가거나 바로 옆에 와야 보인다
+		bush_chests += 1
+	if randf() < BUSH_MON_P:
+		for k in randi_range(1, 2):
+			if free.is_empty():
+				break
+			var mc: Vector2i = free.pop_back()
+			var m: Monster = main.spawn_monster(_pick_type(), floor_no, Vector3(mc.x + 0.5, 0, mc.y + 0.5), false)
+			m.bush_hide = true
+			bush_mons += 1
 
 func _place_hazards(skip_rooms: Array) -> void:
 	var many := Game.has_mod("traps")

@@ -93,6 +93,8 @@ func _ready() -> void:
 		_recipetest()
 	elif OS.get_cmdline_user_args().has("--invwtest"):
 		_invwtest()
+	elif OS.get_cmdline_user_args().has("--bushtest"):
+		_bushtest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -171,6 +173,7 @@ func _apply_env(c: Dictionary) -> void:
 		env.fog_density = float(c["fog_density"])
 
 func goto_zone(id: String, fl := 0) -> void:
+	Game.mods_off = id == "fork" or id == "special"   # 갈림길·특별한 방에는 미궁 특성이 적용되지 않는다
 	lit_cells.clear()
 	lit_torches.clear()
 	in_dusk = false
@@ -220,7 +223,7 @@ func goto_zone(id: String, fl := 0) -> void:
 
 # ───────── 출격 (탈출형) ─────────
 const RAID_INFO := {
-	"dungeon": {"name": "어둠의 미궁", "oil": 840.0, "level": 2, "desc": "랜턴 기름 14분\n정예가 섞여 나오고, 가끔 무덤지기가 산다\n내려가는 길로 더 깊은 층에 도전할 수 있다"},
+	"dungeon": {"name": "어둠의 미궁", "oil": 840.0, "level": 2, "desc": "랜턴 기름 14분 · 2분 남으면 혼령이 달라붙는다\n정예가 섞여 나오고, 가끔 무덤지기가 산다\n내려가는 길로 더 깊은 층에 도전할 수 있다"},
 }
 var dark_spawn_t := 0.0
 var full_msg_ms := 0
@@ -581,6 +584,9 @@ func _show_props(all: bool) -> void:
 		if not it.has("nodes"):
 			continue
 		var on := all or can_see(it["pos"], 0.9)
+		# 덤불에 숨은 상자: 그 덤불에 들어가거나 바로 옆(2m)에 와야 보인다
+		if on and not all and it.has("bush") and zone.bush_at(player.position) != int(it["bush"]) and (it["pos"] as Vector3).distance_to(player.position) > Zone.BUSH_SPOT:
+			on = false
 		it["in_view"] = on
 		for n in it["nodes"]:
 			if n is Node3D and is_instance_valid(n) and (n as Node3D).visible != on:
@@ -646,14 +652,18 @@ func start_raid(map_id: String) -> void:
 	dark_spawn_t = 0.0
 	goto_zone(map_id, floor_level())
 	Game.message.emit("출격! 랜턴 기름이 다 타기 전에 탈출구를 찾으세요.", Color(1.0, 0.86, 0.5))
-	_announce_mods()
+	_announce_mods(true)
 
 ## 이번 미궁 특성 알리기
-func _announce_mods() -> void:
+## first = 미궁에 막 들어섰을 때: 특성이 없어도 랜턴 안내는 꼭 보여 준다 (12-02 팀장님)
+func _announce_mods(first := false) -> void:
 	var mods: Array = Game.raid.get("mods", [])
-	if mods.is_empty():
+	if mods.is_empty() and not first:
 		return
 	var lines: Array[String] = []
+	if first:
+		lines.append("랜턴 기름이 %d분 남으면 혼령이 하나둘 달라붙습니다.\n   한 번에 최대 %d마리 · 잡아도 다시 나옵니다 · 기름이 줄수록 더 자주 나옵니다\n" % [int(float(Game.TIME_STAGES[0]["at"]) / 60.0), Game.HUNTER_MAX])
+		lines.append("이번 층의 미궁 특성" if not mods.is_empty() else "이번 층에는 미궁 특성이 없습니다. (특성은 층마다 바뀝니다)")
 	for id: String in mods:
 		var md: Dictionary = Game.MODS[id]
 		lines.append("%s %s\n   %s" % ["▼" if bool(md["bad"]) else "▲", String(md["name"]), String(md["desc"])])
@@ -664,7 +674,7 @@ func _announce_mods() -> void:
 	elif rk < 0.999:
 		tail = "\n\n편한 미궁이라 보상이 조금 줄어듭니다 (%d%%)." % int(roundf((rk - 1.0) * 100.0))
 	sfx.play("wave")
-	hud.show_dialog("이번 미궁의 특성", "\n".join(lines) + tail, [["출발", Callable()]])
+	hud.show_dialog("미궁에 들어서며" if first else "%d층 미궁의 특성" % Game.depth(), "\n".join(lines) + tail, [["출발", Callable()]])
 
 # ───────── 층 이동: 내려가는 길 → 갈림길(미궁 / ?) → 다음 층 ─────────
 ## 지금 층의 몬스터·아이템 기준 레벨 (1층 = 맵 기본 레벨, 한 층 내려갈 때마다 +1)
@@ -676,7 +686,7 @@ func ask_descend() -> void:
 	if not Game.in_raid() or player.dead:
 		return
 	var nd: int = Game.depth() + 1
-	hud.show_dialog("내려가는 길", "%d층으로 내려갑니다. 이 층으로는 돌아올 수 없습니다.\n\n· 몬스터가 %d배 버겁고, 좋은 물건이 나올 확률도 %d배가 됩니다.\n· 탈출하면 메인 경험치를 +%d 더 받습니다.\n· 랜턴 기름을 %d분 채워 줍니다.\n· 가방 · 미궁 레벨 · 고른 능력 · 미궁 특성 · 남은 기름은 그대로 이어집니다.\n\n내려가면 갈림길이 나옵니다. 「미궁」과 「?」 중 하나를 고르세요." % [nd, nd, nd, int(Game.DEPTH_EXP * float(nd)), int(Game.DEPTH_OIL / 60.0)], [["내려간다", descend], ["아직 둘러본다", Callable()]])
+	hud.show_dialog("내려가는 길", "%d층으로 내려갑니다. 이 층으로는 돌아올 수 없습니다.\n\n· 몬스터가 %d배 버겁고, 좋은 물건이 나올 확률도 %d배가 됩니다.\n· 탈출하면 메인 경험치를 +%d 더 받습니다.\n· 랜턴 기름을 %d분 채워 줍니다.\n· 가방 · 미궁 레벨 · 고른 능력 · 남은 기름은 그대로 이어집니다.\n· 미궁 특성은 층마다 새로 정해집니다.\n\n내려가면 갈림길이 나옵니다. 두 길 중 하나를 고르세요. 이름이 보이는 길도, 「?」로 가려진 길도 있습니다." % [nd, nd, nd, int(Game.DEPTH_EXP * float(nd)), int(Game.DEPTH_OIL / 60.0)], [["내려간다", descend], ["아직 둘러본다", Callable()]])
 
 ## 한 층 내려가 갈림길에 선다
 func descend() -> void:
@@ -687,7 +697,7 @@ func descend() -> void:
 	goto_zone("fork", floor_level())
 	hud.logs.clear()   # 갈림길 표지를 가리지 않게 지난 알림은 지운다
 	Game.message.emit("%d층 갈림길 · 기름 +%d분 · 경험치 +%d" % [int(r["depth"]), int(float(r["oil"]) / 60.0), int(r["exp"])], Color(0.65, 0.85, 1.0))
-	Game.message.emit("「미궁」과 「?」 중 하나를 고르세요.", Color(0.86, 0.9, 1.0))
+	Game.message.emit("두 길 중 하나를 고르세요. 「?」는 들어가 봐야 압니다.", Color(0.86, 0.9, 1.0))
 
 ## 갈림길의 「미궁」 쪽, 또는 「?」 방을 지난 뒤: 이번 층 미궁으로 들어간다
 func enter_floor() -> void:
@@ -698,7 +708,31 @@ func enter_floor() -> void:
 	Game.message.emit("미궁 %d층 · 몬스터가 %d배 버겁고, 좋은 물건이 나올 확률도 %d배입니다." % [d, d, d], Color(1.0, 0.86, 0.5))
 	var mt: String = Game.mods_text()
 	if mt != "":
-		Game.message.emit("미궁 특성은 그대로 이어집니다: " + mt, Color(0.86, 0.9, 1.0))
+		Game.message.emit("이번 층 특성: " + mt, Color(0.86, 0.9, 1.0))
+		if d >= 2:
+			_announce_mods()
+	elif d >= 2:
+		Game.message.emit("이번 층에는 미궁 특성이 없습니다.", Color(0.86, 0.9, 1.0))
+
+## 갈림길의 문 하나로 들어간다 (12-02 팀장님: 두 길 모두 무작위, 이름이 가려져 있을 수도 있다)
+var _fork_hidden := false
+func enter_fork(idx: int) -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	var fk: Array = Game.raid.get("fork", [])
+	if idx < 0 or idx >= fk.size():
+		enter_floor()
+		return
+	var kind := String(fk[idx]["kind"])
+	_fork_hidden = not bool(fk[idx]["shown"])
+	if kind == "maze":
+		enter_floor()
+		if _fork_hidden:
+			Game.message.emit("「?」의 정체는… 미궁이었습니다.", Color(0.8, 0.84, 0.95))
+		return
+	Game.raid["special"] = kind
+	Game.raid["last_special"] = kind
+	enter_special()
 
 ## 갈림길의 「?」 쪽: 들어가 봐야 무엇인지 안다
 func enter_special() -> void:
@@ -710,15 +744,16 @@ func enter_special() -> void:
 		Game.message.emit("「?」의 정체는… 그냥 미궁이었습니다.", Color(0.8, 0.84, 0.95))
 		return
 	goto_zone("special", floor_level())
+	var pre := "「?」의 정체는 " if _fork_hidden else ""
 	var sz := zone as SpecialZone
 	match sz.kind:
-		"shop": Game.message.emit("「?」의 정체는 떠돌이 상인의 방. 기름·장비를 사고, 가방 물건을 팔 수 있습니다.", Color(1.0, 0.86, 0.5))
-		"vault": Game.message.emit("「?」의 정체는 잊힌 보물 창고! 지키는 놈이 없습니다.", Color(1.0, 0.86, 0.5))
-		"spring": Game.message.emit("「?」의 정체는 등불 샘. 생명과 랜턴 기름을 채울 수 있습니다.", Color(0.6, 0.85, 1.0))
+		"shop": Game.message.emit(pre + "떠돌이 상인의 방. 기름·장비를 사고, 가방 물건을 팔 수 있습니다.", Color(1.0, 0.86, 0.5))
+		"vault": Game.message.emit(pre + "잊힌 보물 창고! 지키는 놈이 없습니다.", Color(1.0, 0.86, 0.5))
+		"spring": Game.message.emit(pre + "등불 샘. 생명과 랜턴 기름을 채울 수 있습니다.", Color(0.6, 0.85, 1.0))
 		"boss":
 			sfx.play("shout")
 			add_shake(0.4)
-			Game.message.emit("「?」의 정체는 성난 무덤지기의 방! 쓰러뜨려야 길이 열립니다.", Color(1.0, 0.5, 0.45))
+			Game.message.emit(pre + "성난 무덤지기의 방! 쓰러뜨려야 길이 열립니다.", Color(1.0, 0.5, 0.45))
 
 ## 탈출구에 들어서면 바로 나가지 않고 한 번 묻는다
 func ask_extract() -> void:
@@ -996,8 +1031,14 @@ func in_combat() -> bool:
 			return true
 	return false
 
+## 덤불 속에서 공격하면 이 시각까지 들킨 상태 (3초)
+var bush_reveal_ms := 0
+const BUSH_REVEAL_SEC := 3.0
 func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) -> void:
 	last_fight_ms = Time.get_ticks_msec()
+	if zone.bush_at(player.position) >= 0:
+		bush_reveal_ms = Time.get_ticks_msec() + int(BUSH_REVEAL_SEC * 1000.0)
+	m.bush_hide = false
 	# 사냥 본능(정예·보스) · 처형자(생명 30% 이하) · 위기의 힘(내 생명 40% 이하)
 	var pm := 1.0
 	if m.elite or m.is_boss:
@@ -4143,4 +4184,127 @@ func _invwtest() -> void:
 	Input.parse_input_event(ev)
 	await _wait(0.4)
 	print("T after I: modal=", hud.modal != null)
+	get_tree().quit()
+
+# ───────── 점검: 덤불 비밀 · 기둥/상자 · 층별 특성 · 갈림길 · 조합식 맞추기 (12-02) ─────────
+func _bushtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	# 조합식 맞추기: 판에 일반 멸 1(처음 지급) + 가방에 「수호의 창」 재료(희귀 등 · 고급 멸 · 고급 영)
+	for mk: Array in [["rune_deung", 2], ["rune_myeol", 1], ["rune_yeong", 1]]:
+		Game._place("bag", ItemDB.make_rune(String(mk[0]), int(mk[1]), Game.next_uid()))
+	var spear: Dictionary = ItemDB.RECIPES[0]
+	print("T recipe can=", Game.recipe_can(spear), " on_before=", Game.rune_recipe().get("id", "-"), " bag=", Game._list("bag").size(), " board=", Game._list("rune").size())
+	hud.show_equipment()
+	await _wait(0.3)
+	await _shot("b1_recipe_can")
+	hud._fit_recipe("spear")
+	await _wait(0.3)
+	print("T recipe on_after=", Game.rune_recipe().get("id", "-"), " bag=", Game._list("bag").size(), " board=", Game._list("rune").size(), " can_again=", Game.recipe_can(spear))
+	await _shot("b2_recipe_on")
+	# 가방이 꽉 차면 바꾸지 않는다
+	Game._list("bag").clear()
+	Game._list("rune").clear()
+	Game._place("rune", ItemDB.make_rune("rune_myeol", 2, Game.next_uid()))
+	Game._place("rune", ItemDB.make_rune("rune_myeol", 2, Game.next_uid()))
+	for mk: Array in [["rune_deung", 2], ["rune_myeol", 1], ["rune_yeong", 1]]:
+		Game._place("bag", ItemDB.make_rune(String(mk[0]), int(mk[1]), Game.next_uid()))
+	var guard := 0
+	while guard < 60 and Game._place("bag", ItemDB.make_rune("rune_yeong", 0, Game.next_uid())):
+		guard += 1
+	var b0 := Game._list("bag").size()
+	var ok_full := Game.recipe_apply(spear)
+	print("T recipe full bag: applied=", ok_full, " bag same=", Game._list("bag").size() == b0, " board=", Game._list("rune").size())
+	Game._list("bag").clear()
+	hud.close_modal()
+	# 미궁: 덤불 비밀 · 기둥/상자 겹침
+	var overlap := 0
+	var chests := 0
+	var bc := 0
+	var bm := 0
+	var clumps := 0
+	for i in 12:
+		start_raid("dungeon")
+		await _wait(0.15)
+		hud.close_modal()
+		var dz := zone as DungeonZone
+		bc += dz.bush_chests
+		bm += dz.bush_mons
+		clumps += int(dz.terrain_count["bush"])
+		for it: Dictionary in dz.interactables:
+			if it.has("chest"):
+				chests += 1
+				for it2: Dictionary in dz.interactables:
+					if it2 != it and (it2["pos"] as Vector3).distance_to(it["pos"]) < 0.9:
+						overlap += 1
+		if i < 11:
+			Game.give_up_raid()
+			goto_zone("village")
+			await _wait(0.1)
+			hud.close_modal()
+	print("T 12 mazes: bush clumps=", clumps, " bush chests=", bc, " bush monsters=", bm, " chests=", chests, " overlaps=", overlap)
+	# 숨은 몬스터: 밖에서는 안 보이고 가만히, 들어서면 덮친다
+	var dz2 := zone as DungeonZone
+	var hm: Monster = null
+	var tries := 0
+	while hm == null and tries < 30:
+		for m: Monster in zone.monsters:
+			if m.bush_hide:
+				hm = m
+		if hm == null:
+			tries += 1
+			Game.give_up_raid()
+			goto_zone("village")
+			await _wait(0.05)
+			start_raid("dungeon")
+			await _wait(0.1)
+			hud.close_modal()
+	if hm != null:
+		Game.debug_god = true if "debug_god" in Game else false
+		player.position = hm.position + Vector3(4.0, 0, 0)
+		await _wait(0.6)
+		print("T hidden mon far: state=", hm.state, " visible=", hm.visible, " hide=", hm.bush_hide)
+		player.position = hm.position + Vector3(0.9, 0, 0)
+		await _wait(0.6)
+		print("T hidden mon near: state=", hm.state, " visible=", hm.visible, " hide=", hm.bush_hide)
+		await _shot("b3_bush_ambush")
+	else:
+		print("T hidden mon: none found")
+	# 층별 특성 · 갈림길
+	var same := 0
+	var kinds := {}
+	var shown := [0, 0, 0]
+	var same_kind := 0
+	var boss5 := 0
+	var N := 400
+	for i in N:
+		Game.raid["depth"] = 1 + (i % 6)
+		var m0: Array = (Game.raid["mods"] as Array).duplicate()
+		Game.go_deeper()
+		var m1: Array = Game.raid["mods"]
+		for id: String in m1:
+			if m0.has(id):
+				same += 1
+		var fk: Array = Game.raid["fork"]
+		for d: Dictionary in fk:
+			kinds[d["kind"]] = int(kinds.get(d["kind"], 0)) + 1
+		shown[int(bool(fk[0]["shown"])) + int(bool(fk[1]["shown"]))] += 1
+		if String(fk[0]["kind"]) == String(fk[1]["kind"]):
+			same_kind += 1
+		if Game.depth() % 5 == 0 and (String(fk[0]["kind"]) == "boss" or String(fk[1]["kind"]) == "boss"):
+			boss5 += 1
+	print("T ", N, " descents: repeated mods=", same, " kinds=", kinds, " shown 0/1/2=", shown, " same kind=", same_kind, " boss on x5 floors=", boss5)
+	Game.raid["depth"] = 1
+	descend()
+	await _wait(0.4)
+	print("T fork=", Game.raid["fork"], " mods_off=", Game.mods_off, " mods=", Game.raid["mods"], " has_mod any=", Game.has_mod(String(Game.raid["mods"][0])) if not (Game.raid["mods"] as Array).is_empty() else false)
+	await _shot("b4_fork")
+	enter_fork(0)
+	await _wait(0.4)
+	print("T entered zone=", zone.zone_id, " mods_off=", Game.mods_off)
+	await _shot("b5_after_fork")
 	get_tree().quit()

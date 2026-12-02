@@ -1016,7 +1016,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "B"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "I"], ["장비", "U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
 	if not show_guide:
@@ -1795,15 +1795,21 @@ func _recipe_list() -> Control:
 		var n0 := int(g0[1]) * 2
 		for mk: String in (g0[0] as Dictionary):
 			n0 += int(g0[0][mk])
-		order.append([n0, r0, g0])
-	if not runes.is_empty():
-		order.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]))
+		# (12-02 팀장님) 가방 + 판의 룬으로 바로 맞출 수 있는 조합식은 맨 위로 (켜진 것 바로 다음)
+		var can0 := Game.recipe_can(r0)
+		if can0:
+			n0 = -1
+		if not on.is_empty() and String(on["id"]) == String(r0["id"]):
+			n0 = -2
+		order.append([n0, r0, g0, can0])
+	order.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]))
 	var cols := [Color(0.72, 0.72, 0.69), Color(0.42, 0.86, 0.5), Color(0.45, 0.68, 1.0)]
 	for idx in order.size():
 		var r: Dictionary = order[idx][1]
 		var g: Array = order[idx][2]
 		var is_on := not on.is_empty() and String(on["id"]) == String(r["id"])
-		var is_near := on.is_empty() and not runes.is_empty() and idx == 0
+		var can_fit: bool = order[idx][3]
+		var is_near := can_fit or (on.is_empty() and not runes.is_empty() and idx == 0)
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 1)
 		box.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1814,7 +1820,24 @@ func _recipe_list() -> Control:
 			nm.add_theme_font_override("font", font_b)
 		nm.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4) if is_on else (Color(0.86, 0.83, 0.92) if is_near else Color(0.66, 0.63, 0.72)))
 		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(nm)
+		if can_fit:
+			# 「맞추기」: 누르면 필요한 룬을 판에 자동으로 끼우고, 판의 다른 룬은 가방으로 내린다
+			var nrow := HBoxContainer.new()
+			nrow.add_theme_constant_override("separation", 6)
+			nrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nrow.add_child(nm)
+			var fb := Button.new()
+			fb.text = "맞추기"
+			fb.focus_mode = Control.FOCUS_NONE
+			fb.add_theme_font_size_override("font_size", 11)
+			fb.custom_minimum_size = Vector2(52, 22)
+			fb.tooltip_text = "가방과 룬 판의 룬으로 이 조합식을 자동으로 맞춥니다.\n판에 있던 다른 룬은 가방으로 내려갑니다."
+			fb.pressed.connect(_fit_recipe.bind(String(r["id"])))
+			nrow.add_child(fb)
+			box.add_child(nrow)
+		else:
+			box.add_child(nm)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 3)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1862,6 +1885,15 @@ func _recipe_list() -> Control:
 	lg.add_theme_color_override("font_color", Color(0.54, 0.52, 0.6, 0.8))
 	v.add_child(lg)
 	return pc
+
+func _fit_recipe(id: String) -> void:
+	for r: Dictionary in ItemDB.RECIPES:
+		if String(r["id"]) == id:
+			if Game.recipe_apply(r):
+				main.sfx.play("levelup", -8.0)
+			sel_uid = -1
+			_show_inv()
+			return
 
 func _cat_header(parent: Control, text: String, right := "") -> void:
 	var hb := HBoxContainer.new()
