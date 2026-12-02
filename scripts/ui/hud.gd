@@ -1985,7 +1985,63 @@ const BAG_FRAME_MAX_H := 420.0 # 이보다 높아지면 안쪽 칸만 스크롤
 var _bag_sc: ScrollContainer = null
 var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
 
+## (12-02 16:15 팀장님) 가방 그림 통일: 낀 가방에 따라 겉 그림이 바뀌지 않는다. 틀 크기도 고정
+## — 줄이 적으면 아래를 비워 두고, 4줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (889×1114, 절반 크기로 그림)
+const BAG_U_SIZE := Vector2(444.5, 557.0)
+const BAG_U_IN := Rect2(81.0, 147.5, 280.0, 254.0)   # 그림 속 어두운 안쪽
+const BAG_U_ROWS := 4
 func _bag_frame(dims: Vector2i) -> Control:
+	var utex := Art.tex("ui/inv_bag")
+	if utex == null:
+		return _bag_frame_old(dims)
+	var rows := dims.y
+	var view := mini(rows, BAG_U_ROWS)
+	var box := Control.new()
+	box.custom_minimum_size = BAG_U_SIZE
+	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(_tex_rect("ui/inv_bag", BAG_U_SIZE))
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(BAG_U_IN.position.x + (BAG_U_IN.size.x - dims.x * CELL) * 0.5, BAG_U_IN.position.y + (BAG_U_IN.size.y - BAG_U_ROWS * CELL) * 0.5)
+	sc.size = Vector2(dims.x * CELL + 6.0, view * CELL)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if view < rows else ScrollContainer.SCROLL_MODE_DISABLED
+	var vs := sc.get_v_scroll_bar()
+	vs.custom_minimum_size = Vector2(5, 0)
+	vs.custom_step = CELL   # 휠 한 칸 = 한 줄
+	vs.add_theme_stylebox_override("scroll", _box(Color(0.12, 0.11, 0.1, 0.6), 3, Color(0, 0, 0, 0), 0))
+	for gk: String in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		vs.add_theme_stylebox_override(gk, _box(Color(0.74, 0.68, 0.58) if gk == "grabber" else Color(0.9, 0.84, 0.72), 3, Color(0, 0, 0, 0), 0))
+	box.add_child(sc)
+	sc.add_child(_grid_canvas("bag"))
+	_bag_sc = sc
+	if view < rows:
+		var more := Label.new()
+		more.add_theme_font_override("font", font_b)
+		more.add_theme_font_size_override("font_size", 13)
+		more.add_theme_color_override("font_color", Color(0.92, 0.89, 0.82))
+		more.add_theme_stylebox_override("normal", _box(Color(0.08, 0.075, 0.07, 0.92), 11, Color(0.45, 0.42, 0.37), 0))
+		more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(more)
+		var upd := func(v: float) -> void:
+			_bag_scroll = int(v)
+			var left := rows - view - int(roundf(v / CELL))
+			more.visible = left > 0
+			more.text = "   ▼ %d줄 더   " % left
+			more.reset_size()
+			more.position = Vector2(sc.position.x + (dims.x * CELL - more.size.x) * 0.5, sc.position.y + view * CELL - more.size.y - 4.0)
+		vs.value_changed.connect(upd)
+		upd.call(0.0)
+		var keep := clampi(_bag_scroll, 0, int((rows - view) * CELL))
+		(func() -> void:
+			if is_instance_valid(sc):
+				sc.scroll_vertical = keep
+				upd.call(float(keep))).call_deferred()
+	else:
+		_bag_scroll = 0
+	return box
+
+## (옛) 낀 가방마다 다른 그림 — 통일 그림이 없을 때만 쓴다
+func _bag_frame_old(dims: Vector2i) -> Control:
 	var key := String(Game._bag_item().get("base", "none"))
 	var fd: Dictionary = BAG_FRAMES.get(key, BAG_FRAMES["none"])
 	var rows := dims.y
@@ -3018,29 +3074,31 @@ func _show_inv_b() -> void:
 	rc.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(rc)
 	var dims: Vector2i = Game._dims("bag")
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 6)
-	rc.add_child(top)
 	var used: int = Game.cells_used("bag")
-	top.add_child(_leather_tag("가방", 150.0, "%d / %d칸" % [used, dims.x * dims.y]))
-	var sp0 := Control.new()
-	sp0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(sp0)
+	# 꼬리표·닫기 단추는 가방 그림 위에 매단다 (자리를 따로 차지하지 않게)
+	var hold := Control.new()
+	hold.custom_minimum_size = BAG_U_SIZE + Vector2(0, 22)
+	rc.add_child(hold)
+	hold.add_child(_bag_frame(dims))
+	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, dims.x * dims.y])
+	tg1.position = Vector2(-26, 96)
+	tg1.rotation = deg_to_rad(-7.0)
+	hold.add_child(tg1)
 	var xb := _btn("✕", close_modal, 40)
 	xb.custom_minimum_size = Vector2(40, 40)
-	xb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	xb.size = Vector2(40, 40)
+	xb.position = Vector2(BAG_U_SIZE.x - 34.0, 4)
 	xb.add_theme_font_size_override("font_size", 18)
 	for stn2: String in ["normal", "hover", "pressed"]:
 		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.34, 0.22, 0.14, 0.98), 20, Color(0.62, 0.45, 0.28), 0))
 	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
-	top.add_child(xb)
-	rc.add_child(_bag_frame(dims))
-	var tags := HBoxContainer.new()
-	tags.add_theme_constant_override("separation", 6)
-	tags.alignment = BoxContainer.ALIGNMENT_CENTER
-	rc.add_child(tags)
-	tags.add_child(_leather_tag("골드", 132.0, str(int(Game.p["gold"]))))
-	tags.add_child(_leather_tag("물약", 132.0, str(int(Game.p["potions"]))))
+	hold.add_child(xb)
+	var tg2 := _leather_tag("골드", 132.0, str(int(Game.p["gold"])))
+	tg2.position = Vector2(70, BAG_U_SIZE.y - 30.0)
+	hold.add_child(tg2)
+	var tg3 := _leather_tag("물약", 132.0, str(int(Game.p["potions"])))
+	tg3.position = Vector2(244, BAG_U_SIZE.y - 30.0)
+	hold.add_child(tg3)
 	var foot := _inv_foot(eq, in_home)
 	if pc_mode:
 		foot.add_theme_stylebox_override("panel", StyleBoxEmpty.new())   # 검은 띠 없이 단추만

@@ -4429,6 +4429,19 @@ func _invbtest() -> void:
 	hud._select_item(int(sel_it["uid"]), "bag")
 	await _wait(0.4)
 	await _shot("v2_inv_b_sel")
+	# 가방을 벗으면 줄이 줄어든다: 겉 그림·틀 크기는 그대로, 아래만 빈다
+	hud.close_modal()
+	var bag_it: Dictionary = eq["bag"]
+	eq.erase("bag")
+	print("T no bag dims=", Game._dims("bag"))
+	hud.show_inventory()
+	await _wait(0.5)
+	await _shot("v4_inv_b_nobag")
+	hud.close_modal()
+	eq["bag"] = bag_it
+	hud.show_inventory(true)
+	await _wait(0.5)
+	await _shot("v5_stash")
 	hud.close_modal()
 	start_raid("dungeon")
 	await _wait(0.3)
