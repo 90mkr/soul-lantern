@@ -139,7 +139,7 @@ func _build_rooms() -> void:
 		if _center(rooms[i]).distance_to(spawn) > _center(rooms[far]).distance_to(spawn):
 			far = i
 	stairs_pos = _center(rooms[far])
-	add_descent(stairs_pos, "내려가는 길" if Game.depth() != Game.GATE_FLOOR or bool(Game.raid.get("gate_open", false)) else "봉인된 길", "더 깊이 내려가기 (%d층으로)" % (Game.depth() + 1), Callable(main, "ask_descend"))
+	add_descent(stairs_pos, "무덤지기의 관문" if Game.depth() == Game.GATE_FLOOR else "내려가는 길", "무덤지기의 관문으로 가기" if Game.depth() == Game.GATE_FLOOR else ("더 깊이 내려가기 (%d층으로)" % (Game.depth() + 1)), Callable(main, "ask_descend"))
 	# 탈출구 2곳: 시작 방에서 가장 먼 쪽 하나 + 중간쯤 거리 하나 (찾기 너무 힘들지 않게)
 	var order: Array = []
 	for i in range(1, rooms.size()):
@@ -152,17 +152,7 @@ func _build_rooms() -> void:
 	for bi: int in order:
 		if rooms[bi].size.x >= 14 and rooms[bi].size.y >= 12:
 			big_rooms.append(bi)
-	var gate := Game.depth() == Game.GATE_FLOOR and not bool(Game.raid.get("gate_open", false))
-	if gate and boss_room < 0:
-		# (12-02 23:41 팀장님) 5층: 관문 무덤지기가 반드시 있다 — 넓은 방이 있으면 거기, 없으면 가장 큰 방
-		var gb: int = big_rooms[0] if big_rooms.size() > 0 else order[0]
-		if big_rooms.is_empty():
-			for bi3: int in order:
-				if rooms[bi3].get_area() > rooms[gb].get_area():
-					gb = bi3
-		boss_room = gb
-		order.erase(boss_room)
-	elif big_rooms.size() > 0 and randf() < 0.4:
+	if big_rooms.size() > 0 and Game.depth() > 1 and randf() < 0.4:   # (12-03) 1층에는 무덤지기 없음 (템이 거의 안 나오게)
 		boss_room = big_rooms[0]   # 넓은 방 중 시작 방에서 가장 먼 곳
 		order.erase(boss_room)
 	elif Game.has_mod("boss") and order.size() > 2:

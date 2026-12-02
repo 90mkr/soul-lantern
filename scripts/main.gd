@@ -691,7 +691,9 @@ func start_raid(map_id: String) -> void:
 	swamp_told = false
 	goto_zone(map_id, floor_level())
 	Game.message.emit("출격! 랜턴 기름이 다 타기 전에 탈출구를 찾으세요.", Color(1.0, 0.86, 0.5))
-	if _intro_on():
+	if Game.depth() > 1:
+		_light_land()   # (12-03) 6층부터 시작: 빛과 함께 내려앉는다
+	elif _intro_on():
 		_raid_intro()
 	else:
 		_announce_mods(true)
@@ -766,11 +768,158 @@ func floor_level() -> int:
 func ask_descend() -> void:
 	if not Game.in_raid() or player.dead:
 		return
-	if Game.depth() == Game.GATE_FLOOR and not bool(Game.raid.get("gate_open", false)):
-		hud.show_dialog("봉인된 길", "길이 무덤지기의 힘으로 봉인되어 있습니다.\n\n이 층의 무덤지기를 쓰러뜨리면 6층으로 가는 길이 열립니다.\n한 번 넘어서면, 다음 출격부터는 6층에서 바로 시작할 수 있습니다.", [["알겠다", Callable()]])
+	if Game.depth() == Game.GATE_FLOOR:
+		# (12-03 팀장님) 5층 끝은 갈림길이 아니라 무덤지기의 관문
+		hud.show_dialog("무덤지기의 관문", "5층의 끝, 무덤지기의 관문으로 갑니다. 이 층으로는 돌아올 수 없습니다.\n\n· 관문 안에는 성난 무덤지기가 기다립니다.\n· 문 앞 방에는 탈출구가 있어, 싸우지 않고 나갈 수도 있습니다.\n· 무덤지기를 쓰러뜨리면 빛의 길이 열려 6층으로 갑니다.\n· 한 번 넘으면 다음 출격부터 6층에서 바로 시작할 수 있습니다.", [["관문으로 간다", go_gate], ["아직 둘러본다", Callable()]])
 		return
 	var nd: int = Game.depth() + 1
 	hud.show_dialog("내려가는 길", "%d층으로 내려갑니다. 이 층으로는 돌아올 수 없습니다.\n\n· 몬스터가 %s배 버겁고, 좋은 물건이 나올 확률은 %d배가 됩니다.\n· 탈출하면 메인 경험치를 +%d 더 받습니다.\n· 랜턴 기름을 %d분 채워 줍니다.\n· 가방 · 미궁 레벨 · 고른 능력 · 남은 기름은 그대로 이어집니다.\n· 미궁 특성은 층마다 새로 정해집니다.\n\n내려가면 갈림길이 나옵니다. 두 길 중 하나를 고르세요. 이름이 보이는 길도, 「?」로 가려진 길도 있습니다." % [nd, nd, nd, int(Game.DEPTH_EXP * float(nd)), int(Game.DEPTH_OIL / 60.0)], [["내려간다", descend], ["아직 둘러본다", Callable()]])
+
+## (12-03) 5층 끝 → 무덤지기의 관문 (층은 그대로 5층)
+func go_gate() -> void:
+	if not Game.in_raid() or player.dead:
+		return
+	Game.raid["special"] = "gate"
+	sfx.play("stairs")
+	goto_zone("special", floor_level())
+	hud.logs.clear()
+	Game.message.emit("무덤지기의 관문 · 문 앞에서 숨을 고르세요. 이곳에서는 기름이 줄지 않습니다.", Color(1.0, 0.8, 0.6))
+
+func ask_gate_enter() -> void:
+	hud.show_dialog("관문 열기", "문을 열고 들어가면 무덤지기를 쓰러뜨리거나 쓰러질 때까지 나올 수 없습니다.\n쓰러지면 들고 온 것을 모두 잃습니다.", [["들어간다", _gate_enter], ["아직", Callable()]])
+
+func _gate_enter() -> void:
+	if not (zone is SpecialZone):
+		return
+	sfx.play("boss_roar", -2.0, 0.78)
+	add_shake(0.4)
+	(zone as SpecialZone).enter_gate()
+	Game.message.emit("등 뒤에서 문이 닫혔다…", Color(1.0, 0.6, 0.5))
+
+# ───────── 빛의 길 (12-03 팀장님: 「빛이 내려오고, 들어가면 사람이 빨려 올라가듯 다음 층으로」) ─────────
+## 하늘에서 내려오는 빛기둥: 바깥 기둥 + 밝은 속기둥 + 바닥 빛 원 + 위쪽 빛 원판 + 떠오르는 빛 알갱이
+func light_pillar(pos: Vector3, z: Node3D) -> Node3D:
+	var root := Node3D.new()
+	root.position = pos
+	z.add_child(root)
+	var outer := Art.cyl(1.35, 16.0, Color(1.0, 0.94, 0.72, 0.3), 3.2, 1.9)
+	outer.position.y = 8.0
+	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(outer)
+	var inner := Art.cyl(0.6, 16.0, Color(1.0, 0.98, 0.9, 0.6), 6.0, 0.85)
+	inner.position.y = 8.0
+	inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(inner)
+	var disk := Art.cyl(1.8, 0.04, Color(1.0, 0.92, 0.6, 0.7), 4.0)
+	disk.position.y = 0.03
+	root.add_child(disk)
+	var top := Art.cyl(2.4, 0.2, Color(1.0, 0.96, 0.8, 0.6), 5.0)
+	top.position.y = 15.5
+	root.add_child(top)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.92, 0.7)
+	l.light_energy = 4.5
+	l.omni_range = 8.0
+	l.position.y = 1.6
+	root.add_child(l)
+	# 빛 고리: 위에서 아래로 천천히 내려오는 고리 셋 (빨아들이는 느낌)
+	for k in 3:
+		var ring := Art.cyl(1.5, 0.05, Color(1.0, 0.95, 0.75, 0.55), 4.0, 1.5)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(ring)
+		var rt := ring.create_tween().set_loops()
+		rt.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		rt.tween_interval(float(k) * 0.7)
+		rt.tween_property(ring, "position:y", 0.2, 2.1).from(9.0)
+		rt.tween_interval(0.0)
+	# 빛 알갱이: 바닥에서 위로 끝없이 올라간다
+	for i in 10:
+		var mote := Art.box(Vector3(0.08, 0.08, 0.08), Color(1.0, 0.95, 0.75), 4.0)
+		mote.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mote)
+		var a := randf() * TAU
+		var r := randf_range(0.2, 1.1)
+		mote.position = Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var tw := mote.create_tween().set_loops()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_interval(randf() * 1.5)
+		tw.tween_property(mote, "position:y", 6.0, randf_range(1.6, 2.6)).from(0.0)
+	# 은은한 숨쉬기
+	var bt := inner.create_tween().set_loops()
+	bt.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	bt.tween_property(inner, "scale", Vector3(1.25, 1.0, 1.25), 0.9).set_trans(Tween.TRANS_SINE)
+	bt.tween_property(inner, "scale", Vector3.ONE, 0.9).set_trans(Tween.TRANS_SINE)
+	return root
+
+var _light_layer: CanvasLayer
+## 빛 속으로: 몸이 떠오르며 돌다가 빛에 빨려 올라간다 → 하얗게 번쩍 → 6층에 빛과 함께 내려앉는다
+func light_ascend() -> void:
+	if not Game.in_raid() or player.dead or is_instance_valid(_light_layer):
+		return
+	var cr := _light_overlay()
+	get_tree().paused = true
+	sfx.play("lantern_up", 0.0, 0.8)
+	var v: Node3D = player.vis
+	var tw := _light_layer.create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_parallel(true)
+	if zone is SpecialZone and (zone as SpecialZone).light_pos != Vector3.INF:
+		tw.tween_property(player, "position", (zone as SpecialZone).light_pos, 0.35).set_trans(Tween.TRANS_SINE)   # 빛 가운데로 끌려간다
+	tw.tween_property(v, "position:y", 7.5, 1.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(v, "rotation:y", v.rotation.y + TAU * 2.0, 1.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(v, "scale", Vector3(0.7, 1.25, 0.7), 1.5)
+	tw.tween_property(cr, "color:a", 1.0, 0.5).set_delay(1.1)
+	tw.chain().tween_callback(func() -> void:
+		v.position.y = 0.0
+		v.rotation.y = 0.0
+		v.scale = Vector3.ONE
+		var r: Dictionary = Game.go_deeper()
+		goto_zone("dungeon", floor_level())
+		hud.logs.clear()
+		Game.message.emit("%d층 · 빛의 길을 지나 내려앉았습니다 · 기름 +%d분 · 경험치 +%d" % [int(r["depth"]), int(float(r["oil"]) / 60.0), int(r["exp"])], Color(1.0, 0.92, 0.65))
+		_light_land(cr))
+
+## 빛과 함께 내려앉기 (빛의 길 · 「6층부터 시작」 둘 다)
+func _light_land(cr: ColorRect = null) -> void:
+	if cr == null:
+		cr = _light_overlay()
+		cr.color.a = 1.0
+	get_tree().paused = true
+	var lp := light_pillar(player.position, zone)
+	var v: Node3D = player.vis
+	v.position.y = 6.0
+	sfx.play("enter", 0.0)
+	var tw := _light_layer.create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_parallel(true)
+	tw.tween_property(cr, "color:a", 0.0, 0.9)
+	tw.tween_property(v, "position:y", 0.0, 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_callback(func() -> void:
+		add_shake(0.25)
+		fx_ring(player.position, 2.4, Color(1.0, 0.92, 0.6, 0.8), 0.5)
+		if is_instance_valid(_light_layer):
+			_light_layer.queue_free()
+		get_tree().paused = false
+		# 빛기둥은 잠시 남았다가 사라진다
+		var ft := lp.create_tween()
+		ft.tween_interval(1.6)
+		ft.tween_property(lp, "scale", Vector3(0.05, 1.0, 0.05), 0.6)
+		ft.tween_callback(lp.queue_free)
+		_announce_mods(true))
+
+func _light_overlay() -> ColorRect:
+	if is_instance_valid(_light_layer):
+		_light_layer.queue_free()
+	_light_layer = CanvasLayer.new()
+	_light_layer.layer = 60
+	_light_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	var cr := ColorRect.new()
+	cr.color = Color(1.0, 0.98, 0.9, 0.0)
+	cr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cr.mouse_filter = Control.MOUSE_FILTER_STOP
+	_light_layer.add_child(cr)
+	add_child(_light_layer)
+	return cr
 
 ## 한 층 내려가 갈림길에 선다
 func descend() -> void:
@@ -791,8 +940,8 @@ func enter_floor() -> void:
 	var d: int = Game.depth()
 	if d > 1:
 		Game.message.emit("미궁 %d층 · 몬스터가 %s배 버겁고, 좋은 물건이 나올 확률은 %d배입니다." % [d, str(Game.depth_k(d)), d], Color(1.0, 0.86, 0.5))
-	if d == Game.GATE_FLOOR and not bool(Game.raid.get("gate_open", false)):
-		Game.message.emit("관문 층 · 무덤지기를 쓰러뜨려야 6층으로 가는 길이 열립니다.", Color(1.0, 0.7, 0.6))
+	if d == Game.GATE_FLOOR:
+		Game.message.emit("5층 · 이 층의 끝에는 무덤지기의 관문이 있습니다.", Color(1.0, 0.7, 0.6))
 	var mt: String = Game.mods_text()
 	if mt != "":
 		Game.message.emit("이번 층 특성: " + mt, Color(0.86, 0.9, 1.0))
@@ -1415,15 +1564,11 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 2.0))
 		add_shake(0.5)
 		Game.message.emit("%s를 쓰러뜨렸습니다!" % m.display_name(), Color(1.0, 0.85, 0.4))
-		if Game.depth() == Game.GATE_FLOOR and not bool(Game.raid.get("gate_open", false)):
+		if zone is SpecialZone and (zone as SpecialZone).kind == "gate":
 			# (12-02 23:41 팀장님) 5층 관문: 무덤지기를 쓰러뜨리면 6층 길이 열리고, 다음 출격부터 6층에서 바로 시작할 수 있다
 			Game.raid["gate_open"] = true
 			Game.p["gate5"] = true
-			Game.message.emit("봉인이 풀렸습니다! 6층으로 가는 길이 열렸습니다.", Color(1.0, 0.85, 0.4))
-			if zone is DungeonZone:
-				for lb: Dictionary in (zone as DungeonZone).labels:
-					if String(lb.get("text", "")) == "봉인된 길":
-						lb["text"] = "내려가는 길"
+			Game.message.emit("관문을 넘었습니다! 다음 출격부터 6층에서 바로 시작할 수 있습니다.", Color(1.0, 0.85, 0.4))
 		if zone is DungeonZone:
 			(zone as DungeonZone).on_boss_dead()
 		Game.save()
@@ -6177,24 +6322,58 @@ func _gatetest() -> void:
 	# 스페이스 대상
 	var st := _space_target()
 	print("T space target=", st != null)
-	# 5층 관문
+	# 5층 → 무덤지기의 관문 → 빛의 길 → 6층
 	Game.raid["depth"] = 5
 	goto_zone("dungeon", floor_level())
 	await _wait(0.5)
 	hud.close_modal()
-	var boss: Monster = null
+	var maze_boss := 0
 	for m: Monster in zone.monsters:
 		if m.is_boss:
-			boss = m
-	print("T floor5 boss=", boss != null, " gate_open=", Game.raid["gate_open"], " k=", Game.depth_power())
+			maze_boss += 1
+	print("T floor5 maze_boss=", maze_boss, " k=", Game.depth_power())
 	ask_descend()
 	await _wait(0.2)
-	print("T descend blocked dialog=", hud.modal != null)
+	print("T gate ask dialog=", hud.modal != null)
 	hud.close_modal()
-	if boss:
-		boss.hp = 1.0
-		on_monster_dead(boss)
-	print("T after boss gate_open=", Game.raid["gate_open"], " gate5=", Game.p.get("gate5", false))
+	go_gate()
+	await _wait(0.5)
+	var sz := zone as SpecialZone
+	print("T gate zone kind=", sz.kind if sz else "-", " depth=", Game.depth(), " monsters_before=", zone.monsters.size(), " exits=", sz.exit_count, " calm=", sz.calm)
+	await _shot("gate_4_door")
+	_gate_enter()
+	await _wait(0.3)
+	var gboss: Monster = null
+	for m: Monster in zone.monsters:
+		if m.is_boss:
+			gboss = m
+	print("T boss_mega=", gboss != null and gboss.mega)
+	print("T entered pos=", player.position, " calm=", sz.calm)
+	await _shot("gate_5_boss")
+	if gboss:
+		gboss.hp = 1.0
+		gboss.dead = true
+		on_monster_dead(gboss)
+	await _wait(0.5)
+	var has_light := false
+	for it: Dictionary in zone.interactables:
+		if String(it.get("label", "")).contains("빛 속으로"):
+			has_light = true
+	print("T after boss gate5=", Game.p.get("gate5", false), " light=", has_light, " exits=", sz.exit_count)
+	Game.raid["pending"] = 0
+	hud.close_modal()
+	player.position = Vector3(14.0, 0, 13.0)
+	await _wait(0.6)
+	hud.close_modal()
+	await _shot("gate_6_light")
+	light_ascend()
+	await _wait(0.8)
+	await _shot("gate_7_rise")
+	await _wait(1.6)
+	await _shot("gate_8_land")
+	await _wait(1.5)
+	hud.close_modal()
+	print("T after light depth=", Game.depth(), " zone=", zone.zone_id, " paused=", get_tree().paused)
 	Game.raid["active"] = false
 	goto_zone("village", 1)
 	await _wait(0.3)

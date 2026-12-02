@@ -697,6 +697,7 @@ const SPECIALS := {
 	"vault": {"name": "잊힌 보물 창고", "weight": 18},
 	"spring": {"name": "등불 샘", "weight": 12},
 	"maze": {"name": "그냥 미궁", "weight": 22},   # 「?」인데 열어 보니 평범한 미궁 (꽝)
+	"gate": {"name": "무덤지기의 관문", "weight": 0},   # (12-03) 5층 끝: 갈림길 대신 나오는 관문 (뽑기에는 안 나옴)
 }
 
 # ───────── 출격 보상 배율: 미궁에 들어갈 때 고른다. 높을수록 몬스터가 세지고, 좋은 물건·귀중품이 더 잘 나온다 ─────────
@@ -812,8 +813,9 @@ func _fork_pick(skip: Array) -> String:
 
 func _roll_fork(d: int) -> Array:
 	var last := String(raid.get("last_special", ""))
-	var a := "boss" if d % 5 == 0 else _fork_pick([last])
-	var b := _fork_pick([a, last, "boss"] if d % 5 == 0 else [a, last])
+	var force := d % 5 == 0 and d != GATE_FLOOR   # (12-03) 5층은 관문이 끝에 따로 있어 들어가는 갈림길에 무덤지기 방을 강제하지 않는다
+	var a := "boss" if force else _fork_pick([last])
+	var b := _fork_pick([a, last, "boss"] if force else [a, last])
 	var out := [{"kind": a, "shown": randf() < FORK_SHOW}, {"kind": b, "shown": randf() < FORK_SHOW}]
 	if randf() < 0.5:
 		out.reverse()
@@ -825,7 +827,7 @@ func fork_name(kind: String) -> String:
 
 ## (옛) 「?」 길 끝에 무엇이 있는지 미리 정해 둔다. 5층·10층…으로 내려갈 때는 반드시 무덤지기의 방
 func _roll_special(d: int) -> String:
-	if d % 5 == 0:
+	if d % 5 == 0 and d != GATE_FLOOR:
 		return "boss"
 	var last := String(raid.get("special", ""))
 	var total := 0

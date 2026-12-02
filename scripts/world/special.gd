@@ -21,7 +21,10 @@ func build() -> void:
 	title = String(Game.SPECIALS[kind]["name"])
 	env_cfg = _dungeon_env()
 	env_cfg["fog_density"] = 0.0
-	if kind == "boss":
+	if kind == "gate":
+		calm = true   # 문 앞 방에서는 기름이 줄지 않는다. 보스방에 들어서면 다시 준다
+		_build_gate()
+	elif kind == "boss":
 		calm = false
 		_build_boss()
 		# 감당 못 하겠으면 들어온 자리의 샛길로 빠질 수 있다 (보상 없음)
@@ -33,6 +36,72 @@ func build() -> void:
 		calm = true   # 쉬어 가는 방: 기름이 줄지 않는다
 		_build_room()
 	_build_meshes()
+
+# ───────── 무덤지기의 관문 (12-03 팀장님): 5층 끝. 문 앞 방(탈출구) → 문 → 성난 무덤지기 → 빛의 길 ─────────
+## 위쪽 둥근 보스방(가운데 14,14 · 반지름 10.5) + 아래쪽 문 앞 방. 문은 열리지 않고, 들어서면 보스방 안으로 옮겨진다 (나올 수 없음)
+var gate_door := Vector3(14.0, 0, 25.5)
+var light_pos := Vector3.INF   # 빛의 길 자리 (빛 속으로 들어가면 가운데로 끌려간다)
+func _build_gate() -> void:
+	init_grid(28, 38, true)
+	var c := Vector2(14, 14)
+	for z in 25:
+		for x in gw:
+			if Vector2(x + 0.5, z + 0.5).distance_to(c) < 10.5:
+				set_block(x, z, false)
+	block_rect(9, 27, 19, 35, false)   # 문 앞 방
+	block_rect(12, 25, 16, 27, false)  # 문까지 짧은 복도
+	_snap_walls()
+	spawn = Vector3(14.0, 0, 33.0)
+	cam_bias = Vector3(0, 0, -1.6)
+	for a in 8:
+		var ang := TAU * float(a) / 8.0 + 0.4
+		var tp := Vector3(14 + cos(ang) * 8.6, 0, 14 + sin(ang) * 8.6)
+		if tp.distance_to(Vector3(14, 0, 23)) > 3.5:
+			tombstone(Vector3(floorf(tp.x) + 0.5, 0, floorf(tp.z) + 0.5))
+	# 큰 돌문 (복도 끝을 막는다)
+	for x in range(12, 16):
+		set_block(x, 25, true)
+	put(Art.box(Vector3(4.2, 3.6, 0.6), Color(0.2, 0.19, 0.22)), gate_door + Vector3(0, 1.8, -0.2))
+	put(Art.box(Vector3(0.12, 3.2, 0.66), Color(0.55, 0.42, 0.25), 0.4), gate_door + Vector3(0, 1.7, -0.2))
+	put(Art.box(Vector3(3.2, 0.3, 0.7), Color(0.5, 0.36, 0.7), 1.6), gate_door + Vector3(0, 3.3, -0.15))
+	_glow(gate_door + Vector3(0, 2.6, 0.8), Color(0.75, 0.5, 1.0), 1.6, 6.0)
+	add_label(gate_door + Vector3(0, 4.3, 0), "무덤지기의 관문", Color(1.0, 0.75, 0.6), 19, true, "6층으로 가는 길")
+	var it := add_interact(gate_door + Vector3(0, 0, 1.0), 2.2, "관문 열기", Callable(main, "ask_gate_enter"))
+	it["gate"] = true
+	# 문 앞 방: 포기하고 나가는 탈출구 + 횃불
+	add_exit(Vector3(10.5, 0, 33.5))
+	for tp2: Vector3 in [Vector3(9.5, 0.4, 28.5), Vector3(18.5, 0.4, 28.5)]:
+		if Zone.has_models():
+			model("dungeon/torch_lit", tp2, 0.7)
+		_glow(tp2 + Vector3(0, 1.2, 0), Color(1.0, 0.7, 0.4), 1.0, 6.0)
+
+## 관문 안으로: 보스방 문 안쪽에 선다. 기름이 다시 줄기 시작한다
+func enter_gate() -> void:
+	calm = false
+	# 무덤지기는 문을 열고 들어설 때 나타난다 (문 앞 방에서 보스 이름·막대가 미리 뜨지 않게)
+	var bm: Monster = main.spawn_monster("boss", floor_no, Vector3(14.0, 0, 9.0), false)
+	if bm:
+		bm.make_mega()
+	main.player.position = Vector3(14.0, 0, 22.0)
+	main.cam_target = main.player.position + cam_bias
+	for it: Dictionary in interactables:
+		if it.has("gate"):
+			it["label"] = "관문 (닫힘)"
+			it["action"] = func() -> void: Game.message.emit("문은 굳게 닫혔다. 무덤지기를 쓰러뜨려야 한다.", Color(1.0, 0.7, 0.6))
+
+func _gate_cleared() -> void:
+	# 희귀 상자 · 탈출구 · 빛의 길
+	var who: Vector3 = main.player.position
+	var cands: Array = [Vector3(9.5, 0, 12.5), Vector3(18.5, 0, 12.5), Vector3(9.5, 0, 17.5), Vector3(18.5, 0, 17.5)]
+	cands.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.distance_to(who) > b.distance_to(who))
+	add_chest(cands[0], 2)
+	add_exit(Vector3(14.5, 0, 19.5))
+	var lp := Vector3(14.0, 0, 11.0)
+	light_pos = lp
+	main.light_pillar(lp, self)
+	add_label(lp + Vector3(0, 4.0, 0), "빛의 길", Color(1.0, 0.95, 0.75), 19, true, "6층으로")
+	add_interact(lp, 2.0, "빛 속으로 들어가기 (6층으로)", Callable(main, "light_ascend"))
+	Game.message.emit("하늘에서 빛이 내려왔습니다. 빛 속으로 들어가면 6층으로 갑니다.", Color(1.0, 0.92, 0.65))
 
 func _next_floor_prompt() -> String:
 	return "미궁 %d층으로 내려가기" % Game.depth()
@@ -166,6 +235,9 @@ func on_boss_dead() -> void:
 	if boss_portal_made:
 		return
 	boss_portal_made = true
+	if kind == "gate":
+		_gate_cleared()
+		return
 	var pp := Vector3(14.0, 0, 14.0)
 	for m in monsters:
 		if is_instance_valid(m) and (m as Monster).is_boss:
