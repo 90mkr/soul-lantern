@@ -3027,12 +3027,12 @@ func _discardtest() -> void:
 	Game.changed.emit()
 	hud.show_inventory()
 	await _wait(0.5)
-	var far := Vector2(hud.size.x - 30.0, hud.size.y * 0.5)
-	if hud.modal.get_global_rect().has_point(far):
-		far = Vector2(20, hud.size.y - 20)
-	print("T modal rect=", hud.modal.get_global_rect(), " far=", far)
+	# (12-02 17:52) 창이 따로 뜬다: 가방 창 하나만 열려 있으므로 그 창 기준으로 안·밖을 잡는다
+	var wr: Rect2 = (hud.modal.get_child(0) as Control).get_global_rect()
+	var far := Vector2(30.0, hud.size.y * 0.5)
+	print("T window rect=", wr, " far=", far)
 	# 창 안 빈 곳에 놓기 → 그대로
-	var inside := hud.modal.get_global_rect().position + Vector2(20, 20)
+	var inside := wr.position + Vector2(20, 20)
 	var ok0 := await _drag_to(int(junk["uid"]), inside)
 	print("T inside-drop dragged=", ok0, " bag=", (Game.p["bag"] as Array).size())
 	# 잡동사니 → 창 밖 → 바로 발밑에
@@ -4417,6 +4417,22 @@ func _frosttest() -> void:
 	get_tree().quit()
 
 # ───────── 점검: 가방·장비 창 개편 (가안 B) 화면 ─────────
+func _find_tip(n: Node, uid: int) -> Control:
+	if n is ItemTipButton and not (n as ItemTipButton).tip_it.is_empty() and int((n as ItemTipButton).tip_it["uid"]) == uid:
+		return n as Control
+	for c: Node in n.get_children():
+		var r := _find_tip(c, uid)
+		if r != null:
+			return r
+	return null
+
+func _mouse_to(p: Vector2) -> void:
+	var mm := InputEventMouseMotion.new()
+	mm.position = p
+	mm.global_position = p
+	Input.parse_input_event(mm)
+	await _wait(0.25)
+
 func _invbtest() -> void:
 	await _wait(0.5)
 	hud.close_modal()
@@ -4439,11 +4455,53 @@ func _invbtest() -> void:
 	Game._place("bag", ItemDB.make_gear("gloves", 2, 5, Game.next_uid()))
 	Game.p["gold"] = 1280
 	hud.show_inventory()
+	await _wait(0.4)
+	await _shot("v0_bag_only")
+	hud.close_modal()
+	hud.show_equipment()
+	await _wait(0.4)
+	await _shot("v0_eq_only")
+	hud._inv_open(false)
 	await _wait(0.5)
 	await _shot("v1_inv_b")
 	hud._select_item(int(sel_it["uid"]), "bag")
 	await _wait(0.4)
 	await _shot("v2_inv_b_sel")
+	# (12-02 17:52) 올려 둔 물건에 R 회전 · P 판매, 창 윗부분 끌어 옮기기
+	var tb := _find_tip(hud.modal, int(sel_it["uid"]))
+	await _mouse_to(tb.get_global_rect().get_center())
+	print("T hover=", hud._hover_item(), " hint=", (tb as ItemTipButton).tip_hint)
+	_key(KEY_R)
+	await _wait(0.3)
+	print("T rot after R=", int(hud._find_any(int(sel_it["uid"]), "bag").get("rot", 0)))
+	await _mouse_to(_find_tip(hud.modal, int(sel_it["uid"])).get_global_rect().get_center())
+	_key(KEY_P)
+	await _wait(0.3)
+	print("T ask box after P=", is_instance_valid(hud._discard_box))
+	await _shot("v7_p_sell")
+	hud._close_discard_box()
+	var w_eq: Control = hud.modal.get_child(0) if hud.inv_top == "bag" else hud.modal.get_child(1)
+	var p0 := w_eq.position
+	var gp := w_eq.global_position + Vector2(300, 30)
+	await _mouse_to(gp)
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = gp
+	mb.global_position = gp
+	Input.parse_input_event(mb)
+	await _wait(0.1)
+	await _mouse_to(gp + Vector2(-90, 24))
+	var mb2 := mb.duplicate() as InputEventMouseButton
+	mb2.pressed = false
+	mb2.position = gp + Vector2(-90, 24)
+	mb2.global_position = mb2.position
+	Input.parse_input_event(mb2)
+	await _wait(0.2)
+	print("T window moved ", p0, " -> ", hud.inv_pos, " top=", hud.inv_top)
+	await _mouse_to(Vector2(640, 700))
+	await _shot("v8_moved")
+	hud.inv_pos.clear()
 	# 조합표 보기
 	hud.inv_recipes = true
 	hud._show_inv()
