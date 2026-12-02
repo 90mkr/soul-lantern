@@ -4787,9 +4787,9 @@ const C_PRICE_NO := Color(0.92, 0.48, 0.38) # 골드가 모자란 값
 ## 상자 그림: 등급마다 다른 궤짝 (12-02 18:15 팀장님: 보물상자 그림 다시 뽑음). 그림은 2배 크기, 안쪽 창 폭 300 = 5칸 + 여백
 ## size: 화면 크기 · in: 그림 속 어두운 안쪽 · plates: 아래 놋쇠 이름판 두 개
 const LOOT_FRAMES := [
-	{"tex": "ui/inv_loot_0", "size": Vector2(366.5, 384.0), "in": Rect2(32.5, 98.5, 300.0, 238.5), "plates": [Rect2(82, 345, 74, 22), Rect2(207, 345, 74, 22)]},      # 나무 상자: 갈색 가죽·놋쇠 징
-	{"tex": "ui/inv_loot_1", "size": Vector2(398.5, 413.5), "in": Rect2(49.5, 136.0, 300.0, 225.5), "plates": [Rect2(81, 369, 80, 21), Rect2(238, 369, 80, 21)]},   # 고급 상자: 초승달 문장·자물쇠
-	{"tex": "ui/inv_loot_2", "size": Vector2(372.0, 381.0), "in": Rect2(36.0, 100.0, 300.0, 226.0), "plates": [Rect2(93, 340, 70, 20), Rect2(209, 340, 69, 20)]},   # 희귀 상자: 금 장식·보석 더미
+	{"tex": "ui/inv_loot_0", "size": Vector2(380.5, 384.0), "in": Rect2(39.5, 98.0, 300.0, 236.0), "plates": [Rect2(70, 342, 102, 27), Rect2(208, 343, 102, 27)], "rot": [0.0, -4.0]},   # 나무 상자: 해진 갈색 가죽·놋쇠 징 (오른쪽 이름판은 삐뚤게 달림)
+	{"tex": "ui/inv_loot_1", "size": Vector2(399.0, 413.0), "in": Rect2(49.5, 133.5, 300.0, 224.5), "plates": [Rect2(72, 366, 97, 25), Rect2(229, 366, 98, 25)], "rot": [0.0, 0.0]},   # 고급 상자: 초승달 문장·자물쇠, 썩은 나무·녹슨 사슬
+	{"tex": "ui/inv_loot_2", "size": Vector2(376.5, 379.5), "in": Rect2(38.0, 101.5, 300.0, 221.0), "plates": [Rect2(92, 335, 80, 23), Rect2(207, 335, 82, 23)], "rot": [0.0, 0.0]},   # 희귀 상자: 해진 벨벳·벗겨진 금 장식·쏟아진 금화
 ]
 
 ## 가죽 빛깔 단추 (상점·상자 공용)
@@ -5154,10 +5154,15 @@ func _show_loot_b() -> void:
 		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pl.add_theme_font_override("font", font_b)
-		pl.add_theme_font_size_override("font_size", 11)
-		pl.add_theme_color_override("font_color", C_BRASS_TXT)
+		pl.add_theme_font_size_override("font_size", 12)
+		# 낡아 어두워진 놋쇠 판: 짙은 글씨는 묻혀서, 밝은 글씨에 어두운 테두리
+		pl.add_theme_color_override("font_color", Color(0.99, 0.91, 0.72))
+		pl.add_theme_color_override("font_outline_color", Color(0.13, 0.08, 0.04, 0.9))
+		pl.add_theme_constant_override("outline_size", 4)
 		pl.position = r.position
 		pl.size = r.size
+		pl.pivot_offset = r.size * 0.5
+		pl.rotation = deg_to_rad(float((lf["rot"] as Array)[pi]))
 		pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hold.add_child(pl)
 	if used == 0:
