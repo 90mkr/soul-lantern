@@ -694,6 +694,7 @@ func _process(delta: float) -> void:
 
 func _proc_body(delta: float) -> void:
 	_bag_drag_scroll(delta)
+	_stash_drag_scroll(delta)
 	_debug_tag_update()
 	title_t += delta
 	for l: Dictionary in logs.duplicate():
@@ -1989,6 +1990,13 @@ func _grid_view(title: String, src: String, max_h: float, extra_btn := "", extra
 		top.add_child(cnt)
 	if src == "bag":
 		vb.add_child(_bag_frame(dims))
+		return pc
+	if src == "stash" and Art.tex(CHEST_TEX) != null:
+		# (미리보기) 창고 = 나무 궤짝 그림이 곧 틀. 제목 줄·검은 상자 없이 그림만
+		for c in vb.get_children():
+			c.queue_free()
+		pc.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		vb.add_child(_chest_frame(dims, 6 if max_h >= 300.0 else 4))
 		return pc
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(dims.x * CELL + 12.0, minf(max_h, dims.y * CELL + 4.0))
@@ -4770,3 +4778,117 @@ func _dbg_descend() -> void:
 		return
 	close_modal()
 	main.descend()
+
+
+# ───────── 창고 창 = 나무 궤짝 그림 (미리보기 · 12-02 팀장님 1안: 호두색 궤짝) ─────────
+## 그림 ui/inv_stash (1069×868, 2배 크기 · 칸 108). 안쪽 빈 자리 (103, 237) 864×490.
+## 줄 수에 맞춰 옆 널빤지 가운데(세로 결이라 늘여도 티가 안 남)만 늘인다. 뚜껑·바닥·쇠 모서리는 그대로.
+const CHEST_TEX := "ui/inv_stash"
+const CHEST_SIZE := Vector2(1069, 868)
+const CHEST_IN := Rect2(103, 237, 864, 490)
+const CHEST_BAND := Vector2(300, 660)        # 늘이는 띠의 위·아래 (그림 좌표)
+const CHEST_PLATE_Y := 790.0                 # 아래 이름판 가운데 높이
+const CHEST_PLATE_X := [342.0, 729.0]        # 왼쪽(칸 수) · 오른쪽(창고 정리) 이름판 가운데
+var _stash_sc: ScrollContainer = null
+var _stash_scroll := 0
+
+func _chest_frame(dims: Vector2i, view_rows: int) -> Control:
+	var rows := dims.y
+	var view := mini(rows, view_rows)
+	var extra := view * CELL * 2.0 - CHEST_IN.size.y      # 그림 좌표로 더 늘일 높이
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(CHEST_SIZE.x, CHEST_SIZE.y + extra) * 0.5
+	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var np := NinePatchRect.new()
+	np.texture = Art.tex(CHEST_TEX)
+	np.patch_margin_top = int(CHEST_BAND.x)
+	np.patch_margin_bottom = int(CHEST_SIZE.y - CHEST_BAND.y)
+	np.size = Vector2(CHEST_SIZE.x, CHEST_SIZE.y + extra)
+	np.scale = Vector2(0.5, 0.5)
+	np.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(np)
+	var sc := ScrollContainer.new()
+	sc.position = CHEST_IN.position * 0.5
+	sc.size = Vector2(dims.x * CELL + 6.0, view * CELL)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if view < rows else ScrollContainer.SCROLL_MODE_DISABLED
+	var vs := sc.get_v_scroll_bar()
+	vs.custom_minimum_size = Vector2(5, 0)
+	vs.custom_step = CELL
+	vs.add_theme_stylebox_override("scroll", _box(Color(0.12, 0.11, 0.1, 0.6), 3, Color(0, 0, 0, 0), 0))
+	for gk: String in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		vs.add_theme_stylebox_override(gk, _box(Color(0.62, 0.56, 0.47) if gk == "grabber" else Color(0.82, 0.76, 0.64), 3, Color(0, 0, 0, 0), 0))
+	box.add_child(sc)
+	sc.add_child(_grid_canvas("stash"))
+	_stash_sc = sc
+	var plate_y: float = (CHEST_PLATE_Y + extra) * 0.5
+	# 왼쪽 이름판: 칸 수 (쇠에 새긴 글씨)
+	var used: int = Game.cells_used("stash")
+	var cnt := Label.new()
+	cnt.text = "%d / %d칸" % [used, dims.x * dims.y]
+	cnt.add_theme_font_override("font", font_b)
+	cnt.add_theme_font_size_override("font_size", 15)
+	cnt.add_theme_color_override("font_color", Color(1.0, 0.62, 0.42) if used >= dims.x * dims.y else Color(0.95, 0.9, 0.78))
+	cnt.add_theme_color_override("font_shadow_color", Color(0.05, 0.04, 0.03, 0.85))
+	cnt.add_theme_constant_override("shadow_offset_x", 0)
+	cnt.add_theme_constant_override("shadow_offset_y", 1)
+	cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cnt.size = Vector2(132, 30)
+	cnt.position = Vector2(float(CHEST_PLATE_X[0]) * 0.5 - 66.0, plate_y - 15.0)
+	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(cnt)
+	# 오른쪽 이름판: 「창고 정리」 (이름판 자체가 단추)
+	var tb := Button.new()
+	tb.text = "창고 정리"
+	tb.flat = true
+	tb.focus_mode = Control.FOCUS_NONE
+	tb.add_theme_font_override("font", font_b)
+	tb.add_theme_font_size_override("font_size", 15)
+	tb.add_theme_color_override("font_color", Color(0.95, 0.9, 0.78))
+	tb.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.5))
+	tb.add_theme_color_override("font_pressed_color", Color(0.8, 0.74, 0.62))
+	for sk: String in ["normal", "pressed", "focus"]:
+		tb.add_theme_stylebox_override(sk, StyleBoxEmpty.new())
+	tb.add_theme_stylebox_override("hover", _box(Color(1, 0.95, 0.82, 0.14), 4, Color(0, 0, 0, 0), 0))
+	tb.size = Vector2(132, 30)
+	tb.position = Vector2(float(CHEST_PLATE_X[1]) * 0.5 - 66.0, plate_y - 15.0)
+	tb.pressed.connect(_tidy_stash)
+	box.add_child(tb)
+	if view < rows:
+		var more := Label.new()
+		more.add_theme_font_override("font", font_b)
+		more.add_theme_font_size_override("font_size", 13)
+		more.add_theme_color_override("font_color", Color(0.92, 0.89, 0.82))
+		more.add_theme_stylebox_override("normal", _box(Color(0.08, 0.075, 0.07, 0.92), 11, Color(0.45, 0.42, 0.37), 0))
+		more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(more)
+		var upd := func(v: float) -> void:
+			_stash_scroll = int(v)
+			var left := rows - view - int(roundf(v / CELL))
+			more.visible = left > 0
+			more.text = "   ▼ %d줄 더   " % left
+			more.reset_size()
+			more.position = Vector2(sc.position.x + (dims.x * CELL - more.size.x) * 0.5, sc.position.y + view * CELL - more.size.y - 4.0)
+		vs.value_changed.connect(upd)
+		upd.call(0.0)
+		var keep := clampi(_stash_scroll, 0, int((rows - view) * CELL))
+		(func() -> void:
+			if is_instance_valid(sc):
+				sc.scroll_vertical = keep
+				upd.call(float(keep))).call_deferred()
+	else:
+		_stash_scroll = 0
+	return box
+
+## 물건을 끌고 창고 위·아래 끝에 가면 저절로 넘어간다 (가방과 같은 규칙)
+func _stash_drag_scroll(delta: float) -> void:
+	if not is_instance_valid(_stash_sc) or not _stash_sc.is_visible_in_tree() or not get_viewport().gui_is_dragging():
+		return
+	var m := _stash_sc.get_local_mouse_position()
+	if m.x < -10.0 or m.x > _stash_sc.size.x + 10.0:
+		return
+	if m.y < 26.0 and m.y > -40.0:
+		_stash_sc.scroll_vertical -= int(420.0 * delta)
+	elif m.y > _stash_sc.size.y - 26.0 and m.y < _stash_sc.size.y + 40.0:
+		_stash_sc.scroll_vertical += int(420.0 * delta)

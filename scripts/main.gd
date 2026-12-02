@@ -93,6 +93,8 @@ func _ready() -> void:
 		_recipetest()
 	elif OS.get_cmdline_user_args().has("--invwtest"):
 		_invwtest()
+	elif OS.get_cmdline_user_args().has("--stashtest"):
+		_stashtest()
 	elif OS.get_cmdline_user_args().has("--bushtest"):
 		_bushtest()
 	elif OS.get_cmdline_user_args().has("--invbtest"):
@@ -4539,4 +4541,40 @@ func _selltest() -> void:
 	await _shot("sell_all_ask")
 	await _click_box_btn(0)
 	print("T sell_all confirm gold_up=", int(Game.p["gold"]) > g0, " left=", Game.sell_items.size())
+	get_tree().quit()
+
+
+# ───────── 점검(미리보기): 창고 = 나무 궤짝 틀 ─────────
+func _stashtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	seed(7)
+	var kinds := ["gear0", "gear1", "gear2", "ring", "rune", "valuable", "junk", "orb", "ash", "core", "rune", "gear2", "valuable", "rune", "gear1", "junk", "ring", "rune", "gear0", "valuable", "gear2", "rune"]
+	for k: String in kinds:
+		var before: Array = Game.p["bag"].duplicate()
+		Game.debug_give_kind(k)
+		for it: Dictionary in Game.p["bag"].duplicate():
+			if not before.has(it):
+				Game.p["bag"].erase(it)
+				if not Game._place("stash", it):
+					Game._place("bag", it)
+	Game.debug_give_kind("gear1")
+	Game.debug_give_kind("rune")
+	Game.debug_give_kind("valuable")
+	hud.show_inventory(true)
+	await _wait(0.4)
+	print("T stash modal size=", hud.modal.get_child(0).size if hud.modal != null else Vector2.ZERO, " rows=", Game.stash_rows(), " used=", Game.cells_used("stash"))
+	await _shot("stash_open")
+	hud._stash_sc.scroll_vertical = 108
+	await _wait(0.2)
+	await _shot("stash_scrolled")
+	hud.close_modal()
+	hud._shop_sell_open()
+	await _wait(0.4)
+	print("T sell modal size=", hud.modal.get_child(0).size if hud.modal != null else Vector2.ZERO)
+	await _shot("stash_sell")
 	get_tree().quit()
