@@ -353,6 +353,16 @@ static func convert_ring(it: Variant) -> Variant:
 	if typeof(it) != TYPE_DICTIONARY:
 		return it
 	var d: Dictionary = it
+	if is_soul(d):   # 혼 속 반지도 함께 바꾼다
+		convert_ring(d.get("of", {}))
+		return d
+	# (12-02) 갈증의 반지 → 서리의 반지 (같은 등급)
+	if String(d.get("base", "")) == "ring_thirst":
+		var rr := clampi(int(d.get("rarity", 0)), 0, 2)
+		d.erase("leech")
+		d["base"] = "ring_frost"
+		d["name"] = RINGS["ring_frost"]["name"]
+		d["frost"] = float(RINGS["ring_frost"]["vals"][rr])
 	if String(d.get("base", "")) == "ring_beast" and not d.has("killheal"):
 		d.erase("crit")
 		d["killheal"] = float(RINGS["ring_beast"]["vals"][clampi(int(d.get("rarity", 0)), 0, 2)])
@@ -369,18 +379,18 @@ static func is_valuable(it: Dictionary) -> bool:
 const RINGS := {
 	"ring_beast": {"name": "맹수의 반지", "stat": "killheal", "label": "처치 시 생명 회복", "fmt": "%.1f%%", "vals": [1.5, 2.5, 3.5], "w": 24},   # (12-02) 치명타는 영의 룬으로 옮김
 	"ring_wind": {"name": "바람의 반지", "stat": "speed", "label": "이동 속도", "fmt": "+%.1f%%", "vals": [3.0, 4.5, 6.0], "w": 22},
-	"ring_thirst": {"name": "갈증의 반지", "stat": "leech", "label": "준 피해만큼 회복", "fmt": "%.1f%%", "vals": [0.5, 1.0, 1.5], "w": 18},
+	"ring_frost": {"name": "서리의 반지", "stat": "frost", "label": "때릴 때 적 이동 -40% (1.5초)", "fmt": "%.0f%% 확률", "vals": [10.0, 14.0, 18.0], "w": 18},   # (12-02) 갈증의 반지 대신 — 회복이 맹수와 겹쳐서
 	"ring_time": {"name": "시간의 반지", "stat": "cdr", "label": "기술 대기 시간", "fmt": "-%.1f%%", "vals": [3.0, 5.0, 7.0], "w": 20},
 	"ring_lamp": {"name": "등불의 반지", "stat": "light", "label": "내 둘레 빛", "fmt": "+%.1fm", "vals": [0.4, 0.6, 0.9], "w": 16},
 }
-const RING_ORDER := ["ring_beast", "ring_wind", "ring_thirst", "ring_time", "ring_lamp"]
+const RING_ORDER := ["ring_beast", "ring_wind", "ring_frost", "ring_time", "ring_lamp"]
 ## 희귀 반지 특수 효과 (하나가 무작위로 붙는다)
 const RING_SPECIALS := {
 	"hunt": "사냥꾼: 몬스터를 잡으면 3초 동안 이동 속도 +15%",
 	"grit": "불굴: 생명이 30% 아래일 때 받는 피해 -20%",
 	"treasure": "보물 사냥: 상자를 처음 열 때 최대 생명의 7% 회복",
 }
-const RING_STATS := ["killheal", "speed", "leech", "cdr", "light"]
+const RING_STATS := ["killheal", "speed", "frost", "cdr", "light"]
 
 static func is_ring(it: Dictionary) -> bool:
 	return String(it.get("slot", "")) == "ring"
@@ -528,8 +538,8 @@ const BASES := {
 }
 const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
-const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag", "bag_satchel": "bag", "bag_raider": "bag",
-	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_thirst": "ring_thirst", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
+const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_pouch": "bag_pouch", "bag_satchel": "bag_satchel", "bag_raider": "bag_raider",
+	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_frost": "ring_frost", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
 
 ## 따로 그린 혼 그림이 있는지 (assets/icons/○○_soul.png)
 static func has_soul_icon(base_icon: String) -> bool:
@@ -654,7 +664,7 @@ static func color(it: Dictionary) -> Color:
 
 static func power(it: Dictionary) -> float:
 	if is_ring(it):
-		return float(it.get("killheal", 0)) * 4.0 + float(it.get("speed", 0)) * 2.5 + float(it.get("leech", 0)) * 7.0 + float(it.get("cdr", 0)) * 2.5 + float(it.get("light", 0)) * 18.0 + (10.0 if it.has("sp") else 0.0)
+		return float(it.get("killheal", 0)) * 4.0 + float(it.get("speed", 0)) * 2.5 + float(it.get("frost", 0)) * 1.2 + float(it.get("cdr", 0)) * 2.5 + float(it.get("light", 0)) * 18.0 + (10.0 if it.has("sp") else 0.0)
 	if is_rune(it):
 		return float(it.get("atk", 0)) * 4.0 + float(it.get("pen", 0)) * 0.4 + float(it.get("elite", 0)) * 0.8 \
 			+ float(it.get("def", 0)) * 4.0 + float(it.get("hp", 0)) * 0.4 + float(it.get("dr", 0)) * 2.0 \

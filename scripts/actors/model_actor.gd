@@ -293,6 +293,13 @@ func set_tint(c: Color) -> void:
 	if qmat:
 		qmat.set_shader_parameter("tint", c)
 
+func get_tint() -> Color:
+	if qmat:
+		var v: Variant = qmat.get_shader_parameter("tint")
+		if typeof(v) == TYPE_COLOR:
+			return v
+	return Color(1, 1, 1)
+
 func _process(delta: float) -> void:
 	if not Perf.on:
 		_proc_body(delta)

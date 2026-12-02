@@ -1505,7 +1505,7 @@ func _migrate() -> void:
 			eq0.erase(rs)
 			if not _place("rune", ro) and not _place("bag", ro):
 				_place("stash", ro)
-	# (12-02) 옛 맹수의 반지 → 처치 시 생명 회복
+	# (12-02) 옛 맹수의 반지 → 처치 시 생명 회복 · 갈증의 반지 → 서리의 반지 (혼 속 반지 포함)
 	for key2: String in ["bag", "stash"]:
 		for it2: Variant in p.get(key2, []):
 			ItemDB.convert_ring(it2)
@@ -2163,8 +2163,9 @@ func move_mult() -> float:
 	return 1.0 + 0.01 * minf(SPEED_CAP, perk_val("swift") + skill_val("swift") + ring_stat("speed"))
 
 ## 준 피해 중 회복 비율 (최대 8%)
-func leech_rate() -> float:
-	return minf(0.08, 0.01 * ring_stat("leech"))
+## 서리의 반지: 때릴 때 적을 느리게 할 확률 (반지의 영혼 % 포함, 최대 30%)
+func frost_chance() -> float:
+	return minf(0.3, 0.01 * ring_stat("frost"))
 
 func exp_need() -> float:
 	return roundf(90.0 * pow(float(level()), 1.3))   # 12-02: 능력 포인트가 비싸진 만큼 레벨 곡선을 완만하게 (예전 70 × 레벨^1.6)

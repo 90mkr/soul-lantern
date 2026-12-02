@@ -95,6 +95,8 @@ func _ready() -> void:
 		_invwtest()
 	elif OS.get_cmdline_user_args().has("--bushtest"):
 		_bushtest()
+	elif OS.get_cmdline_user_args().has("--frosttest"):
+		_frosttest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -1055,9 +1057,9 @@ func deal(m: Monster, mult: float, dir: Vector3, stun_t: float, knock: float) ->
 	var hit_pos := m.position + Vector3(0, 0.95 * m.vis.base_s, 0)
 	var boss := m.is_boss
 	m.take_damage(float(r["dmg"]), crit, dir, stun_t, knock)
-	# 갈증의 반지: 준 피해의 일부만큼 회복
-	if Game.leech_rate() > 0.0 and not player.dead:
-		Game.heal(float(r["dmg"]) * Game.leech_rate())
+	# 서리의 반지: 확률로 적 이동 -40% 1.5초 (정예·보스는 절반 시간)
+	if not m.dead and Game.frost_chance() > 0.0 and randf() < Game.frost_chance():
+		m.chill(0.75 if (m.elite or m.is_boss) else 1.5)
 	_hit_feedback(hit_pos, dir, mult >= 1.4, crit, m.dead, boss)
 
 ## 타격감: 순간 멈춤 + 화면 흔들림 + 불꽃 + 번쩍임 + 소리를 타격 무게에 맞춰 한꺼번에 준다.
@@ -4307,4 +4309,88 @@ func _bushtest() -> void:
 	await _wait(0.4)
 	print("T entered zone=", zone.zone_id, " mods_off=", Game.mods_off)
 	await _shot("b5_after_fork")
+	get_tree().quit()
+
+## 서리의 반지 점검 (12-02): 옛 갈증의 반지 변환 · 확률 · 느려짐 · 정예 절반
+func _frosttest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	# 옛 저장: 낀 반지·가방·혼 속 갈증의 반지
+	var old := {"uid": Game.next_uid(), "base": "ring_thirst", "name": "갈증의 반지", "slot": "ring", "rarity": 2, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0, "leech": 1.5, "sp": "grit"}
+	Game.p["equip"]["ring"] = old
+	var old_b := old.duplicate(true)
+	old_b["rarity"] = 0
+	old_b["uid"] = Game.next_uid()
+	Game.p["bag"] = [old_b]
+	var sl := {"uid": Game.next_uid(), "base": "soul", "name": "갈증의 반지의 혼", "slot": "material", "rarity": 1, "of": old.duplicate(true)}
+	(sl["of"] as Dictionary)["rarity"] = 1
+	Game.p["stash"] = [sl]
+	Game._migrate()
+	var e: Dictionary = Game.p["equip"]["ring"]
+	print("T equip ", e["base"], " ", e["name"], " frost=", e.get("frost"), " leech=", e.get("leech"), " sp=", e.get("sp"))
+	var b: Dictionary = (Game.p["bag"] as Array)[0]
+	print("T bag ", b["base"], " frost=", b.get("frost"))
+	var so: Dictionary = ((Game.p["stash"] as Array)[0] as Dictionary)["of"]
+	print("T soul-of ", so["base"], " frost=", so.get("frost"), " icon=", ItemDB.icon((Game.p["stash"] as Array)[0]))
+	print("T text: ", ItemDB.stat_text(e))
+	print("T chance rare=", Game.frost_chance())
+	Game.p["lantern"]["ring"] = 10
+	print("T chance rare + ring soul 10=", snappedf(Game.frost_chance(), 0.001), " (cap 0.3)")
+	Game.p["lantern"]["ring"] = 0
+	# 뽑기: 서리의 반지 비중
+	var cnt := {}
+	for i in 4000:
+		var r := ItemDB.random_ring(0, Game.next_uid())
+		cnt[r["base"]] = int(cnt.get(r["base"], 0)) + 1
+	print("T ring drop mix=", cnt)
+	# 실제로 때리기
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.4)
+	player.invuln = 999.0
+	var ms: Array = zone.monsters.filter(func(x: Monster) -> bool: return not x.dead and not x.is_boss)
+	if ms.is_empty():
+		print("T no monster")
+		get_tree().quit()
+		return
+	var m: Monster = ms[0]
+	m.max_hp = 1e9
+	m.hp = 1e9
+	var hits := 0
+	var chilled := 0
+	for i in 2000:
+		m.frost_t = 0.0
+		deal(m, 0.01, Vector3(1, 0, 0), 0.0, 0.0)
+		hits += 1
+		if m.frost_t > 0.0:
+			chilled += 1
+	print("T hits=", hits, " chilled=", chilled, " rate=", snappedf(float(chilled) / hits, 0.001), " (기대 0.18)")
+	m.frost_t = 0.0
+	m.chill(1.5)
+	print("T normal frost_t=", m.frost_t)
+	m.frost_t = 0.0
+	m.elite = true
+	var t2 := 0.0
+	for i in 300:
+		deal(m, 0.01, Vector3(1, 0, 0), 0.0, 0.0)
+		t2 = maxf(t2, m.frost_t)
+		if t2 > 0.0:
+			break
+	print("T elite frost_t=", t2, " (0.75)")
+	# 실제 이동 속도: 1초 동안 움직인 거리 비교
+	m.elite = false
+	m.stun = 0.0
+	var p0 := m.position
+	m.frost_t = 0.0
+	m._move(Vector3(1, 0, 0), 4.0, 0.1)
+	var d_norm := (m.position - p0).length()
+	p0 = m.position
+	m.frost_t = 1.0
+	m._move(Vector3(1, 0, 0), 4.0, 0.1)
+	var d_frost := (m.position - p0).length()
+	print("T move normal=", snappedf(d_norm, 0.001), " frost=", snappedf(d_frost, 0.001), " ratio=", snappedf(d_frost / maxf(0.0001, d_norm), 0.01))
 	get_tree().quit()

@@ -184,6 +184,17 @@ var ghost_t := 0.0
 var ghost_out := 0.0
 var hunter := false   # 랜턴이 2분 아래로 줄면 나오는 「달라붙는 혼령」: 안개 밖에서도 흩어지지 않는다
 var spd_mul := 1.0     # 이동 속도 배율 (달라붙는 혼령은 느리게)
+var frost_t := 0.0     # 서리의 반지: 남은 느려짐 시간 (이동 -40%)
+var frost_prev := Color(1, 1, 1)   # 얼기 전 색
+const FROST_SLOW := 0.6
+func chill(t: float) -> void:
+	var fresh := frost_t <= 0.0
+	frost_t = maxf(frost_t, t)
+	if fresh and vis is ModelActor:
+		frost_prev = (vis as ModelActor).get_tint()
+		(vis as ModelActor).set_tint(Color(0.72, 0.9, 1.25))
+	if fresh:
+		main.add_floater(position + Vector3(0, 1.7, 0), "느려짐", Color(0.7, 0.9, 1.0), false)
 func make_wraith() -> void:
 	state = "chase"
 	hunt_t = 30.0
@@ -239,7 +250,7 @@ func _move(dir: Vector3, speed: float, delta: float) -> void:
 		var min_d := radius + o.radius + 0.25
 		if dist < min_d and dist > 0.001:
 			push += d / dist * (min_d - dist) * 3.0
-	var v := dir * speed * spd_mul * zone.move_mult_at(position, dir) + push + zone.flow_push(position)
+	var v := dir * speed * spd_mul * (FROST_SLOW if frost_t > 0.0 else 1.0) * zone.move_mult_at(position, dir) + push + zone.flow_push(position)
 	position = zone.slide(position, v * delta, radius)
 	position.y = 0.0
 
@@ -263,6 +274,10 @@ func _proc_body(delta: float) -> void:
 	if type_id == "wraith" and _ghost_tick(delta):
 		return
 	show_hp_t -= delta
+	if frost_t > 0.0:
+		frost_t -= delta
+		if frost_t <= 0.0 and vis is ModelActor:
+			(vis as ModelActor).set_tint(frost_prev)
 	cd -= delta
 	laser_cd -= delta
 	if boss_light:
