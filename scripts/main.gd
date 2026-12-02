@@ -1273,16 +1273,13 @@ func give_up() -> void:
 	goto_zone("village")
 	player.rebuild_visual()
 	Game.changed.emit()
-	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n" + _souls_kept_text(r.get("souls_kept", []), r.get("souls_lost", [])) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
+	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n" + _souls_kept_text(r.get("souls_kept", [])) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
 
 ## 죽거나 포기했을 때 랜턴에 남은 혼 안내 (없으면 빈 글)
-func _souls_kept_text(kept: Array, lost: Array = []) -> String:
-	var t := ""
-	if not kept.is_empty():
-		t += "랜턴에 남은 혼 %d개 (창고로 들어감)\n· %s\n→ 모르칸의 「혼 깃들이기」로 같은 장비에 옮겨 담으세요.\n\n" % [kept.size(), "\n· ".join(kept)]
-	if not lost.is_empty():
-		t += "창고·가방에 자리가 없어 흩어진 혼 %d개\n· %s\n\n" % [lost.size(), "\n· ".join(lost)]
-	return t
+func _souls_kept_text(kept: Array) -> String:
+	if kept.is_empty():
+		return ""
+	return "랜턴에 남은 혼 %d개 (낀 자리에 그대로 · 능력 꺼짐)\n· %s\n→ 은신처 모르칸의 「혼 되살리기」로 원래 물건으로 되돌리세요.\n\n" % [kept.size(), "\n· ".join(kept)]
 
 func _revive() -> void:
 	var r := {}
@@ -1297,7 +1294,7 @@ func _revive() -> void:
 		var kept: Array = r.get("souls_kept", [])
 		for kn: String in kept:
 			Game.message.emit("%s이 랜턴에 남았습니다." % kn, ItemDB.SOUL_COLOR.lightened(0.2))
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n" + _souls_kept_text(kept, r.get("souls_lost", [])) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 금고 골드 · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n" + _souls_kept_text(kept) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 금고 골드 · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -3839,72 +3836,73 @@ func _soultest() -> void:
 	Game.p["equip"] = {"helm": ItemDB.make_starter("starter_helm", Game.next_uid()), "bag": eq0["bag"].duplicate(true), "armor": eq0["armor"].duplicate(true)}
 	Game.p["runes"] = []
 	print("T starter/bag excluded: kept=", Game._roll_souls().map(func(x: Dictionary) -> String: return String(x["name"])))
-	# 실제로 죽기: 창고로 들어가나
+	# 실제로 죽기 (12-02 15:30): 혼은 낀 자리에 그대로, 능력 꺼짐
 	Game.p["equip"] = eq0.duplicate(true)
-	Game.p["runes"] = [ItemDB.make_rune("rune_deung", 1, Game.next_uid()), ItemDB.make_rune("rune_yeong", 2, Game.next_uid())]
+	var rd1 := ItemDB.make_rune("rune_deung", 1, Game.next_uid())
+	var ry2 := ItemDB.make_rune("rune_yeong", 2, Game.next_uid())
+	Game.p["runes"] = []
+	Game._place("rune", rd1)
+	Game._place("rune", ry2)
+	var pos0 := [int(rd1["gx"]), int(rd1["gy"]), int(ry2["gx"]), int(ry2["gy"])]
+	var stat_before := "atk %.1f def %.1f hp %.0f" % [Game.atk(), Game.defense(), Game.max_hp()]
 	Game.p["stash"] = []
 	Game.p["bag"] = [ItemDB.random_junk(Game.next_uid())]
 	Game.start_raid("dungeon", 600.0)
 	var r := Game.die_in_raid()
 	Game.soul_sure = false
-	var st: Array = Game.p["stash"]
-	print("T died: kept=", r["souls_kept"], " stash=", st.size(), " bag=", (Game.p["bag"] as Array).size(), " equip=", (Game.p["equip"] as Dictionary).size(), " in_raid=", Game.in_raid())
+	var eqd: Dictionary = Game.p["equip"]
+	var rn: Array = Game.p["runes"]
+	print("T died: kept=", r["souls_kept"], " lost_items=", r["lost_items"], " equip slots=", eqd.keys(), " all soul=", eqd.values().all(func(x: Dictionary) -> bool: return ItemDB.is_soul(x)), " runes=", rn.size(), " rune pos kept=", [int(rn[0]["gx"]), int(rn[0]["gy"]), int(rn[1]["gx"]), int(rn[1]["gy"])] == pos0, " stash=", (Game.p["stash"] as Array).size(), " bag=", (Game.p["bag"] as Array).size())
+	print("T stats before=", stat_before, " after=atk %.1f def %.1f hp %.0f (영웅 기본만)" % [Game.atk(), Game.defense(), Game.max_hp()], " recipe=", Game.rune_recipe().is_empty())
 	print("T dialog text:\n", _souls_kept_text(r["souls_kept"]))
-	var s0: Dictionary = st[0]
-	print("T soul item=", s0["name"], " size=", ItemDB.size(s0), " sell=", ItemDB.sell_price(s0), " title=", ItemDB.title(s0), " icon=", ItemDB.icon(s0), " text=", ItemDB.stat_text(s0))
-	print("T equip soul blocked=", not Game.equip(int(s0["uid"]), "stash"))
-	# (12-02) 혼은 원래 크기: 크기 목록 · 창고가 꽉 차면 가방 → 그래도 없으면 흩어짐
-	print("T soul sizes=", st.map(func(x: Dictionary) -> String: return "%s %dx%d/%dx%d" % [String(x["name"]), ItemDB.size(x).x, ItemDB.size(x).y, ItemDB.base_size(ItemDB.soul_of(x)).x, ItemDB.base_size(ItemDB.soul_of(x)).y]))
-	Game.soul_sure = true
-	Game.p["equip"] = eq0.duplicate(true)
-	Game.p["runes"] = []
-	var filler: Array = []
-	var d := Game._dims("stash")
-	for yy in d.y:
-		for xx in d.x:
-			var jk := ItemDB.random_junk(Game.next_uid())
-			jk["gx"] = xx
-			jk["gy"] = yy
-			filler.append(jk)
-	Game.p["stash"] = filler
+	var s0: Dictionary = eqd["gloves"]
+	print("T soul item=", s0["name"], " size=", ItemDB.size(s0), " icon=", ItemDB.icon(s0), " text=", ItemDB.stat_text(s0))
+	# 또 죽기: 혼은 그대로 남는다 (확률 0이어도)
 	Game.start_raid("dungeon", 600.0)
-	var rf := Game.die_in_raid()
-	Game.soul_sure = false
-	print("T full stash: kept=", (rf["souls_kept"] as Array).size(), " lost=", (rf["souls_lost"] as Array).size(), " bag=", (Game.p["bag"] as Array).size(), " grid_ok bag=", Game._grid_ok("bag"), " stash=", Game._grid_ok("stash"))
-	print("T dialog2:\n", _souls_kept_text(rf["souls_kept"], rf["souls_lost"]))
-	Game.p["stash"] = st
-	Game.p["bag"] = []
-	# 깃들이기 조건
-	var helm_soul := {}
-	var rune_soul := {}
-	var ring_soul := {}
-	for it: Dictionary in st:
-		var of: Dictionary = ItemDB.soul_of(it)
-		if String(of["slot"]) == "helm": helm_soul = it
-		if String(of["base"]) == "rune_yeong": rune_soul = it
-		if String(of["slot"]) == "ring": ring_soul = it
-	var same := ItemDB.make_gear("helm", 2, 1, Game.next_uid())
-	var fits := [ItemDB.soul_fits(helm_soul, same), ItemDB.soul_fits(helm_soul, ItemDB.make_gear("helm", 1, 1, 1)), ItemDB.soul_fits(helm_soul, ItemDB.make_gear("armor", 2, 1, 1)),
-		ItemDB.soul_fits(helm_soul, ItemDB.make_starter("starter_helm", 1)), ItemDB.soul_fits(rune_soul, ItemDB.make_rune("rune_yeong", 2, 1)), ItemDB.soul_fits(rune_soul, ItemDB.make_rune("rune_myeol", 2, 1)),
-		ItemDB.soul_fits(rune_soul, ItemDB.make_rune("rune_yeong", 1, 1)), ItemDB.soul_fits(ring_soul, ItemDB.make_ring("ring_beast", 2, 1)), ItemDB.soul_fits(ring_soul, ItemDB.make_ring("ring_wind", 2, 1))]
-	print("T fits [같은 철 투구 T, 가죽 투구 F, 철 갑옷 F, 초심자 F, 같은 룬 T, 다른 종류 룬 F, 다른 등급 룬 F, 같은 반지 T, 다른 반지 F]=", fits)
-	# 깃들이기: 골드 모자람 → 실패 / 넉넉 → 성공, 수치 옮겨짐, 혼 없어짐, 골드 200 빠짐
-	Game.p["equip"]["helm"] = same
-	var before := "%s/%s" % [same["def"], same["hp"]]
+	var r3 := Game.die_in_raid()
+	print("T died again: kept new=", (r3["souls_kept"] as Array).size(), " souls still=", Game.soul_items().size(), " lost_items=", r3["lost_items"])
+	# 새 장갑을 끼면 혼은 가방으로
 	Game.p["gold"] = 50
-	var poor := Game.soul_bind(int(helm_soul["uid"]), int(same["uid"]))
-	Game.p["gold"] = 500
-	var tg := Game.soul_targets(helm_soul)
-	var ok := Game.soul_bind(int(helm_soul["uid"]), int(same["uid"]))
+	var g2 := ItemDB.make_gear("gloves", 0, 1, Game.next_uid())
+	Game._place("bag", g2)
+	Game.equip(int(g2["uid"]))
+	print("T wear over soul: gloves=", Game.p["equip"]["gloves"]["name"], " soul in bag=", (Game.p["bag"] as Array).any(func(x: Dictionary) -> bool: return ItemDB.is_soul(x)))
+	# 혼은 빼기만 가능: 가방의 장갑 혼을 다시 끼기 → 막힘 / 가방의 룬 혼을 룬 판에 놓기 → 막힘
+	var gsoul: Dictionary = {}
+	for x: Dictionary in Game.p["bag"]:
+		if ItemDB.is_soul(x): gsoul = x
+	var re_eq := Game.equip(int(gsoul["uid"]))
+	var rsoul: Dictionary = (Game.p["runes"] as Array)[0]
+	Game.unequip_to(int(rsoul["uid"]), "bag", -1, -1) if false else null
+	var rl: Array = Game.p["runes"]
+	rl.erase(rsoul)
+	rsoul.erase("gx")
+	rsoul.erase("gy")
+	Game._place("bag", rsoul)
+	var re_rune := Game.equip(int(rsoul["uid"])) or Game.accepts("rune", rsoul)
+	print("T soul re-wear blocked: gear=", not re_eq, " rune=", not re_rune, " gloves still=", Game.p["equip"]["gloves"]["name"])
+	(Game.p["bag"] as Array).erase(rsoul)
+	Game._place("rune", rsoul) if false else null
+	rsoul["gx"] = pos0[0]
+	rsoul["gy"] = pos0[1]
+	rl.insert(0, rsoul)
+	# 되살리기: 골드 모자람 → 실패 / 넉넉 → 그 자리에서 원래 물건
+	var hs: Dictionary = eqd["helm"]
+	var want: Dictionary = ItemDB.soul_of(hs)
+	var poor := Game.soul_restore(int(hs["uid"]))
+	Game.p["gold"] = 1000
+	var ok := Game.soul_restore(int(hs["uid"]))
 	var now: Dictionary = Game.p["equip"]["helm"]
-	var want: Dictionary = ItemDB.soul_of(helm_soul)
-	print("T bind poor=", poor, " targets=", tg.size(), " ok=", ok, " helm ", before, " → ", now["def"], "/", now["hp"], " (혼 ", want["def"], "/", want["hp"], ") ilvl=", now["ilvl"], " uid kept=", int(now["uid"]) == int(same["uid"]), " gold=", Game.p["gold"], " souls left=", Game.soul_items().size())
-	# 룬: 가방의 같은 룬에 → 능력 묶음째
-	var r2 := ItemDB.make_rune("rune_yeong", 2, Game.next_uid())
-	Game._place("bag", r2)
-	var ok2 := Game.soul_bind(int(rune_soul["uid"]), int(r2["uid"]))
-	var r2n: Dictionary = (Game.p["bag"] as Array)[Game.find_bag(int(r2["uid"]))]
-	print("T rune bind ok=", ok2, " opts=", r2n["opts"], " == ", ItemDB.soul_of(rune_soul)["opts"], " pos kept=", r2n.has("gx"), " gold=", Game.p["gold"])
+	print("T restore poor=", poor, " ok=", ok, " helm=", now["name"], " ", now["def"], "/", now["hp"], " == ", want["def"], "/", want["hp"], " gold=", Game.p["gold"], " souls left=", Game.soul_items().size())
+	var rs: Dictionary = rn[1]
+	var ok2 := Game.soul_restore(int(rs["uid"]))
+	var rb: Dictionary = (Game.p["runes"] as Array)[1]
+	print("T rune restore ok=", ok2, " name=", rb["name"], " opts=", rb.get("opts"), " == ", ItemDB.soul_of(rs).get("opts"), " pos=", [int(rb["gx"]), int(rb["gy"])], " gold=", Game.p["gold"])
+	var bs: Dictionary = {}
+	for x: Dictionary in Game.p["bag"]:
+		if ItemDB.is_soul(x): bs = x
+	var ok3 := Game.soul_restore(int(bs["uid"]))
+	print("T bag restore ok=", ok3, " grid ok=", Game._grid_ok("bag"), " stats now=atk %.1f def %.1f hp %.0f" % [Game.atk(), Game.defense(), Game.max_hp()])
 	# 화면
 	Game._place("stash", ItemDB.make_gear("armor", 2, 1, Game.next_uid()))
 	Game._place("stash", ItemDB.make_gear("gloves", 2, 1, Game.next_uid()))
@@ -3920,6 +3918,9 @@ func _soultest() -> void:
 	hud.show_inventory(true)
 	await _wait(0.6)
 	await _shot("soul_4_stash")
+	hud.show_inventory(false)
+	await _wait(0.6)
+	await _shot("soul_5_worn")
 	get_tree().quit()
 
 

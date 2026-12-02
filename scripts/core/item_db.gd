@@ -408,7 +408,7 @@ static func random_ring(rarity: int, uid: int) -> Dictionary:
 # ───────── 혼 (12-02): 죽을 때 낀 장비·룬이 확률로 남긴 것. 낄 수 없고, 모르칸이 같은 장비에 깃들인다 ─────────
 ## 원래 물건은 "of"에 통째로 들어 있다. 가방·창고에서는 1×1칸
 const SOUL_COLOR := Color(0.47, 0.71, 0.88)
-const SOUL_COST := [30, 80, 200]   # 혼 깃들이기 비용 (일반·고급·희귀, 골드)
+const SOUL_COST := [30, 80, 200]   # 혼 되살리기 비용 (일반·고급·희귀, 골드)
 
 static func is_soul(it: Variant) -> bool:
 	return typeof(it) == TYPE_DICTIONARY and String((it as Dictionary).get("base", "")) == "soul"
@@ -433,25 +433,14 @@ static func soul_of(it: Dictionary) -> Dictionary:
 static func soul_cost(it: Dictionary) -> int:
 	return int(SOUL_COST[clampi(int(it.get("rarity", 0)), 0, 2)])
 
-## 이 혼을 그 물건에 깃들일 수 있나: 장비는 같은 부위 + 같은 재질 / 반지·룬은 같은 종류 + 같은 등급. 초심자 장비 불가
-static func soul_fits(soul: Dictionary, target: Variant) -> bool:
-	if not is_soul(soul) or not can_soul(target):
-		return false
-	var a: Dictionary = soul_of(soul)
-	var b: Dictionary = target
-	if String(a.get("slot", "")) != String(b.get("slot", "")) or int(a.get("rarity", 0)) != int(b.get("rarity", 0)):
-		return false
-	if is_ring(a) or is_rune(a):
-		return String(a.get("base", "")) == String(b.get("base", ""))
-	return true
-
-## 깃들인 뒤의 물건: 혼의 수치를 통째로 받고, 자리(uid·칸·돌림)만 받는 물건 것을 지킨다
-static func soul_apply(soul: Dictionary, target: Dictionary) -> Dictionary:
+## 되살린 물건: 혼이 간직한 원래 물건(수치 그대로) + 혼의 자리(uid·칸·돌림)
+static func soul_restored(soul: Dictionary) -> Dictionary:
 	var n: Dictionary = soul_of(soul).duplicate(true)
-	n["uid"] = target["uid"]
+	n["uid"] = soul["uid"]
 	for k: String in ["gx", "gy", "rot"]:
-		if target.has(k):
-			n[k] = target[k]
+		n.erase(k)
+		if soul.has(k):
+			n[k] = soul[k]
 	return n
 
 # ───────── 재료: 낄 수 없고, 은신처에서 쓰는 물건 ─────────
@@ -600,7 +589,7 @@ static func stat_text(it: Dictionary) -> String:
 		for sp: String in stat_text(soul_of(it)).split("  ", false):
 			if not sp.begins_with("크기") and not sp.begins_with("같은 룬"):
 				parts.append(sp)
-		return "%s  ·  같은 %s에 깃들이면 이 수치를 그대로 받습니다 (모르칸 · %d골드)" % ["  ".join(parts), soul_target_text(it), soul_cost(it)]
+		return "능력 꺼짐  ·  모르칸의 「혼 되살리기」로 되돌리면 돌아옴: %s  (%d골드)" % ["  ".join(parts), soul_cost(it)]
 	if is_orb(it):
 		return "희귀 재료 · 소울 랜턴 7단계부터 필요  (가방·창고에 있으면 모르칸이 씀)"
 	if MATERIALS.has(String(it.get("base", ""))):
@@ -644,13 +633,6 @@ static func stat_text(it: Dictionary) -> String:
 	var sz := size(it)
 	parts.append("크기 %d×%d" % [sz.x, sz.y])
 	return "  ".join(parts)
-
-## 깃들일 수 있는 물건을 글로 (예: 철 투구 / 고급 멸의 룬)
-static func soul_target_text(it: Dictionary) -> String:
-	var a: Dictionary = soul_of(it)
-	if is_gear(a):
-		return String(GEAR[String(a["slot"])]["names"][clampi(int(a.get("rarity", 0)), 0, 2)])
-	return "%s %s" % [RARITY_NAMES[clampi(int(a.get("rarity", 0)), 0, 2)], String(a.get("name", ""))]
 
 static func title(it: Dictionary) -> String:
 	if is_soul(it):

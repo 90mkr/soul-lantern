@@ -261,12 +261,13 @@ func _diff(it: Dictionary, other: Dictionary) -> Array:
 func _loot_lines(v: VBoxContainer, it: Dictionary) -> void:
 	var base := String(it.get("base", ""))
 	if ItemDB.is_soul(it):
-		# 혼: 간직한 수치 + 어디에 깃들일 수 있는지
+		# 혼: 지금은 능력 꺼짐 + 되살리면 돌아올 수치
+		v.add_child(_row("지금", "능력 꺼짐", ItemDB.SOUL_COLOR))
+		v.add_child(_para("되살리면 돌아올 능력", C_DIM))
 		for part: String in ItemDB.stat_text(ItemDB.soul_of(it)).split("  ", false):
 			if not part.begins_with("크기") and not part.begins_with("같은 룬"):
 				v.add_child(_para(part, C_TEXT))
-		v.add_child(_row("깃들일 곳", ItemDB.soul_target_text(it), ItemDB.SOUL_COLOR))
-		v.add_child(_para("은신처 모르칸의 「혼 깃들이기」 · %d골드. 받는 물건의 원래 수치는 사라집니다." % ItemDB.soul_cost(it), C_DIM))
+		v.add_child(_para("은신처 모르칸의 「혼 되살리기」 · %d골드 · 100%% 성공" % ItemDB.soul_cost(it), C_DIM))
 		return
 	if ItemDB.is_orb(it):
 		v.add_child(_row("쓰임", "소울 랜턴 7단계부터", C_TEXT))
