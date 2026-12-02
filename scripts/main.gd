@@ -93,6 +93,8 @@ func _ready() -> void:
 		_recipetest()
 	elif OS.get_cmdline_user_args().has("--invwtest"):
 		_invwtest()
+	elif OS.get_cmdline_user_args().has("--stashtest"):
+		_stashtest()
 	elif OS.get_cmdline_user_args().has("--bushtest"):
 		_bushtest()
 	elif OS.get_cmdline_user_args().has("--invbtest"):
@@ -4995,4 +4997,160 @@ func _walltest() -> void:
 		hud.close_modal()
 		await _wait(0.2)
 	print("T walltest runs=8 props=", props, " drawn_as_wall=", bad_wall, " chests=", chests, " chest_touching_prop=", near_pillar, " shot=", shot_pos == Vector3.ZERO)
+	get_tree().quit()
+
+
+# ───────── 점검: 창고 창 = 나무 궤짝 그림 (12-02 18:07) ─────────
+## 화면 찍기 + 진짜 마우스로 넣고 빼기 · 우클릭 · 「창고 정리」 · 스크롤 · 창 끌기 · 닫기
+func _stash_click(c: Vector2, btn := MOUSE_BUTTON_LEFT) -> void:
+	await _mouse_to(c)
+	for prs in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = btn
+		ev.pressed = prs
+		ev.position = c
+		ev.global_position = c
+		await _mouse(ev)
+	await _wait(0.25)
+
+func _stashtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	seed(7)
+	var kinds := ["gear0", "gear1", "gear2", "ring", "rune", "valuable", "junk", "orb", "ash", "core", "rune", "gear2", "valuable", "rune", "gear1", "junk", "ring", "rune", "gear0", "valuable", "gear2", "rune"]
+	for k: String in kinds:
+		var before: Array = Game.p["bag"].duplicate()
+		Game.debug_give_kind(k)
+		for it: Dictionary in Game.p["bag"].duplicate():
+			if not before.has(it):
+				Game.p["bag"].erase(it)
+				if not Game._place("stash", it):
+					Game._place("bag", it)
+	var ring: Dictionary = ItemDB.make_ring("ring_frost", 1, Game.next_uid())
+	var junk: Dictionary = ItemDB.random_junk(Game.next_uid())
+	Game._place("bag", ring)
+	Game._place("bag", junk)
+	Game.debug_give_kind("valuable")
+	var n_stash0: int = Game.p["stash"].size()
+	var n_bag0: int = Game.p["bag"].size()
+	hud.show_inventory(true)
+	await _wait(0.4)
+	var sw: Control = hud._stash_sc.get_parent()
+	print("T stash win size=", sw.size, " pos=", sw.position, " children=", hud.modal.get_child_count(), " rows=", Game.stash_rows(), " used=", Game.cells_used("stash"))
+	print("T fits screen=", sw.position.y >= 0.0 and sw.position.y + sw.size.y <= hud.size.y and sw.position.x >= 0.0)
+	await _shot("s1_open")
+	# ① 가방 → 창고: 진짜 마우스로 끌어다 빈 칸에 놓기 (맨 아래 줄까지 스크롤한 뒤 마지막 칸)
+	hud._stash_sc.scroll_vertical = 108
+	await _wait(0.3)
+	var drop_at: Vector2 = hud._stash_sc.global_position + Vector2(8 * 54 - 27, 6 * 54 - 27)
+	var ok1 := await _drag_to(int(ring["uid"]), drop_at)
+	print("T drag bag->stash ok=", ok1, " in_stash=", Game.p["stash"].has(ring), " in_bag=", Game.p["bag"].has(ring), " scroll kept=", hud._stash_sc.scroll_vertical)
+	await _shot("s2_dragged_in")
+	# ② 창고 → 가방: 우클릭
+	var rb := _find_slot_btn(hud.modal, int(ring["uid"]))
+	if rb != null:
+		await _stash_click(rb.get_global_rect().get_center(), MOUSE_BUTTON_RIGHT)
+	print("T rclick stash->bag in_bag=", Game.p["bag"].has(ring), " in_stash=", Game.p["stash"].has(ring))
+	# ③ 가방 → 창고: 우클릭
+	var jb := _find_slot_btn(hud.modal, int(junk["uid"]))
+	if jb != null:
+		await _stash_click(jb.get_global_rect().get_center(), MOUSE_BUTTON_RIGHT)
+	var junk_in_stash := false
+	for it2: Dictionary in Game.p["stash"]:
+		if String(it2.get("base", "")) == String(junk.get("base", "?")):
+			junk_in_stash = true
+	print("T rclick bag->stash junk_in_stash=", junk_in_stash, " bag_has=", Game.p["bag"].has(junk))
+	# ④ 「창고 정리」 이름판 단추를 진짜로 누르기
+	var cells0: int = Game.cells_used("stash")
+	var lay0 := str(Game.p["stash"].map(func(i: Dictionary) -> Array: return [int(i["uid"]), int(i.get("gx", -1)), int(i.get("gy", -1))]))
+	var tidy_c := Vector2(-1, -1)
+	for b: Button in hud.modal.find_children("*", "Button", true, false):
+		if b.text == "창고 정리":
+			tidy_c = b.get_global_rect().get_center()
+	if tidy_c.x >= 0.0:
+		await _stash_click(tidy_c)
+	var lay1 := str(Game.p["stash"].map(func(i: Dictionary) -> Array: return [int(i["uid"]), int(i.get("gx", -1)), int(i.get("gy", -1))]))
+	print("T tidy found=", tidy_c.x >= 0.0, " layout changed=", lay0 != lay1, " cells ", cells0, " -> ", Game.cells_used("stash"), " modal alive=", hud.modal != null and hud.modal_kind == "inventory")
+	await _shot("s3_tidied")
+	# ⑤ 휠 한 칸 = 한 줄
+	hud._stash_sc.scroll_vertical = 0
+	await _wait(0.2)
+	var wc: Vector2 = hud._stash_sc.global_position + Vector2(200, 150)
+	await _mouse_to(wc)
+	for prs2 in [true, false]:
+		var wv := InputEventMouseButton.new()
+		wv.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		wv.pressed = prs2
+		wv.position = wc
+		wv.global_position = wc
+		wv.factor = 1.0
+		await _mouse(wv)
+	await _wait(0.3)
+	print("T wheel scroll=", hud._stash_sc.scroll_vertical)
+	await _shot("s4_scrolled")
+	# ⑥ 뚜껑을 잡고 창 끌기 (PC)
+	sw = hud._stash_sc.get_parent()
+	var p0 := sw.position
+	var gp := sw.global_position + Vector2(260, 40)
+	await _mouse_to(gp)
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = gp
+	mb.global_position = gp
+	Input.parse_input_event(mb)
+	await _wait(0.1)
+	await _mouse_to(gp + Vector2(-70, 30))
+	var mb2 := mb.duplicate() as InputEventMouseButton
+	mb2.pressed = false
+	mb2.position = gp + Vector2(-70, 30)
+	mb2.global_position = mb2.position
+	Input.parse_input_event(mb2)
+	await _wait(0.2)
+	print("T window moved ", p0, " -> ", hud.inv_pos.get("stash", "없음"), " top=", hud.inv_top)
+	await _mouse_to(Vector2(640, 700))
+	await _shot("s5_moved")
+	hud.inv_pos.clear()
+	hud.inv_top = "bag"
+	# ⑦ 창 밖에 놓으면 버리기 확인이 뜬다 (창고 물건)
+	hud._show_inv()
+	await _wait(0.3)
+	var any_it: Dictionary = Game.p["stash"][0]
+	await _drag_to(int(any_it["uid"]), Vector2(640, 706))
+	print("T drop outside -> ask box=", is_instance_valid(hud._discard_box), " still in stash=", Game.p["stash"].has(any_it))
+	hud._close_discard_box()
+	# ⑧ 가방 ✕ 로 닫기
+	var x_c := Vector2(-1, -1)
+	for b2: Button in hud.modal.find_children("*", "Button", true, false):
+		if b2.text == "✕":
+			x_c = b2.get_global_rect().get_center()
+	if x_c.x >= 0.0:
+		await _stash_click(x_c)
+	print("T closed by X=", hud.modal == null, " count stash ", n_stash0, " -> ", Game.p["stash"].size(), " bag ", n_bag0, " -> ", Game.p["bag"].size())
+	# ⑨ 창고를 늘려도(+2줄) 틀 크기는 그대로, 안쪽만 스크롤
+	Game.p["stash_up"] = 2
+	hud.show_inventory(true)
+	await _wait(0.4)
+	print("T after +4 rows: win size=", (hud._stash_sc.get_parent() as Control).size, " rows=", Game.stash_rows())
+	await _shot("s6_more_rows")
+	hud.close_modal()
+	Game.p["stash_up"] = 0
+	# ⑩ 터치 화면: 어두운 막 + 가방 아래 단추, 창은 고정
+	hud.pc_mode = false
+	hud.show_inventory(true)
+	await _wait(0.4)
+	await _shot("s7_touch")
+	hud.close_modal()
+	hud.pc_mode = true
+	# ⑪ 상인 판매창(옛 검은 창)은 그대로 열린다
+	hud._shop_sell_open()
+	await _wait(0.4)
+	print("T sell modal ok=", hud.modal != null, " free_layout=", hud.modal != null and hud.modal.has_meta("free_layout"))
+	await _shot("s8_sell_unchanged")
+	hud.close_modal()
+	print("STASHTEST DONE")
 	get_tree().quit()

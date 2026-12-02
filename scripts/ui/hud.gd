@@ -707,6 +707,7 @@ func _process(delta: float) -> void:
 
 func _proc_body(delta: float) -> void:
 	_bag_drag_scroll(delta)
+	_stash_drag_scroll(delta)
 	_debug_tag_update()
 	title_t += delta
 	for l: Dictionary in logs.duplicate():
@@ -2716,6 +2717,9 @@ func _show_inv() -> void:
 	if inv_mode == "char":
 		_show_inv_b()
 		return
+	if inv_mode == "stash" and Art.tex(STASH_TEX) != null:
+		_show_stash_b()   # (12-02 18:07) 창고도 검은 창 없이 궤짝 그림 + 가방 그림
+		return
 	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
 	var eq: Dictionary = Game.p["equip"]
 	var pc := PanelContainer.new()
@@ -3112,6 +3116,8 @@ var inv_pos := {}
 var inv_top := "bag"   # 마지막에 잡은 창이 위에 온다
 var _win_drag := {}
 func _win_size(k: String) -> Vector2:
+	if k == "stash":
+		return _stash_win_size()
 	return INV_ROLL if k == "eq" else BAG_U_SIZE
 func _win_pos(k: String) -> Vector2:
 	if pc_mode and inv_pos.has(k):
@@ -3435,6 +3441,185 @@ func _inv_bagwin(eq: Dictionary, in_home: bool) -> Control:
 		foot.position = Vector2((BAG_U_SIZE.x - BAG_FRAME_W) * 0.5, BAG_U_SIZE.y + 8.0)
 		hold.add_child(foot)
 	return hold
+
+# ───────── 창고 창 = 호두색 나무 궤짝 그림 (12-02 18:07 팀장님 「진행해」) ─────────
+## 검은 창·제목 줄·상자 없이 궤짝 그림이 곧 틀. 오른쪽에는 가방 창(_inv_bagwin)이 그대로 뜬다.
+## 그림 ui/inv_stash (1069×868, 2배 크기 · 칸 108). 안쪽 빈 자리 (103, 237) 864×490.
+## 줄 수에 맞춰 옆 널빤지 가운데(세로 결이라 늘여도 티가 안 남)만 늘인다. 뚜껑·바닥·쇠 모서리는 그대로.
+const STASH_TEX := "ui/inv_stash"
+const STASH_TEX_SIZE := Vector2(1069, 868)
+const STASH_IN := Rect2(103, 237, 864, 490)
+const STASH_BAND := Vector2(300, 660)        # 늘이는 띠의 위·아래 (그림 좌표)
+const STASH_PLATE_Y := 790.0                 # 아래 이름판 가운데 높이
+const STASH_PLATE_X := [342.0, 729.0]        # 왼쪽(칸 수) · 오른쪽(창고 정리) 이름판 가운데
+const STASH_VIEW_ROWS := 6                   # 한 번에 보이는 줄 (그 아래는 안쪽 칸만 스크롤)
+var _stash_sc: ScrollContainer = null
+var _stash_scroll := 0
+
+func _stash_win_size() -> Vector2:
+	var view := mini(Game._dims("stash").y, STASH_VIEW_ROWS)
+	return Vector2(STASH_TEX_SIZE.x, STASH_TEX_SIZE.y + view * CELL * 2.0 - STASH_IN.size.y) * 0.5
+
+func _show_stash_b() -> void:
+	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
+	var eq: Dictionary = Game.p["equip"]
+	var pc := Control.new()
+	pc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.set_meta("free_layout", true)
+	var sw := _stash_frame(Game._dims("stash"), STASH_VIEW_ROWS)
+	var bw := _inv_bagwin(eq, in_home)
+	# 처음 자리: 궤짝 왼쪽 · 가방 오른쪽을 나란히 놓고 가운데. PC에서 끌어 옮겼으면 그 자리 (가방 자리는 가방 창(I)과 같이 기억)
+	var gap := 22.0
+	var x0 := (size.x - (sw.size.x + gap + BAG_U_SIZE.x)) * 0.5
+	var sp := Vector2(x0, (size.y - sw.size.y) * 0.5).round()
+	var bp := Vector2(x0 + sw.size.x + gap, (size.y - BAG_U_SIZE.y) * 0.5 - (0.0 if pc_mode else 30.0)).round()
+	if pc_mode:
+		if inv_pos.has("stash"):
+			sp = _win_clamp(inv_pos["stash"], "stash")
+		if inv_pos.has("bag"):
+			bp = _win_clamp(inv_pos["bag"], "bag")
+	sw.position = sp
+	bw.position = bp
+	if inv_top == "stash":
+		pc.add_child(bw)
+		pc.add_child(sw)
+	else:
+		pc.add_child(sw)
+		pc.add_child(bw)
+	# 터치 화면: 단추 줄을 가방 밑이 아니라 화면 아래 가운데로 (창고에서는 단추가 많아 가방 밑에 두면 화면 밖으로 나간다)
+	var foot: Control = null
+	if not pc_mode and bw.get_child_count() > 0 and bw.get_child(bw.get_child_count() - 1) is PanelContainer:
+		foot = bw.get_child(bw.get_child_count() - 1)
+		bw.remove_child(foot)
+		foot.custom_minimum_size = Vector2.ZERO
+		pc.add_child(foot)
+	_open_modal(pc, "inventory")
+	if not pc_mode:
+		var shade := ColorRect.new()
+		shade.color = Color(0.03, 0.025, 0.07, 0.62)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(shade)
+		move_child(shade, pc.get_index())
+		pc.tree_exited.connect(shade.queue_free)
+		if foot != null:
+			(func() -> void:
+				if is_instance_valid(foot):
+					foot.reset_size()
+					foot.position = Vector2((size.x - foot.size.x) * 0.5, size.y - foot.size.y - 6.0).round()).call_deferred()
+
+func _stash_frame(dims: Vector2i, view_rows: int) -> Control:
+	var rows := dims.y
+	var view := mini(rows, view_rows)
+	var extra := view * CELL * 2.0 - STASH_IN.size.y      # 그림 좌표로 더 늘일 높이
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(STASH_TEX_SIZE.x, STASH_TEX_SIZE.y + extra) * 0.5
+	box.size = box.custom_minimum_size
+	var np := NinePatchRect.new()
+	np.texture = Art.tex(STASH_TEX)
+	np.patch_margin_top = int(STASH_BAND.x)
+	np.patch_margin_bottom = int(STASH_TEX_SIZE.y - STASH_BAND.y)
+	np.size = Vector2(STASH_TEX_SIZE.x, STASH_TEX_SIZE.y + extra)
+	np.scale = Vector2(0.5, 0.5)
+	np.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(np)
+	var sc := ScrollContainer.new()
+	sc.position = STASH_IN.position * 0.5
+	sc.size = Vector2(dims.x * CELL + 6.0, view * CELL)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if view < rows else ScrollContainer.SCROLL_MODE_DISABLED
+	var vs := sc.get_v_scroll_bar()
+	vs.custom_minimum_size = Vector2(5, 0)
+	vs.custom_step = CELL   # 휠 한 칸 = 한 줄
+	vs.add_theme_stylebox_override("scroll", _box(Color(0.12, 0.11, 0.1, 0.6), 3, Color(0, 0, 0, 0), 0))
+	for gk: String in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		vs.add_theme_stylebox_override(gk, _box(Color(0.62, 0.56, 0.47) if gk == "grabber" else Color(0.82, 0.76, 0.64), 3, Color(0, 0, 0, 0), 0))
+	box.add_child(sc)
+	sc.add_child(_grid_canvas("stash"))
+	_stash_sc = sc
+	var plate_y: float = (STASH_PLATE_Y + extra) * 0.5
+	# 왼쪽 이름판: 칸 수
+	var used: int = Game.cells_used("stash")
+	var cnt := Label.new()
+	cnt.text = "%d / %d칸" % [used, dims.x * dims.y]
+	cnt.add_theme_font_override("font", font_b)
+	cnt.add_theme_font_size_override("font_size", 15)
+	cnt.add_theme_color_override("font_color", Color(1.0, 0.62, 0.42) if used >= dims.x * dims.y else Color(0.95, 0.9, 0.78))
+	cnt.add_theme_color_override("font_shadow_color", Color(0.05, 0.04, 0.03, 0.85))
+	cnt.add_theme_constant_override("shadow_offset_x", 0)
+	cnt.add_theme_constant_override("shadow_offset_y", 1)
+	cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cnt.size = Vector2(132, 30)
+	cnt.position = Vector2(float(STASH_PLATE_X[0]) * 0.5 - 66.0, plate_y - 15.0)
+	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(cnt)
+	# 오른쪽 이름판: 「창고 정리」 (이름판 자체가 단추)
+	var tb := Button.new()
+	tb.text = "창고 정리"
+	tb.flat = true
+	tb.focus_mode = Control.FOCUS_NONE
+	tb.add_theme_font_override("font", font_b)
+	tb.add_theme_font_size_override("font_size", 15)
+	tb.add_theme_color_override("font_color", Color(0.95, 0.9, 0.78))
+	tb.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.5))
+	tb.add_theme_color_override("font_pressed_color", Color(0.8, 0.74, 0.62))
+	for sk: String in ["normal", "pressed", "focus"]:
+		tb.add_theme_stylebox_override(sk, StyleBoxEmpty.new())
+	tb.add_theme_stylebox_override("hover", _box(Color(1, 0.95, 0.82, 0.14), 4, Color(0, 0, 0, 0), 0))
+	tb.size = Vector2(132, 30)
+	tb.position = Vector2(float(STASH_PLATE_X[1]) * 0.5 - 66.0, plate_y - 15.0)
+	tb.pressed.connect(_tidy_stash)
+	box.add_child(tb)
+	if view < rows:
+		# 아래에 가려진 줄 안내 「▼ ○줄 더」
+		var more := Label.new()
+		more.add_theme_font_override("font", font_b)
+		more.add_theme_font_size_override("font_size", 13)
+		more.add_theme_color_override("font_color", Color(0.92, 0.89, 0.82))
+		more.add_theme_stylebox_override("normal", _box(Color(0.08, 0.075, 0.07, 0.92), 11, Color(0.45, 0.42, 0.37), 0))
+		more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(more)
+		var upd := func(v: float) -> void:
+			_stash_scroll = int(v)
+			var left := rows - view - int(roundf(v / CELL))
+			more.visible = left > 0
+			more.text = "   ▼ %d줄 더   " % left
+			more.reset_size()
+			more.position = Vector2(sc.position.x + (dims.x * CELL - more.size.x) * 0.5, sc.position.y + view * CELL - more.size.y - 4.0)
+		# 다시 그려도 보던 줄 그대로: 기억한 자리를 먼저 읽고(아래 upd 가 0으로 덮기 전에), 칸판이 자리 잡은 다음 되돌린다
+		var keep := clampi(_stash_scroll, 0, int((rows - view) * CELL))
+		vs.value_changed.connect(upd)
+		upd.call(float(keep))
+		(func() -> void:
+			if is_instance_valid(sc):
+				sc.scroll_vertical = keep
+				upd.call(float(keep))).call_deferred()
+		# 휠 한 칸 = 정확히 한 줄 (기본 휠은 보이는 높이의 1/8씩이라 줄에 안 맞는다)
+		sc.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+				var bi := (ev as InputEventMouseButton).button_index
+				if bi == MOUSE_BUTTON_WHEEL_DOWN or bi == MOUSE_BUTTON_WHEEL_UP:
+					sc.scroll_vertical = clampi(int(roundf(sc.scroll_vertical / CELL)) + (1 if bi == MOUSE_BUTTON_WHEEL_DOWN else -1), 0, rows - view) * int(CELL)
+					sc.accept_event())
+	else:
+		_stash_scroll = 0
+	# 뚜껑을 잡고 끌면 창이 움직인다 (PC만)
+	_win_grip(box, "stash", Rect2(0, 0, box.size.x, STASH_IN.position.y * 0.5 - 6.0))
+	return box
+
+## 물건을 끌고 창고 위·아래 끝에 가면 저절로 넘어간다 (가방과 같은 규칙)
+func _stash_drag_scroll(delta: float) -> void:
+	if not is_instance_valid(_stash_sc) or not _stash_sc.is_visible_in_tree() or not get_viewport().gui_is_dragging():
+		return
+	var m := _stash_sc.get_local_mouse_position()
+	if m.x < -10.0 or m.x > _stash_sc.size.x + 10.0:
+		return
+	if m.y < 26.0 and m.y > -40.0:
+		_stash_sc.scroll_vertical -= int(420.0 * delta)
+	elif m.y > _stash_sc.size.y - 26.0 and m.y < _stash_sc.size.y + 40.0:
+		_stash_sc.scroll_vertical += int(420.0 * delta)
 
 func _tidy_stash() -> void:
 	Game.tidy("stash")
