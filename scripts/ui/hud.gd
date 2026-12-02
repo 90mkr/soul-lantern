@@ -590,15 +590,10 @@ func _input(event: InputEvent) -> void:
 			return
 		if modal != null and modal_kind == "inventory" and (kc == KEY_B or kc == KEY_I or kc == KEY_TAB or kc == KEY_U):
 			# (12-02 팀장님) 가방 창 I · 장비 창 U 따로: 열려 있는 쪽 키를 누르면 그 창만 닫히고, 다른 쪽 키를 누르면 옆에 함께 열린다
+			# (12-02 16:01 팀장님) 가방·장비를 다시 한 화면으로: I·U·B·Tab 모두 같은 창을 열고 닫는다
+			# (12-02 17:52 팀장님) 다시 따로: I(B·Tab)는 가방 창만, U는 장비 창만 열고 닫는다. 둘 다 닫히면 끝
 			if inv_mode == "char":
-				if kc == KEY_U:
-					inv_eq = not inv_eq
-				else:
-					inv_bag = not inv_bag
-				if inv_eq or inv_bag:
-					_show_inv()
-				else:
-					close_modal()
+				_inv_close("eq") if kc == KEY_U and inv_eq else (_inv_close("bag") if kc != KEY_U and inv_bag else _inv_open(kc == KEY_U))
 			elif kc != KEY_U:
 				close_modal()
 			get_viewport().set_input_as_handled()
@@ -608,7 +603,12 @@ func _input(event: InputEvent) -> void:
 			if get_viewport().gui_is_dragging() and not drag.is_empty():
 				_drag_rotate(rdir)
 			else:
+				_hover_pick()   # 마우스를 올려 둔 물건에 바로 (없으면 골라 둔 물건)
 				_rotate_sel(rdir)
+			get_viewport().set_input_as_handled()
+			return
+		if pc_mode and modal != null and modal_kind == "inventory" and kc == KEY_P and not get_viewport().gui_is_dragging():
+			_hover_sell()
 			get_viewport().set_input_as_handled()
 			return
 		if modal != null and modal_kind == "inventory" and inv_mode == "loot" and kc == KEY_F:
@@ -731,7 +731,7 @@ func _proc_body(delta: float) -> void:
 		var pk2 := 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.008)
 		btn_perk.modulate = Color(1, 1, 1, pk2)
 	btn_bag.visible = playing and modal == null
-	btn_equip.visible = btn_bag.visible
+	btn_equip.visible = false   # 가방·장비가 다시 한 화면
 	btn_menu.visible = playing and modal == null
 	btn_auto.visible = false   # 탈출형으로 바뀌며 자동 사냥은 뺐다
 	btn_return.visible = false # 귀환 주문서 대신 탈출구로 나간다
@@ -1021,7 +1021,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방", "I"], ["장비", "U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방 · 장비", "I · U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
 	if not show_guide:
@@ -1112,7 +1112,7 @@ func _center(p0) -> void:
 	if not is_instance_valid(p0):
 		return
 	var panel: Control = p0
-	if modal_kind == "create" or modal_kind == "title":
+	if modal_kind == "create" or modal_kind == "title" or panel.has_meta("free_layout"):
 		return
 	panel.reset_size()
 	# 창이 화면보다 크면 잘리지 않게 줄여서 보여 준다 (12-02: 아이템 창 아래가 잘리던 것)
@@ -1771,6 +1771,7 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 		b.tooltip_text = _item_tip(it, src)   # 비교창이 못 뜰 때 쓰는 글 (평소엔 ItemTipButton 비교창)
 		b.tip_it = it
 		b.tip_src = src
+		b.tip_hint = _key_hint(it, src) if pc_mode else ""
 		b.pressed.connect(_select_item.bind(int(it["uid"]), src))
 		b.gui_input.connect(_slot_input.bind(int(it["uid"]), src))
 		b.set_drag_forwarding(_drag_get.bind(b, it, src), _drag_can, _drag_drop.bind(drop))
@@ -1785,12 +1786,13 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 
 ## 룬 조합식 목록 (이슈 #19): 룬 판 왼쪽에 반투명으로 작게, 룬 그림으로 보여 준다 (안쪽 스크롤)
 ## 그림 테두리 색 = 등급. 판에 이미 낀 룬은 밝게, 모자란 룬은 흐리게. 켜진 조합식 → 가까운 조합식 순서로 위에 온다
-func _recipe_list() -> Control:
+## big = 조합표(크게 보기): 룬 그림을 키우고 보너스를 글로도 적는다
+func _recipe_list(big := false) -> Control:
 	var runes: Array = Game._list("rune")
 	var have := ItemDB.rune_counts(runes)
 	var on := Game.rune_recipe()
 	var pc := PanelContainer.new()
-	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.13, 0.55), 6, Color(0.36, 0.3, 0.48, 0.5), 6))
+	pc.add_theme_stylebox_override("panel", _box(Color(0.1, 0.09, 0.13, 0.55), 6, Color(0.36, 0.3, 0.48, 0.5), 6) if not big else StyleBoxEmpty.new())
 	pc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 3)
@@ -1801,7 +1803,7 @@ func _recipe_list() -> Control:
 	hd.add_theme_color_override("font_color", Color(0.8, 0.74, 0.95, 0.75))
 	v.add_child(hd)
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(214, 104)
+	sc.custom_minimum_size = Vector2(214, 104) if not big else Vector2(430, 456)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
 	var lv := VBoxContainer.new()
@@ -1872,13 +1874,13 @@ func _recipe_list() -> Control:
 					var cell := PanelContainer.new()
 					var c: Color = cols[gr]
 					cell.add_theme_stylebox_override("panel", _box(Color(c.r * 0.22, c.g * 0.22, c.b * 0.22, 0.9), 4, Color(c.r, c.g, c.b, 0.95 if got else 0.5), 1))
-					cell.custom_minimum_size = Vector2(23, 23)
+					cell.custom_minimum_size = Vector2(23, 23) if not big else Vector2(34, 34)
 					cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 					var ic := TextureRect.new()
 					ic.texture = Art.tex("icons/%s_%d" % [String(ItemDB.RUNES[b]["icon"]), gr])
 					ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 					ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-					ic.custom_minimum_size = Vector2(21, 21)
+					ic.custom_minimum_size = Vector2(21, 21) if not big else Vector2(32, 32)
 					ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 					cell.add_child(ic)
 					cell.modulate.a = 1.0 if (got or is_on) else 0.42
@@ -1898,6 +1900,17 @@ func _recipe_list() -> Control:
 			if int(g[1]) > 0:
 				tip += "\n빼야 할 룬: %d개" % int(g[1])
 		box.tooltip_text = tip
+		if big:
+			nm.add_theme_font_size_override("font_size", 15)
+			var bl := Label.new()
+			bl.text = ItemDB.recipe_bonus_text(r)
+			bl.add_theme_font_size_override("font_size", 13)
+			bl.add_theme_color_override("font_color", Color(0.82, 0.76, 0.98) if is_on else Color(0.74, 0.68, 0.6))
+			bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			box.add_child(bl)
+			var gap := Control.new()
+			gap.custom_minimum_size = Vector2(0, 6)
+			box.add_child(gap)
 		lv.add_child(box)
 	var lg := Label.new()
 	lg.text = "테두리 색 = 등급 · 밝은 룬 = 낀 것 · 올리면 보너스"
@@ -2013,7 +2026,63 @@ const BAG_FRAME_MAX_H := 420.0 # 이보다 높아지면 안쪽 칸만 스크롤
 var _bag_sc: ScrollContainer = null
 var _bag_scroll := 0           # 다시 그려도 스크롤 자리를 잃지 않게
 
+## (12-02 16:15 팀장님) 가방 그림 통일: 낀 가방에 따라 겉 그림이 바뀌지 않는다. 틀 크기도 고정
+## — 줄이 적으면 아래를 비워 두고, 5줄을 넘으면 안쪽 칸만 스크롤. 그림 ui/inv_bag (708×964, 내용물에 맞춘 날씬한 가방, 절반 크기로 그림 · 12-02 17:30 갈색 가죽·놋쇠, 박음질 줄임, 보석은 보랏빛)
+const BAG_U_SIZE := Vector2(354.0, 482.0)
+const BAG_U_IN := Rect2(32.5, 123.5, 284.0, 273.5)   # 그림 속 어두운 안쪽
+const BAG_U_ROWS := 5
 func _bag_frame(dims: Vector2i) -> Control:
+	var utex := Art.tex("ui/inv_bag")
+	if utex == null:
+		return _bag_frame_old(dims)
+	var rows := dims.y
+	var view := mini(rows, BAG_U_ROWS)
+	var box := Control.new()
+	box.custom_minimum_size = BAG_U_SIZE
+	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(_tex_rect("ui/inv_bag", BAG_U_SIZE))
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(BAG_U_IN.position.x + (BAG_U_IN.size.x - dims.x * CELL) * 0.5, BAG_U_IN.position.y + (BAG_U_IN.size.y - BAG_U_ROWS * CELL) * 0.5)
+	sc.size = Vector2(dims.x * CELL + 6.0, view * CELL)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if view < rows else ScrollContainer.SCROLL_MODE_DISABLED
+	var vs := sc.get_v_scroll_bar()
+	vs.custom_minimum_size = Vector2(5, 0)
+	vs.custom_step = CELL   # 휠 한 칸 = 한 줄
+	vs.add_theme_stylebox_override("scroll", _box(Color(0.12, 0.11, 0.1, 0.6), 3, Color(0, 0, 0, 0), 0))
+	for gk: String in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		vs.add_theme_stylebox_override(gk, _box(Color(0.74, 0.68, 0.58) if gk == "grabber" else Color(0.9, 0.84, 0.72), 3, Color(0, 0, 0, 0), 0))
+	box.add_child(sc)
+	sc.add_child(_grid_canvas("bag"))
+	_bag_sc = sc
+	if view < rows:
+		var more := Label.new()
+		more.add_theme_font_override("font", font_b)
+		more.add_theme_font_size_override("font_size", 13)
+		more.add_theme_color_override("font_color", Color(0.92, 0.89, 0.82))
+		more.add_theme_stylebox_override("normal", _box(Color(0.08, 0.075, 0.07, 0.92), 11, Color(0.45, 0.42, 0.37), 0))
+		more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(more)
+		var upd := func(v: float) -> void:
+			_bag_scroll = int(v)
+			var left := rows - view - int(roundf(v / CELL))
+			more.visible = left > 0
+			more.text = "   ▼ %d줄 더   " % left
+			more.reset_size()
+			more.position = Vector2(sc.position.x + (dims.x * CELL - more.size.x) * 0.5, sc.position.y + view * CELL - more.size.y - 4.0)
+		vs.value_changed.connect(upd)
+		upd.call(0.0)
+		var keep := clampi(_bag_scroll, 0, int((rows - view) * CELL))
+		(func() -> void:
+			if is_instance_valid(sc):
+				sc.scroll_vertical = keep
+				upd.call(float(keep))).call_deferred()
+	else:
+		_bag_scroll = 0
+	return box
+
+## (옛) 낀 가방마다 다른 그림 — 통일 그림이 없을 때만 쓴다
+func _bag_frame_old(dims: Vector2i) -> Control:
 	var key := String(Game._bag_item().get("base", "none"))
 	var fd: Dictionary = BAG_FRAMES.get(key, BAG_FRAMES["none"])
 	var rows := dims.y
@@ -2111,8 +2180,8 @@ func _grid_canvas(src: String) -> Control:
 	canvas.custom_minimum_size = Vector2(dims.x * CELL, dims.y * CELL)
 	# (12-02 팀장님) 칸 사이 여백·둥근 모서리 없이 1px 선이 십자로 만나는 격자
 	var line := Color(0.3, 0.285, 0.26) if src != "rune" else Color(0.36, 0.3, 0.48)
-	var cell_sb := _grid_cell_box(C_SLOT_EMPTY if src != "rune" else Color(0.13, 0.115, 0.17), line)
-	var cell_hv := _grid_cell_box(Color(0.22, 0.21, 0.19), line)
+	var cell_sb: StyleBox = _grid_cell_box(C_SLOT_EMPTY if src != "rune" else Color(0.13, 0.115, 0.17), line)
+	var cell_hv: StyleBox = _grid_cell_box(Color(0.22, 0.21, 0.19), line)
 	for y in dims.y:
 		for x in dims.x:
 			var cb := Button.new()
@@ -2258,6 +2327,80 @@ func _quick(uid: int, src: String) -> void:
 	main.sfx.play("item", -8.0)
 	sel_uid = -1
 	_show_inv()
+
+func _inv_open(equip: bool) -> void:
+	if equip:
+		inv_eq = true
+	else:
+		inv_bag = true
+	inv_top = "eq" if equip else "bag"
+	_show_inv()
+
+## 마우스를 올려 둔 물건 [uid, src] (없으면 빈 배열)
+func _hover_item() -> Array:
+	var c: Control = get_viewport().gui_get_hovered_control()
+	while c != null:
+		if c is ItemTipButton and not (c as ItemTipButton).tip_it.is_empty():
+			return [int((c as ItemTipButton).tip_it["uid"]), (c as ItemTipButton).tip_src]
+		c = c.get_parent() as Control
+	# 창을 막 다시 그린 직후에는 「올려 둔 칸」이 아직 안 잡힌다: 마우스 자리로 직접 찾는다 (나중에 그린 것이 위)
+	var found: Array = []
+	if modal != null:
+		_tip_at(modal, get_viewport().get_mouse_position(), found)
+	return found
+
+func _tip_at(n: Node, p: Vector2, out: Array) -> void:
+	if n is ItemTipButton and not (n as ItemTipButton).tip_it.is_empty() and (n as Control).is_visible_in_tree() and (n as Control).get_global_rect().has_point(p):
+		out.clear()
+		out.append(int((n as ItemTipButton).tip_it["uid"]))
+		out.append((n as ItemTipButton).tip_src)
+	for c: Node in n.get_children():
+		_tip_at(c, p, out)
+
+func _hover_pick() -> bool:
+	var h := _hover_item()
+	if h.is_empty():
+		return false
+	sel_uid = int(h[0])
+	sel_src = String(h[1])
+	return true
+
+## P: 마우스를 올려 둔 물건 판매 (은신처에서만 · 고급·희귀·재료·혼은 한 번 묻는다)
+func _hover_sell() -> void:
+	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
+	if not in_home or not _hover_pick():
+		return
+	if sel_src == "bag":
+		_sell_one(_sell_sel)
+	elif sel_src == "stash":
+		_sell_one(_inv_act.bind("sell_stash"))
+
+## 설명 창 맨 아래 조작 표기 (PC): 그 물건에 되는 것만
+func _key_hint(it: Dictionary, src: String) -> String:
+	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
+	var parts: Array[String] = []
+	if src in GRIDS:
+		var bs := ItemDB.base_size(it)
+		if bs.x != bs.y:
+			parts.append("R 회전")
+	match src:
+		"loot": parts.append("우클릭 가방으로")
+		"stash": parts.append("우클릭 판매 칸으로" if inv_mode == "sell" else "우클릭 가방으로")
+		"rune": parts.append("우클릭 빼기")
+		"equip": parts.append("우클릭 벗기")
+		"sell": parts.append("우클릭 도로 꺼내기")
+		"bag":
+			if inv_mode == "sell":
+				parts.append("우클릭 판매 칸으로")
+			elif inv_mode == "stash":
+				parts.append("우클릭 창고로")
+			elif not ItemDB.is_loot_only(it):
+				parts.append("우클릭 장착")
+	if in_home and (src == "bag" or src == "stash"):
+		parts.append("P 판매 +%d" % ItemDB.sell_price(it))
+	if src == "bag" and inv_mode == "char" and not in_home:
+		parts.append("창 밖으로 끌면 버리기")
+	return "  ·  ".join(parts)
 
 func _rotate_sel(dir: int) -> void:
 	if sel_uid < 0 or not (sel_src in GRIDS):
@@ -2405,7 +2548,7 @@ func _notification(what: int) -> void:
 		# 놓을 곳이 아닌 데서 놓았다: 창 바깥이면 버리고, 창 안이면 돌려 둔 것을 되돌린다
 		var d := drag.duplicate()
 		var outside := modal_kind == "inventory" and modal != null and not get_viewport().gui_is_drag_successful() \
-			and not modal.get_global_rect().grow(4.0).has_point(_drag_pos)
+			and not _inv_inside(_drag_pos)
 		_drag_revert()
 		if outside:
 			_drop_out(int(d["uid"]), String(d["src"]))
@@ -2538,8 +2681,9 @@ func show_equipment() -> void:
 	show_inventory(false, true)
 
 func show_inventory(stash := false, equip := false) -> void:
-	inv_eq = equip
-	inv_bag = not equip
+	inv_eq = equip and not stash
+	inv_bag = not inv_eq
+	inv_recipes = false
 	inv_mode = "stash" if stash else "char"
 	inv_stash = stash
 	_show_inv()
@@ -2556,6 +2700,9 @@ func show_loot(items: Array, tier := 0) -> void:
 
 func _show_inv() -> void:
 	if main.player == null:
+		return
+	if inv_mode == "char":
+		_show_inv_b()
 		return
 	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
 	var eq: Dictionary = Game.p["equip"]
@@ -2733,13 +2880,27 @@ func _show_inv() -> void:
 		vr.add_child(vh)
 		root.add_child(_grid_view("일괄 판매", "sell", 120.0))
 
+	root.add_child(_inv_foot(eq, in_home))
+	_open_modal(pc, "inventory")
+
+## 한글이 낱말 중간(「확 / 률」)에서 끊기지 않게: 낱말 안 글자 사이에 「붙임 표시」를 넣어 띄어쓰기에서만 줄이 바뀌게 한다
+func _keep_words(t: String) -> String:
+	var out := ""
+	for i in t.length():
+		var ch := t[i]
+		out += ch
+		if i + 1 < t.length() and ch != " " and ch != "\n" and t[i + 1] != " " and t[i + 1] != "\n":
+			out += char(0x2060)
+	return out
+
+## 창 아래 띠: 고른 물건의 단추들 (터치·판매 창에서는 설명 글도)
+func _inv_foot(eq: Dictionary, in_home: bool) -> PanelContainer:
 	var sel := _find_sel()
 	var foot := PanelContainer.new()
 	foot.add_theme_stylebox_override("panel", _box(Color(0.085, 0.082, 0.08), 12, Color(0.26, 0.25, 0.23), 12))
 	var fr := HBoxContainer.new()
 	fr.add_theme_constant_override("separation", 10)
 	foot.add_child(fr)
-	root.add_child(foot)
 	var detail := Label.new()
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail.add_theme_font_size_override("font_size", 15)
@@ -2815,22 +2976,453 @@ func _show_inv() -> void:
 			"equip":
 				fr.add_child(_btn("벗기", _inv_act.bind("unequip"), 90))
 	detail.text = _keep_words(detail.text)
+	# (12-02 17:52 팀장님) PC는 단추를 전부 없앤다: 올려 보면 뜨는 설명 창 아래에 조작(R 회전 · 우클릭 장착 · P 판매)만 적는다
+	if pc_mode:
+		for fc0: Node in fr.get_children():
+			if fc0 is Button:
+				fr.remove_child(fc0)
+				fc0.queue_free()
 	if no_desc and fr.get_child_count() <= 2:
 		foot.visible = false   # 단추도 없으면 아래 띠 자체를 숨긴다
 	for fc: Node in fr.get_children():
 		if fc is Button:
 			(fc as Button).size_flags_vertical = Control.SIZE_SHRINK_CENTER   # 설명이 여러 줄이어도 단추는 늘어나지 않게
-	_open_modal(pc, "inventory")
+	return foot
 
-## 한글이 낱말 중간(「확 / 률」)에서 끊기지 않게: 낱말 안 글자 사이에 「붙임 표시」를 넣어 띄어쓰기에서만 줄이 바뀌게 한다
-func _keep_words(t: String) -> String:
-	var out := ""
-	for i in t.length():
-		var ch := t[i]
-		out += ch
-		if i + 1 < t.length() and ch != " " and ch != "\n" and t[i + 1] != " " and t[i + 1] != "\n":
-			out += char(0x2060)
-	return out
+# ───────── 가방·장비 창 개편 (12-02 팀장님 가안 B): 검은 창 없이, 펼친 가죽 두루마리(장비) + 가방 그림(인벤토리) ─────────
+const INV_ROLL := Vector2(600, 650)
+const C_LEATHER_TXT := Color(0.9, 0.78, 0.58)   # 갈색 가죽 위 글자 (12-02 17:23 팀장님: 갈색 톤으로 되돌림)
+const C_LEATHER_DIM := Color(0.66, 0.55, 0.42)
+const C_BRASS_TXT := Color(0.2, 0.13, 0.06)   # 꼬리표·놋쇠 판 위 글자 (짙은 갈색)
+
+func _tex_rect(key: String, sz: Vector2) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = Art.tex(key)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_SCALE
+	t.size = sz
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+## 가죽 꼬리표 (가방 칸 수 · 골드 등)
+func _leather_tag(text: String, w := 150.0, strong := "") -> Control:
+	var h := w * 193.0 / 512.0
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(w, h)
+	c.add_child(_tex_rect("ui/inv_tag", Vector2(w, h)))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.position = Vector2(w * 0.2, 0)
+	row.size = Vector2(w * 0.76, h)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(row)
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(0.36, 0.24, 0.13))
+	row.add_child(l)
+	if strong != "":
+		var l2 := Label.new()
+		l2.text = strong
+		l2.add_theme_font_override("font", font_b)
+		l2.add_theme_font_size_override("font_size", 16)
+		l2.add_theme_color_override("font_color", C_BRASS_TXT)
+		row.add_child(l2)
+	return c
+
+## 장비 칸을 꿰맨 가죽 주머니로 (등급 색 테두리는 안쪽에 얇게)
+func _leather_slot(b: Button, it: Dictionary) -> void:
+	# (12-02 17:13 팀장님) 박음질 테두리 없이: 가죽이 살짝 눌린 어두운 자리만
+	for stn: String in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(stn, _box(Color(0.05, 0.035, 0.08, 0.62 if stn == "hover" else 0.46), 7, Color(0, 0, 0, 0), 0))
+	b.add_theme_color_override("font_disabled_color", C_LEATHER_DIM)
+	b.add_theme_color_override("font_color", C_LEATHER_DIM)
+	if it.is_empty():
+		return
+	var edge: Color = ItemDB.color(it).darkened(0.1) if int(it.get("rarity", 0)) > 0 else Color(0, 0, 0, 0)
+	if ItemDB.is_soul(it):
+		edge = ItemDB.SOUL_COLOR
+	if int(it["uid"]) == sel_uid and sel_src == "equip":
+		edge = Color(1.0, 0.92, 0.7)
+	if edge.a > 0.0:
+		var fr := Panel.new()
+		fr.add_theme_stylebox_override("panel", _box(Color(0, 0, 0, 0), 8, edge, 0))
+		fr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
+		fr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(fr)
+		b.move_child(fr, 0)
+
+var inv_recipes := false   # 조합표를 보는 중인가 (가죽 판 위에 덮어 보여 준다)
+
+func _show_inv_b() -> void:
+	var in_home: bool = main.zone != null and main.zone.zone_id == "village"
+	var eq: Dictionary = Game.p["equip"]
+	# (12-02 17:52 팀장님) 장비 창(U)·가방 창(I) 따로. 창마다 제자리에 뜨고, PC는 윗부분을 잡고 끌어 옮긴다 (터치는 고정)
+	var pc := Control.new()
+	pc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.set_meta("free_layout", true)
+	var wins := {}
+	if inv_eq:
+		wins["eq"] = _inv_roll(eq)
+	if inv_bag:
+		wins["bag"] = _inv_bagwin(eq, in_home)
+	for k: String in (["eq", "bag"] if inv_top == "bag" else ["bag", "eq"]):
+		if wins.has(k):
+			var w: Control = wins[k]
+			w.position = _win_pos(k)
+			pc.add_child(w)
+	_open_modal(pc, "inventory")
+	if not pc_mode:
+		# 터치 화면: 뒤 화면을 어둡게 (창은 고정)
+		var shade := ColorRect.new()
+		shade.color = Color(0.03, 0.025, 0.07, 0.62)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(shade)
+		move_child(shade, pc.get_index())
+		pc.tree_exited.connect(shade.queue_free)
+
+## 창 닫기 단추: 그 창만 닫는다. 둘 다 닫히면 끝
+func _inv_close(k: String) -> void:
+	if k == "eq":
+		inv_eq = false
+	else:
+		inv_bag = false
+	if inv_eq or inv_bag:
+		_show_inv()
+	else:
+		close_modal()
+
+## 창이 뜨는 자리. 처음엔 장비 창 왼쪽·가방 창 오른쪽(둘을 나란히 놓고 가운데 맞춘 자리), 끌어 옮겼으면 그 자리 (이번 실행 동안만 기억)
+var inv_pos := {}
+var inv_top := "bag"   # 마지막에 잡은 창이 위에 온다
+var _win_drag := {}
+func _win_size(k: String) -> Vector2:
+	return INV_ROLL if k == "eq" else BAG_U_SIZE
+func _win_pos(k: String) -> Vector2:
+	if pc_mode and inv_pos.has(k):
+		return _win_clamp(inv_pos[k], k)
+	var x0 := (size.x - (INV_ROLL.x + 22.0 + BAG_U_SIZE.x)) * 0.5
+	if k == "eq":
+		return Vector2(x0, (size.y - INV_ROLL.y) * 0.5).round()
+	return Vector2(x0 + INV_ROLL.x + 22.0, (size.y - BAG_U_SIZE.y) * 0.5 - (0.0 if pc_mode else 30.0)).round()
+func _win_clamp(p: Vector2, k: String) -> Vector2:
+	var ws := _win_size(k)
+	return Vector2(clampf(p.x, 60.0 - ws.x, size.x - 60.0), clampf(p.y, -8.0, size.y - 60.0))
+
+## 창 윗부분 손잡이: 잡고 끌면 창이 움직인다 (PC만)
+func _win_grip(w: Control, k: String, r: Rect2) -> void:
+	if not pc_mode:
+		return
+	var g := Control.new()
+	g.position = r.position
+	g.size = r.size
+	g.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	g.gui_input.connect(_win_grip_input.bind(w, k))
+	w.add_child(g)
+func _win_grip_input(ev: InputEvent, w: Control, k: String) -> void:
+	if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		if (ev as InputEventMouseButton).pressed:
+			_win_drag = {"k": k, "off": w.position - (ev as InputEventMouseButton).global_position}
+			if inv_top != k:
+				inv_top = k
+				w.get_parent().move_child(w, -1)
+		else:
+			_win_drag = {}
+	elif ev is InputEventMouseMotion and String(_win_drag.get("k", "")) == k:
+		w.position = _win_clamp((ev as InputEventMouseMotion).global_position + (_win_drag["off"] as Vector2), k).round()
+		inv_pos[k] = w.position
+
+## 놓은 자리가 창 안인가 (밖이면 버리기)
+func _inv_inside(p: Vector2) -> bool:
+	if modal == null:
+		return false
+	if not modal.has_meta("free_layout"):
+		return modal.get_global_rect().grow(4.0).has_point(p)
+	for c: Node in modal.get_children():
+		if c is Control and (c as Control).get_global_rect().grow(4.0).has_point(p):
+			return true
+	return false
+
+## 장비 창: 펼친 가죽 두루마리 = 장비·룬·능력치
+func _inv_roll(eq: Dictionary) -> Control:
+	# ── 왼쪽: 펼친 가죽 두루마리 = 장비·룬·능력치 ──
+	var roll := Control.new()
+	roll.custom_minimum_size = INV_ROLL
+	roll.add_child(_tex_rect("ui/inv_roll", INV_ROLL))
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 6)
+	lv.position = Vector2(132, 34)
+	lv.size = Vector2(434, 582)   # 갈색 가죽 판은 왼쪽 말린 부분이 더 두껍다
+	roll.add_child(lv)
+	var hname := String(ModelActor.HERO_NAMES.get(String(Game.p.get("hero", "knight")), "영웅"))
+	var head := HBoxContainer.new()
+	lv.add_child(head)
+	var t1 := Label.new()
+	t1.text = "레벨 %d  %s" % [Game.level(), hname]
+	t1.add_theme_font_override("font", font_b)
+	t1.add_theme_font_size_override("font_size", 17)
+	t1.add_theme_color_override("font_color", C_LEATHER_TXT)
+	t1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t1)
+	# (12-02 17:23 팀장님) 전투력은 맨 처음 방식대로: 제목 줄 오른쪽에 작게
+	var powv := int(Game.atk() * 10.0 + Game.defense() * 8.0 + Game.max_hp())
+	var t2 := Label.new()
+	t2.text = "전투력 %d%s" % [powv, "   ·   쓰러지면 잃음" if Game.in_raid() else ""]
+	t2.add_theme_font_size_override("font_size", 13)
+	t2.add_theme_color_override("font_color", C_LEATHER_DIM)
+	head.add_child(t2)
+	var erow := HBoxContainer.new()
+	erow.add_theme_constant_override("separation", 22)
+	erow.alignment = BoxContainer.ALIGNMENT_CENTER
+	lv.add_child(erow)
+	var colL := VBoxContainer.new()
+	colL.add_theme_constant_override("separation", 6)
+	erow.add_child(colL)
+	for sl: String in ["helm", "armor", "gloves"]:
+		var sb1 := _slot(eq.get(sl, {}), "equip", String(ItemDB.SLOT_NAMES[sl]), 70.0, Vector2.ZERO, {"kind": "equip", "slot": sl})
+		_leather_slot(sb1, eq.get(sl, {}))
+		colL.add_child(sb1)
+	var stage := Control.new()
+	stage.custom_minimum_size = Vector2(190, 222)
+	erow.add_child(stage)
+	var glow := Panel.new()
+	glow.add_theme_stylebox_override("panel", _box(Color(1.0, 0.85, 0.6, 0.05), 100, Color(0.85, 0.66, 0.42, 0.2), 0))
+	glow.size = Vector2(178, 206)
+	glow.position = Vector2(6, 6)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(glow)
+	var floor_p := Panel.new()
+	floor_p.add_theme_stylebox_override("panel", _box(Color(0.0, 0.0, 0.0, 0.3), 40, Color(0, 0, 0, 0), 0))
+	floor_p.size = Vector2(130, 28)
+	floor_p.position = Vector2(30, 172)
+	floor_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(floor_p)
+	var hero := String(Game.p.get("hero", "knight"))
+	if ModelActor.available(hero):
+		_inv_preview = ModelActor.new()
+		_inv_preview.rotation.y = PI * 0.25
+		stage.add_child(_inv_preview)
+		_inv_preview.setup_model(hero)
+		_inv_preview.vp.size = Vector2i(96, 96)
+		_inv_preview.quad.visible = false
+		_inv_preview.shadow.visible = false
+		var ch := TextureRect.new()
+		ch.texture = _inv_preview.vp.get_texture()
+		ch.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ch.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ch.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ch.size = Vector2(288, 288)
+		ch.position = Vector2(-49, -70)
+		ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stage.add_child(ch)
+	var colR := VBoxContainer.new()
+	colR.add_theme_constant_override("separation", 6)
+	erow.add_child(colR)
+	for sl2: String in ["boots", "ring", "bag"]:
+		var sb2 := _slot(eq.get(sl2, {}), "equip", String(ItemDB.SLOT_NAMES[sl2]), 70.0, Vector2.ZERO, {"kind": "equip", "slot": sl2})
+		_leather_slot(sb2, eq.get(sl2, {}))
+		colR.add_child(sb2)
+	# 황혼의 룬 + 「조합식 보기」 (12-02 16:40 팀장님: 조합식은 여기 바로 두지 않고, 눌러서 조합표로 본다)
+	var crow := HBoxContainer.new()
+	crow.add_theme_constant_override("separation", 10)
+	crow.alignment = BoxContainer.ALIGNMENT_CENTER
+	lv.add_child(crow)
+	var cap := Label.new()
+	cap.text = "황혼의 룬  %d / %d칸" % [Game.cells_used("rune"), Game.cells_total("rune")]
+	cap.add_theme_font_size_override("font_size", 14)
+	cap.add_theme_color_override("font_color", C_LEATHER_TXT)
+	cap.tooltip_text = "같은 룬은 두 번째부터 절반 (등은 예외)"
+	cap.mouse_filter = Control.MOUSE_FILTER_STOP
+	crow.add_child(cap)
+	var can_n := 0
+	for r0: Dictionary in ItemDB.RECIPES:
+		if Game.recipe_can(r0):
+			can_n += 1
+	var rb := _btn("조합식 보기" + (" · 맞출 수 있음 %d" % can_n if can_n > 0 else ""), func() -> void:
+		inv_recipes = true
+		_show_inv(), 0)
+	rb.custom_minimum_size = Vector2(0, 26)
+	rb.add_theme_font_size_override("font_size", 12)
+	for stn4: String in ["normal", "hover", "pressed"]:
+		rb.add_theme_stylebox_override(stn4, _box(Color(0.2, 0.13, 0.09, 0.9) if stn4 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 6, Color(1.0, 0.82, 0.45) if can_n > 0 else Color(0.62, 0.45, 0.28), 8))
+	rb.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5) if can_n > 0 else C_LEATHER_TXT)
+	crow.add_child(rb)
+	# (12-02 16:47 팀장님) 룬 고리 없이, 8칸 전체를 룬 판 테두리(룬이 새겨진 황혼석 판)로 감싼다
+	var rwrap := CenterContainer.new()
+	lv.add_child(rwrap)
+	var rb_k := 0.2
+	var rb_in := Vector2(4.0 * CELL, 2.0 * CELL)
+	var rb_m := Vector4(141, 150, 138, 163)   # 그림 테두리 두께 (왼·위·오른·아래, 원본 1288×680)
+	var rboard := Control.new()
+	rboard.custom_minimum_size = rb_in + Vector2(rb_m.x + rb_m.z, rb_m.y + rb_m.w) * rb_k
+	rwrap.add_child(rboard)
+	var rtex := Art.tex("ui/inv_runeboard")
+	if rtex:
+		var np := NinePatchRect.new()
+		np.texture = rtex
+		np.patch_margin_left = int(rb_m.x)
+		np.patch_margin_top = int(rb_m.y)
+		np.patch_margin_right = int(rb_m.z)
+		np.patch_margin_bottom = int(rb_m.w)
+		np.size = rboard.custom_minimum_size / rb_k
+		np.scale = Vector2(rb_k, rb_k)
+		np.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rboard.add_child(np)
+	var rgrid := _grid_canvas("rune")
+	rgrid.position = Vector2(rb_m.x, rb_m.y) * rb_k
+	rboard.add_child(rgrid)
+	var rparts: Array[String] = []
+	for rk: String in ItemDB.RUNE_STATS:
+		var rv := Game.rune_sum(rk) + Game.recipe_bonus(rk)
+		if rv > 0.0:
+			var rinf: Dictionary = ItemDB.RUNE_STAT_INFO[rk]
+			rparts.append("%s %s" % [String(rinf["label"]), String(rinf["fmt"]) % rv])
+	var rcp := Game.rune_recipe()
+	var rsum := Label.new()
+	rsum.text = _keep_words(("「%s」  " % String(rcp["name"]) if not rcp.is_empty() else "") + ("  ·  ".join(rparts) if not rparts.is_empty() else "룬 효과 없음"))
+	rsum.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rsum.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rsum.add_theme_font_size_override("font_size", 12)
+	rsum.add_theme_color_override("font_color", C_LEATHER_DIM)
+	lv.add_child(rsum)
+	# 능력치: 놋쇠 판 하나 (12-02 17:23 팀장님 — 맨 처음 방식으로 되돌림)
+	var plate := PanelContainer.new()
+	var pst := StyleBoxTexture.new()
+	pst.texture = Art.tex("ui/inv_plate")
+	pst.texture_margin_left = 70
+	pst.texture_margin_right = 70
+	pst.content_margin_left = 26
+	pst.content_margin_right = 26
+	pst.content_margin_top = 11
+	pst.content_margin_bottom = 11
+	plate.add_theme_stylebox_override("panel", pst)
+	plate.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	lv.add_child(plate)
+	var stats := HBoxContainer.new()
+	stats.add_theme_constant_override("separation", 0)
+	plate.add_child(stats)
+	var stat_list: Array = [["공격", int(Game.atk())], ["방어", int(Game.defense())], ["생명", int(Game.max_hp())], ["공격 속도", "+%d%%" % int(Game.aspd_bonus())]]
+	for si in stat_list.size():
+		if si > 0:
+			var dv := ColorRect.new()
+			dv.color = Color(0.25, 0.16, 0.06, 0.45)
+			dv.custom_minimum_size = Vector2(1, 0)
+			stats.add_child(dv)
+		var sv2: Array = stat_list[si]
+		var sl3 := VBoxContainer.new()
+		sl3.add_theme_constant_override("separation", -2)
+		sl3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats.add_child(sl3)
+		var a1 := Label.new()
+		a1.text = String(sv2[0])
+		a1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a1.add_theme_font_size_override("font_size", 11)
+		a1.add_theme_color_override("font_color", Color(0.36, 0.25, 0.1))
+		sl3.add_child(a1)
+		var a2 := Label.new()
+		a2.text = str(sv2[1])
+		a2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a2.add_theme_font_override("font", font_b)
+		a2.add_theme_font_size_override("font_size", 19)
+		a2.add_theme_color_override("font_color", C_BRASS_TXT)
+		sl3.add_child(a2)
+	# 소울 랜턴: 가죽 판 옆에 세워 둔다
+	var lt := _tex_rect("ui/inv_lantern", Vector2(100, 214))
+	lt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	lt.position = Vector2(-10, INV_ROLL.y - 196.0)
+	roll.add_child(lt)
+	# 조합표: 가죽 판 위에 덮어서 보여 준다
+	if inv_recipes:
+		lv.visible = false
+		var rv2 := VBoxContainer.new()
+		rv2.add_theme_constant_override("separation", 8)
+		rv2.position = Vector2(116, 34)
+		rv2.size = Vector2(450, 582)
+		roll.add_child(rv2)
+		var rh := HBoxContainer.new()
+		rv2.add_child(rh)
+		var rt1 := Label.new()
+		rt1.text = "룬 조합표"
+		rt1.add_theme_font_override("font", font_b)
+		rt1.add_theme_font_size_override("font_size", 18)
+		rt1.add_theme_color_override("font_color", C_LEATHER_TXT)
+		rt1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rh.add_child(rt1)
+		var bk := _btn("◀ 장비로 돌아가기", func() -> void:
+			inv_recipes = false
+			_show_inv(), 0)
+		bk.custom_minimum_size = Vector2(0, 30)
+		bk.add_theme_font_size_override("font_size", 13)
+		for stn5: String in ["normal", "hover", "pressed"]:
+			bk.add_theme_stylebox_override(stn5, _box(Color(0.2, 0.13, 0.09, 0.9) if stn5 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 6, Color(0.62, 0.45, 0.28), 8))
+		bk.add_theme_color_override("font_color", C_LEATHER_TXT)
+		rh.add_child(bk)
+		var rt2 := Label.new()
+		rt2.text = "룬 판 8칸을 정해진 구성으로 딱 채우면 보너스가 붙습니다. 가방과 판의 룬으로 맞출 수 있으면 「맞추기」가 나옵니다."
+		rt2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rt2.add_theme_font_size_override("font_size", 12)
+		rt2.add_theme_color_override("font_color", C_LEATHER_DIM)
+		rv2.add_child(rt2)
+		rv2.add_child(_recipe_list(true))
+	_win_grip(roll, "eq", Rect2(96, 8, INV_ROLL.x - 150.0, 54))
+	var exb := _btn("✕", _inv_close.bind("eq"), 36)
+	exb.custom_minimum_size = Vector2(36, 36)
+	exb.size = Vector2(36, 36)
+	exb.position = Vector2(INV_ROLL.x - 34.0, 2)
+	exb.add_theme_font_size_override("font_size", 16)
+	for stn6: String in ["normal", "hover", "pressed"]:
+		exb.add_theme_stylebox_override(stn6, _box(Color(0.24, 0.15, 0.1, 0.95) if stn6 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 18, Color(0.62, 0.45, 0.28), 0))
+	exb.add_theme_color_override("font_color", C_LEATHER_TXT)
+	roll.add_child(exb)
+	return roll
+
+## 가방 창: 가방 그림 = 인벤토리
+func _inv_bagwin(eq: Dictionary, in_home: bool) -> Control:
+	# ── 오른쪽: 가방 그림 = 인벤토리 ──
+	var dims: Vector2i = Game._dims("bag")
+	var used: int = Game.cells_used("bag")
+	# 꼬리표·닫기 단추는 가방 그림 위에 매단다 (자리를 따로 차지하지 않게)
+	var hold := Control.new()
+	hold.custom_minimum_size = BAG_U_SIZE
+	hold.size = BAG_U_SIZE
+	hold.add_child(_bag_frame(dims))
+	var tg1 := _leather_tag("가방", 150.0, "%d / %d칸" % [used, dims.x * dims.y])
+	tg1.position = Vector2(-52, 44)
+	tg1.rotation = deg_to_rad(-7.0)
+	hold.add_child(tg1)
+	_win_grip(hold, "bag", Rect2(0, 0, BAG_U_SIZE.x - 40.0, 112))
+	var xb := _btn("✕", _inv_close.bind("bag"), 40)
+	xb.custom_minimum_size = Vector2(40, 40)
+	xb.size = Vector2(40, 40)
+	xb.position = Vector2(BAG_U_SIZE.x - 34.0, 4)
+	xb.add_theme_font_size_override("font_size", 18)
+	for stn2: String in ["normal", "hover", "pressed"]:
+		xb.add_theme_stylebox_override(stn2, _box(Color(0.24, 0.15, 0.1, 0.95) if stn2 == "normal" else Color(0.32, 0.21, 0.13, 0.98), 20, Color(0.62, 0.45, 0.28), 0))
+	xb.add_theme_color_override("font_color", C_LEATHER_TXT)
+	hold.add_child(xb)
+	# 골드·물약: 가방 앞 놋쇠 판에 새긴 글씨
+	for pl: Array in [["골드", str(int(Game.p["gold"])), 54.5], ["물약", str(int(Game.p["potions"])), 211.0]]:
+		var pl_l := Label.new()
+		pl_l.text = "%s  %s" % [String(pl[0]), String(pl[1])]
+		pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pl_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pl_l.add_theme_font_override("font", font_b)
+		pl_l.add_theme_font_size_override("font_size", 12)
+		pl_l.add_theme_color_override("font_color", C_BRASS_TXT)   # 놋쇠 판에 새긴 짙은 갈색 글씨
+		pl_l.position = Vector2(float(pl[2]), 412.0)
+		pl_l.size = Vector2(84, 30)
+		pl_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hold.add_child(pl_l)
+	# (12-02 17:52 팀장님) PC는 단추 줄이 없다 (설명 창 아래 조작 표기). 터치 화면만 가방 아래에 단추를 둔다
+	if not pc_mode:
+		var foot := _inv_foot(eq, in_home)
+		foot.custom_minimum_size = Vector2(BAG_FRAME_W, 0)
+		foot.position = Vector2((BAG_U_SIZE.x - BAG_FRAME_W) * 0.5, BAG_U_SIZE.y + 8.0)
+		hold.add_child(foot)
+	return hold
 
 func _tidy_stash() -> void:
 	Game.tidy("stash")
@@ -2906,8 +3498,7 @@ func show_menu() -> void:
 	var pv := _panel("메뉴", 380)
 	var vb: VBoxContainer = pv[1]
 	vb.add_child(_btn("계속하기", close_modal))
-	vb.add_child(_btn("가방%s" % ("   I" if pc_mode else ""), show_inventory))
-	vb.add_child(_btn("장비%s" % ("   U" if pc_mode else ""), show_equipment))
+	vb.add_child(_btn("가방 · 장비%s" % ("   I" if pc_mode else ""), show_inventory))
 	vb.add_child(_btn("능력 (포인트 %d)" % Game.skill_points(), show_skills))
 	vb.add_child(_btn("직업 기술 설명%s" % ("   K" if pc_mode else ""), show_job_skills))
 	vb.add_child(_btn("전체 화면 끄기   Alt+Enter" if fs_is() else "전체 화면   Alt+Enter", func() -> void:

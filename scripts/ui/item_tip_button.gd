@@ -6,6 +6,7 @@ extends Button
 
 var tip_it: Dictionary = {}
 var tip_src := ""
+var tip_hint := ""   # 조작 표기 (PC): 「R 회전 · 우클릭 장착 · P 판매」
 
 const C_BG := Color(0.086, 0.082, 0.075, 0.97)
 const C_BG_EQ := Color(0.066, 0.063, 0.058, 0.95)
@@ -179,12 +180,17 @@ func _panel(it: Dictionary, on: bool, other: Dictionary) -> PanelContainer:
 	var pr := _lab(("판매가 %d 골드 (개당 %d)" % [ItemDB.sell_price(it), int(roundf(float(ItemDB.sell_price(it)) / n))]) if n > 1 else ("판매가 %d 골드" % ItemDB.sell_price(it)), 12, C_DIM)
 	pr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ft.add_child(pr)
-	if on and tip_src != "equip":
+	if on and tip_hint != "":
+		pass
+	elif on and tip_src != "equip":
 		if other.is_empty() and not ItemDB.is_loot_only(it) and not ItemDB.is_rune(it):
 			ft.add_child(_lab("빈 칸에 착용 · 우클릭", 12, C_DIM))
 		elif not other.is_empty():
 			ft.add_child(_lab("우클릭 · 착용", 12, C_DIM))
 	v.add_child(ft)
+	if on and tip_hint != "":
+		v.add_child(_line())
+		v.add_child(_para(tip_hint, C_GOLD))
 	return pc
 
 ## 전투력 변화 상자 (반지는 능력 종류가 다르면 숫자 대신 안내)
