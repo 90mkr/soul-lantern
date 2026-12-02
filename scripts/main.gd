@@ -103,6 +103,8 @@ func _ready() -> void:
 		_frosttest()
 	elif OS.get_cmdline_user_args().has("--shopchesttest"):
 		_shopchesttest()
+	elif OS.get_cmdline_user_args().has("--bagcelltest"):
+		_bagcelltest()
 	elif OS.get_cmdline_user_args().has("--selltest"):
 		_selltest()
 	elif OS.get_cmdline_user_args().has("--dbg2test"):
@@ -5168,7 +5170,7 @@ func _stashtest() -> void:
 	await _shot("s7_touch")
 	hud.close_modal()
 	hud.pc_mode = true
-	# ⑪ 상인 판매창(옛 검은 창)은 그대로 열린다
+	# ⑪ 상인 판매창도 열린다 (12-02 19:06부터 그림 틀 창)
 	hud._shop_sell_open()
 	await _wait(0.4)
 	print("T sell modal ok=", hud.modal != null, " free_layout=", hud.modal != null and hud.modal.has_meta("free_layout"))
@@ -5301,7 +5303,15 @@ func _shopchesttest() -> void:
 	hud._shop_sell_open()
 	await _wait(0.5)
 	await _shot("s2_sell")
+	# 판매대에 물건을 올린 모습 + 물건 고른 모습
+	var sell_it: Dictionary = (Game.p["bag"] as Array)[0]
+	Game.to_sell(int(sell_it["uid"]), "bag")
+	hud._show_inv()
+	await _wait(0.4)
+	await _shot("s2b_sell_item")
+	print("T sell free_layout=", hud.modal.has_meta("free_layout"), " sell_items=", Game.sell_items.size(), " total=", Game.sell_total())
 	hud.close_modal()
+	print("T sell closed -> returned to bag: sell_items=", Game.sell_items.size(), " bag=", (Game.p["bag"] as Array).size())
 	start_raid("dungeon")
 	await _wait(0.4)
 	hud.close_modal()
@@ -5320,4 +5330,111 @@ func _shopchesttest() -> void:
 	hud.show_deep_shop(zone as SpecialZone)
 	await _wait(0.5)
 	await _shot("s3_deepshop")
+	hud._shop_sell_open()
+	await _wait(0.5)
+	await _shot("s4_deepsell")
+	hud.close_modal()
+	get_tree().quit()
+
+## 가방 칸 점검 (12-02 19:27): 가방이 줄 단위가 아니라 칸 단위 · 범위 안 무작위 · 마지막 줄 막힌 칸 · 초심자의 허리 주머니
+func _open_cells(src: String) -> int:
+	var probe := {"uid": -99, "base": "junk_nail", "slot": "junk"}
+	var d: Vector2i = Game._dims(src)
+	var n := 0
+	for y in d.y:
+		for x in d.x:
+			if Game.fits([], probe, x, y, d):
+				n += 1
+	return n
+
+func _bagcelltest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	# ① 범위: 300개씩 뽑아 나온 칸 수
+	for b: String in ["bag_starter", "bag_pouch", "bag_satchel", "bag_raider"]:
+		var seen := {}
+		for i in 300:
+			var c := ItemDB.bag_cells(ItemDB.make(b, 0, 1, -1))
+			seen[c] = int(seen.get(c, 0)) + 1
+		var ks: Array = seen.keys()
+		ks.sort()
+		print("T roll ", b, " cells=", ks, " counts=", ks.map(func(k: int) -> int: return int(seen[k])))
+	# ② 옛 저장(칸 수 없음) = 가장 큰 값
+	for b2: String in ["bag_pouch", "bag_satchel", "bag_raider"]:
+		print("T old ", b2, " -> ", ItemDB.bag_cells({"base": b2, "slot": "bag"}))
+	# ③ 가방 없이: 20칸, 4줄, 막힌 칸 0
+	var eq: Dictionary = Game.p["equip"]
+	eq.erase("bag")
+	(Game.p["bag"] as Array).clear()
+	print("T none total=", Game.cells_total("bag"), " rows=", Game.bag_rows(), " blocked=", Game.bag_blocked(), " open=", _open_cells("bag"))
+	# ④ 잡화점: 초심자의 허리 주머니 50골드 · 2칸 · 되팔면 1골드
+	Game.p["gold"] = 500
+	var ok := Game.buy_bag()
+	var sb: Dictionary = (Game.p["bag"] as Array)[0]
+	print("T buy ok=", ok, " name=", sb["name"], " cells=", ItemDB.bag_cells(sb), " gold_left=", Game.p["gold"], " sell=", ItemDB.sell_price(sb), " stat=", ItemDB.stat_text(sb))
+	hud.show_shop()
+	await _wait(0.5)
+	await _shot("b1_shop")
+	hud.close_modal()
+	Game.equip(int(sb["uid"]), "bag")
+	print("T starter on total=", Game.cells_total("bag"), " rows=", Game.bag_rows(), " blocked=", Game.bag_blocked(), " open=", _open_cells("bag"))
+	hud.show_inventory()
+	await _wait(0.5)
+	await _shot("b2_starter_2")
+	hud.close_modal()
+	# ⑤ 칸 수마다: 열린 칸 = 20 + 칸 수, 막힌 칸에는 못 놓는다
+	for tc: Array in [["bag_pouch", 3], ["bag_satchel", 4], ["bag_satchel", 7], ["bag_raider", 8], ["bag_raider", 10]]:
+		var bg: Dictionary = ItemDB.make(String(tc[0]), 0, 1, Game.next_uid())
+		bg["cells"] = int(tc[1])
+		eq["bag"] = bg
+		(Game.p["bag"] as Array).clear()
+		var d: Vector2i = Game._dims("bag")
+		var bl := Game.bag_blocked()
+		var probe := {"uid": -98, "base": "junk_nail", "slot": "junk"}
+		var last_open: bool = Game.fits([], probe, d.x - bl - 1, d.y - 1, d)
+		var first_blocked: bool = bl > 0 and Game.fits([], probe, d.x - bl, d.y - 1, d)
+		var big: Dictionary = ItemDB.make_gear("boots", 0, 1, -97)   # 2×2
+		var big_over: bool = bl > 0 and Game.fits([], big, d.x - bl - 1, d.y - 2, d)
+		print("T ", tc[0], " +", tc[1], " total=", Game.cells_total("bag"), " rows=", d.y, " blocked=", bl, " open=", _open_cells("bag"), " last_open_ok=", last_open, " blocked_refused=", not first_blocked, " 2x2_over_blocked_refused=", not big_over)
+		if int(tc[1]) in [3, 8]:
+			Game._place("bag", ItemDB.make_gear("boots", 1, 2, Game.next_uid()))
+			Game._place("bag", ItemDB.make_rune("rune_yeong", 2, Game.next_uid()))
+			hud.show_inventory()
+			await _wait(0.5)
+			await _shot("b3_%s_%d" % [String(tc[0]), int(tc[1])])
+			hud.close_modal()
+	# ⑥ 가방을 가득 채운다: 1칸짜리가 정확히 칸 수만큼 들어간다
+	(Game.p["bag"] as Array).clear()
+	var put := 0
+	for i in 60:
+		var one: Dictionary = ItemDB.make_ring("ring_beast", 0, Game.next_uid())
+		if ItemDB.size(one) != Vector2i(1, 1) or not Game._place("bag", one):
+			break
+		put += 1
+	print("T fill 1x1 placed=", put, " total=", Game.cells_total("bag"), " used=", Game.cells_used("bag"), " inside=", Game._all_inside("bag"))
+	# ⑦ 꽉 찬 채로 가방을 벗으면 거절 (칸이 줄어드니까)
+	var bu := int(eq["bag"]["uid"])
+	var off: bool = Game.unequip_to(bu, "bag", -1, -1)
+	print("T unequip full -> ", off, " still_on=", eq.has("bag"))
+	# 늘어난 칸만 비우면 벗을 수 있다 (벗은 가방 2×2가 들어갈 자리까지)
+	var bagl: Array = Game.p["bag"]
+	bagl.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["gy"]) * 10 + int(a["gx"]) > int(b["gy"]) * 10 + int(b["gx"]))
+	for i in 20:
+		bagl.remove_at(0)
+	off = Game.unequip_to(bu, "bag", -1, -1)
+	print("T unequip after clearing 20 -> ", off, " total=", Game.cells_total("bag"), " rows=", Game.bag_rows(), " inside=", Game._all_inside("bag"))
+	# ⑧ 떠돌이 상인의 여행 가방: 4~7칸
+	start_raid("dungeon")
+	await _wait(0.3)
+	hud.close_modal()
+	Game.raid["special"] = "shop"
+	enter_special()
+	await _wait(0.6)
+	var sz := zone as SpecialZone
+	var sbag: Dictionary = sz.stock[sz.stock.size() - 1]
+	print("T deep shop bag=", sbag["name"], " cells=", ItemDB.bag_cells(sbag["item"]), " price=", sbag["price"])
 	get_tree().quit()
