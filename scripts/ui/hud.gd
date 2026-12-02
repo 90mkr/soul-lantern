@@ -4915,10 +4915,7 @@ func _show_stash_b() -> void:
 	var chest := _chest_frame(Game._dims("stash"), 6)
 	chest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	root.add_child(chest)
-	var tg0 := _leather_tag("창고", 196.0, "쓰러져도 안전")
-	tg0.position = Vector2(-62, 22)
-	tg0.rotation = deg_to_rad(-6.0)
-	chest.add_child(tg0)
+	# (12-02 17:48 팀장님) 「쓰러져도 안전」 꼬리표는 없앰
 	# ── 오른쪽: 가방 그림 (장비 창과 같은 모습) ──
 	root.add_child(_bag_col_b(eq, in_home))
 	_open_modal(pc, "inventory")
