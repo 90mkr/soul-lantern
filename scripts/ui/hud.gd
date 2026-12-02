@@ -1697,7 +1697,7 @@ func _slot(it: Dictionary, src: String, empty_text := "", px := SLOT_PX, sz := V
 			else:
 				# 칸 격자 안: 돌린 만큼 그림도 돌려서 보여 준다
 				var bs := ItemDB.base_size(it)
-				ic.size = Vector2(bs.x * CELL - 16.0, bs.y * CELL - 16.0)
+				ic.size = Vector2(bs.x * CELL - _icon_pad(it), bs.y * CELL - _icon_pad(it))
 				ic.position = (sz - ic.size) * 0.5
 				ic.pivot_offset = ic.size * 0.5
 				ic.rotation = float(int(it.get("rot", 0))) * PI * 0.5
@@ -2070,6 +2070,11 @@ func _bag_drag_scroll(delta: float) -> void:
 		_bag_sc.scroll_vertical += int(420.0 * delta)
 
 ## 칸판 그림: 빈 칸(누르기·놓기) + 물건
+## 격자 안 그림 둘레 여백 합 (양쪽). 룬은 그림 자체에 빈 둘레가 있어 덜 뺀다 (12-02 팀장님: 룬 안쪽 여백이 커 보임)
+func _icon_pad(it: Dictionary) -> float:
+	var src: Dictionary = ItemDB.soul_of(it) if ItemDB.is_soul(it) else it
+	return 8.0 if ItemDB.is_rune(src) else 16.0
+
 ## 격자 칸 상자: 모서리 직각, 오른쪽·아래에만 1px 선 → 옆 칸과 선이 겹치지 않고 십자로 만난다
 func _grid_cell_box(bg: Color, line: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -2261,7 +2266,7 @@ func _drag_fill(it: Dictionary, off: Vector2) -> void:
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		var bs := ItemDB.base_size(it)
-		ic.size = Vector2(bs.x * CELL - 16.0, bs.y * CELL - 16.0)
+		ic.size = Vector2(bs.x * CELL - _icon_pad(it), bs.y * CELL - _icon_pad(it))
 		ic.position = (px - ic.size) * 0.5
 		ic.pivot_offset = ic.size * 0.5
 		ic.rotation = float(int(it.get("rot", 0))) * PI * 0.5
