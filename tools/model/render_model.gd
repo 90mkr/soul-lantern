@@ -33,7 +33,14 @@ func _load_glb(path: String) -> Node3D:
 	if doc.append_from_file(path, st) != OK:
 		push_error("glb load failed " + path)
 		return null
-	return doc.generate_scene(st) as Node3D
+	var sc := doc.generate_scene(st) as Node3D
+	# 리깅된 모형(Meshy 등)은 뼈를 떼고 기본 자세 그대로 그린다 (정지 화면용)
+	for m in sc.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi.skin != null:
+			mi.skin = null
+			mi.skeleton = NodePath()
+	return sc
 
 func _kay(file: String, keep: Array) -> Node3D:
 	var ps: PackedScene = load("res://assets/models/chars/%s.glb" % file)
