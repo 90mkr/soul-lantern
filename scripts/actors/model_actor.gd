@@ -15,7 +15,7 @@ const SETS := {
 	"rogue": {"file": "Rogue_Hooded", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"], "combo": ["Dualwield_Melee_Attack_Stab", "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop"]},
 	"mage": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "attacks": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Stab"], "combo": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "2H_Melee_Attack_Chop"]},
 	# (시험, 이슈 #33) 아르켄 새 3D — 주소에 ?arken=1 일 때만 마법사 대신 씀. 동작: Idle·Running_A·Cast 3개만
-	"arken": {"file": "Arken", "keep": [], "h": 1.8, "skin_aabb": true, "attacks": ["Cast"], "combo": ["Cast", "Cast", "Cast"]},
+	"arken": {"file": "Arken", "keep": [], "h": 1.8, "skin_aabb": true, "hd": true, "attacks": ["Cast"], "combo": ["Cast", "Cast", "Cast"]},
 	# 마을 사람
 	"npc_priest": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "tint": Color(0.92, 0.92, 1.0)},
 	"npc_smith": {"file": "Barbarian", "keep": ["2H_Axe"], "h": 1.85, "tint": Color(1.0, 0.9, 0.8)},
@@ -42,6 +42,8 @@ const HERO_NAMES := {"knight": "기사", "barbarian": "바바리안", "rogue": "
 
 ## 도트 굵기: 키 1m당 화면 점 수. 작을수록 거친 도트.
 const TEXELS_PER_M := 24.0
+## (시험, 이슈 #33) 고해상도 3D(아르켄)용: 키 1m당 점 수
+const HD_TEXELS_PER_M := 160.0
 
 var set_name := ""
 var conf: Dictionary = {}
@@ -64,6 +66,7 @@ var combo_i := 0
 
 static var _models: Dictionary = {}
 static var _shader: Shader
+static var _hd_shader: Shader
 
 static func available(n: String) -> bool:
 	return SETS.has(n) and ResourceLoader.exists(DIR + String(SETS[n]["file"]) + ".glb")
@@ -112,6 +115,11 @@ func setup_model(n: String) -> void:
 	vp.transparent_bg = true
 	vp.size = Vector2i(px, px)
 	vp.msaa_3d = Viewport.MSAA_DISABLED
+	if conf.get("hd", false):
+		# (시험, 이슈 #33) 고해상도 3D 그대로: 키 1m당 160점으로 그리고 부드럽게 (도트·테두리·색 단계 없음)
+		px = int(view_size * HD_TEXELS_PER_M)
+		vp.size = Vector2i(px, px)
+		vp.msaa_3d = Viewport.MSAA_4X
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.positional_shadow_atlas_size = 0
 	add_child(vp)
@@ -165,6 +173,10 @@ func setup_model(n: String) -> void:
 		_shader = load("res://scripts/actors/pixel_actor.gdshader")
 	qmat = ShaderMaterial.new()
 	qmat.shader = _shader
+	if conf.get("hd", false):
+		if _hd_shader == null:
+			_hd_shader = load("res://scripts/actors/hd_actor.gdshader")
+		qmat.shader = _hd_shader
 	qmat.set_shader_parameter("tex", vp.get_texture())
 	qmat.set_shader_parameter("texel", Vector2(1.0 / px, 1.0 / px))
 	qmat.set_shader_parameter("tint", conf.get("tint", Color(1, 1, 1)))
