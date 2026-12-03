@@ -126,13 +126,7 @@ func setup_model(n: String) -> void:
 		if conf.has("add_l"):
 			_attach(sk, "handslot.l", String(conf["add_l"]))
 	# 키 맞추기
-	var a := Zone._node_aabb(model, Transform3D())
-	if conf.get("skin_aabb", false):
-		# 리깅된 모형(Meshy 등)은 뼈 묶음에 0.01배가 걸려 있어도 실제로는 뼈 자리(m 단위)대로 그려진다 → 메시 자체 크기로 잰다
-		var mis := model.find_children("*", "MeshInstance3D", true, false)
-		if not mis.is_empty():
-			a = (mis[0] as MeshInstance3D).get_aabb()
-	var ms := height / maxf(0.1, a.size.y)
+	var ms := height / maxf(0.1, _base_h())
 	model.scale = Vector3(ms, ms, ms)
 	anim = model.find_child("AnimationPlayer", true, false)
 	for an: String in [_idle(), _run(), "Blocking"]:
@@ -396,5 +390,10 @@ func _base_h() -> float:
 		var keep := model.scale
 		model.scale = Vector3.ONE
 		_bh = Zone._node_aabb(model, Transform3D()).size.y
+		if conf.get("skin_aabb", false):
+			# 리깅된 모형(Meshy 등)은 뼈 묶음에 0.01배가 걸려 있어도 실제로는 뼈 자리(m 단위)대로 그려진다 → 메시 자체 크기로 잰다
+			var mis := model.find_children("*", "MeshInstance3D", true, false)
+			if not mis.is_empty():
+				_bh = (mis[0] as MeshInstance3D).get_aabb().size.y
 		model.scale = keep
 	return _bh
