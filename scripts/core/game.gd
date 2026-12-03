@@ -1740,7 +1740,7 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true, "gate_open": false,
 		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0, "souls": 0}   # 1층은 영혼 0으로 시작 (12-02: 들어갔다 바로 나오는 공짜 영혼 방지)
 	# (12-02 23:41) 5층 관문을 넘은 적이 있고 「6층부터」를 골랐으면 바로 6층 미궁으로
-	if gate_cleared() and bool(p.get("start6", false)):
+	if map_id == "dungeon" and gate_cleared() and bool(p.get("start6", false)):   # (12-04) 황야는 층이 없다
 		raid["depth"] = GATE_FLOOR + 1
 		raid["gate_open"] = true
 		raid["mods"] = _roll_mods()

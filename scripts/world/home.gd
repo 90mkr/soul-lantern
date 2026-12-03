@@ -14,24 +14,31 @@ func build() -> void:
 	}
 	init_grid(24, 18, true)
 	block_rect(4, 4, 19, 13, false)     # 방 16 x 10
-	block_rect(10, 2, 13, 4, false)     # 북쪽 문간 (미궁 문)
+	block_rect(7, 2, 10, 4, false)      # 북쪽 왼쪽 문간 (미궁 문)
+	block_rect(13, 2, 16, 4, false)     # 북쪽 오른쪽 문간 (황야 문, 12-04)
 	spawn = Vector3(11.5, 0, 9.5)
 	_build_meshes()
-	# ── 미궁 문 ──
-	var gate := Vector3(11.5, 0, 2.6)
+	# ── 미궁 문 (북쪽 왼쪽) · 황야 문 (북쪽 오른쪽, 12-04 팀장님) ──
+	var gate := Vector3(8.5, 0, 2.6)
 	model("grave/arch_gate", gate + Vector3(0, 0, 0.3), 0.62, 0.0)
 	portal_visual(gate + Vector3(0, 0, 0.6), Color(0.55, 0.8, 1.0))
 	add_label(gate + Vector3(0, 3.2, 0.6), "미궁 문", Color(0.7, 0.88, 1.0))
-	add_interact(gate + Vector3(0, 0, 1.0), 2.0, "출격 준비 (영웅 고르기)", _go_raid)
-	for tx: float in [9.4, 13.6]:
+	add_interact(gate + Vector3(0, 0, 1.0), 2.0, "출격 준비 · 어둠의 미궁 (영웅 고르기)", _go_raid)
+	var gate2 := Vector3(14.5, 0, 2.6)
+	model("grave/arch_gate", gate2 + Vector3(0, 0, 0.3), 0.62, 0.0)
+	portal_visual(gate2 + Vector3(0, 0, 0.6), Color(0.85, 0.95, 0.55))
+	add_label(gate2 + Vector3(0, 3.2, 0.6), "황야 문", Color(0.9, 0.95, 0.65))
+	add_interact(gate2 + Vector3(0, 0, 1.0), 2.0, "출격 준비 · 황야 (영웅 고르기)", _go_wilds)
+	for tx: float in [6.7, 10.3, 12.7, 16.3]:
 		model("dungeon/torch_lit", Vector3(tx, 0.5, 4.3), 0.8)
-		_light(Vector3(tx, 1.8, 4.8), Color(1.0, 0.72, 0.42), 1.3, 6.0)
+	_light(Vector3(8.5, 1.8, 4.8), Color(1.0, 0.72, 0.42), 1.3, 6.0)
+	_light(Vector3(14.5, 1.8, 4.8), Color(1.0, 0.78, 0.45), 1.3, 6.0)
 	# ── 창고 (왼쪽 위) ──
 	model("dungeon/chest_gold", Vector3(5.5, 0, 5.5), 0.75, 45.0)
 	set_block(5, 5, true)
 	model("dungeon/crates_stacked", Vector3(4.9, 0, 7.6), 0.55, 20.0)
 	set_block(4, 7, true)
-	model("dungeon/barrel_small", Vector3(7.2, 0, 4.7), 0.8)
+	model("dungeon/barrel_small", Vector3(6.2, 0, 4.6), 0.8)
 	add_label(Vector3(5.5, 1.7, 5.5), "창고", Color(1.0, 0.86, 0.5))
 	add_interact(Vector3(5.5, 0, 5.5), 2.0, "창고 열기", _open_stash)
 	# (12-02 23:41 팀장님) 창고지기 삭제 — 창고를 누르면 바로 창고 창, 칸은 창고 안의 「+」로 연다
@@ -87,6 +94,9 @@ func _light(pos: Vector3, c: Color, e: float, r: float) -> void:
 
 func _go_raid() -> void:
 	main.ask_raid("dungeon")
+
+func _go_wilds() -> void:
+	main.ask_raid("wilds")
 
 func _open_stash() -> void:
 	main.hud.show_inventory(true)

@@ -17,6 +17,13 @@ const TYPES := {
 	# (12-02 팀장님) 강철 거미: 3층부터 넓은 방을 지키는 대형 기계 거미. 꼬리 끝 붉은 눈에서 레이저를 쏜다
 	"spider": {"name": "강철 거미", "hp": 600.0, "atk": 20.0, "def": 6.0, "speed": 3.0, "range": 3.0, "windup": 0.75, "cd": 1.7, "exp": 120.0, "gold": [0, 0], "radius": 0.9, "aggro": 13.0, "angle": 120.0,
 		"vis": {"kind": "spider", "scale": 1.0}},
+	# (12-04 팀장님) 황야의 고블린: 한 마리 한 마리가 강한 소수 정예. 움직임은 Goblin(goblin.gd)
+	"goblin": {"name": "고블린 전사", "hp": 150.0, "atk": 13.0, "def": 3.0, "speed": 3.3, "range": 1.7, "windup": 0.55, "cd": 1.5, "exp": 55.0, "gold": [6, 14], "radius": 0.38, "aggro": 8.0, "angle": 110.0,
+		"vis": {"skin": Color(0.45, 0.62, 0.3), "body": Color(0.35, 0.28, 0.2), "legs": Color(0.3, 0.25, 0.18), "boots": Color(0.2, 0.16, 0.12), "eyes": Color(1.0, 0.8, 0.2), "eye_glow": 2.0, "weapon": "sword", "scale": 0.8}},
+	"goblin_archer": {"name": "고블린 궁수", "hp": 80.0, "atk": 11.0, "def": 1.0, "speed": 3.1, "range": 10.0, "windup": 0.8, "cd": 2.2, "exp": 45.0, "gold": [5, 12], "radius": 0.36, "aggro": 12.0, "angle": 20.0, "ranged": true,
+		"vis": {"skin": Color(0.45, 0.62, 0.3), "body": Color(0.28, 0.32, 0.2), "legs": Color(0.25, 0.25, 0.18), "boots": Color(0.2, 0.16, 0.12), "eyes": Color(1.0, 0.8, 0.2), "eye_glow": 2.0, "scale": 0.76}},
+	"goblin_shaman": {"name": "고블린 주술사", "hp": 85.0, "atk": 9.0, "def": 1.0, "speed": 2.9, "range": 9.0, "windup": 0.7, "cd": 2.4, "exp": 50.0, "gold": [6, 14], "radius": 0.36, "aggro": 9.0, "angle": 20.0, "ranged": true,
+		"vis": {"skin": Color(0.45, 0.62, 0.3), "body": Color(0.4, 0.25, 0.35), "hood": Color(0.3, 0.2, 0.28), "legs": Color(0.25, 0.2, 0.22), "boots": Color(0.2, 0.16, 0.12), "eyes": Color(0.7, 1.0, 0.5), "eye_glow": 3.0, "scale": 0.78}},
 	"boss": {"name": "무덤지기", "hp": 1500.0, "atk": 26.0, "def": 8.0, "speed": 2.3, "range": 3.4, "windup": 0.95, "cd": 2.3, "exp": 200.0, "gold": [90, 130], "radius": 0.49, "aggro": 40.0, "angle": 130.0,
 		"vis": {"skin": Color(0.38, 0.48, 0.46), "body": Color(0.2, 0.2, 0.27), "robe": Color(0.2, 0.2, 0.27), "hood": Color(0.15, 0.15, 0.21), "cloak": Color(0.15, 0.15, 0.21), "legs": Color(0.14, 0.14, 0.18), "boots": Color(0.14, 0.14, 0.18), "eyes": Color(0.5, 0.85, 1.0), "eye_glow": 4.0, "hunch": 0.22, "weapon": "shovel", "stolen_lanterns": true, "scale": 2.4}},
 }

@@ -28,6 +28,10 @@ const SETS := {
 	"thief": {"file": "Skeleton_Minion", "h": 1.6, "add_r": "Skeleton_Axe", "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.86, 0.8, 1.0)},
 	"archer": {"file": "Skeleton_Minion", "h": 1.62, "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.72, 1.05, 0.7)},
 	"wraith": {"file": "Skeleton_Minion", "h": 1.55, "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.7, 0.62, 1.15)},
+	# (12-04) 황야 고블린 — 전용 모형이 생기기 전까지 영웅 모형을 작게 · 초록빛으로
+	"goblin": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.3, "tint": Color(0.62, 0.95, 0.48)},
+	"goblin_archer": {"file": "Rogue_Hooded", "keep": ["Knife"], "h": 1.22, "tint": Color(0.6, 0.9, 0.5)},
+	"goblin_shaman": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.25, "tint": Color(0.68, 0.92, 0.55)},
 	"boss": {"file": "Skeleton_Warrior", "h": 4.4, "add_r": "Skeleton_Axe", "add_l": "Skeleton_Shield_Small_A", "idle": "Idle_Combat", "run": "Walking_D_Skeletons", "tint": Color(0.82, 0.92, 1.1), "px": 132},
 }
 

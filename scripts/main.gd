@@ -131,6 +131,8 @@ func _ready() -> void:
 		_introtest()
 	elif OS.get_cmdline_user_args().has("--magetest"):
 		_magetest()
+	elif OS.get_cmdline_user_args().has("--wildstest"):
+		_wildstest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -233,6 +235,7 @@ func goto_zone(id: String, fl := 0) -> void:
 	creep_r = 0.0
 	match id:
 		"dungeon": zone = DungeonZone.new()
+		"wilds": zone = WildsZone.new()
 		"fork": zone = ForkZone.new()
 		"special": zone = SpecialZone.new()
 		"test": zone = TestZone.new()
@@ -253,8 +256,9 @@ func goto_zone(id: String, fl := 0) -> void:
 	cam_target = player.position + zone.cam_bias
 	_apply_env(zone.env_cfg)
 	auto_hunt = auto_hunt and zone.allow_auto
-	if id == "dungeon":
-		Game.p["best_floor"] = maxi(int(Game.p.get("best_floor", 0)), Game.depth())   # 가장 깊이 내려간 층
+	if id == "dungeon" or id == "wilds":
+		if id == "dungeon":
+			Game.p["best_floor"] = maxi(int(Game.p.get("best_floor", 0)), Game.depth())   # 가장 깊이 내려간 층
 		creep_el = 0.0
 		creep_warned = false
 		creep_span = maxf(120.0, float(Game.raid.get("oil", 0.0)) - CREEP_START)
@@ -266,6 +270,8 @@ func goto_zone(id: String, fl := 0) -> void:
 # ───────── 출격 (탈출형) ─────────
 const RAID_INFO := {
 	"dungeon": {"name": "어둠의 미궁", "oil": 840.0, "level": 2, "desc": "랜턴 기름 14분 · 2분 남으면 혼령이 달라붙는다\n정예가 섞여 나오고, 가끔 무덤지기가 산다\n내려가는 길로 더 깊은 층에 도전할 수 있다"},
+	# (12-04 팀장님) 황야 시험판: 덕코프 + 알비온 미스트 참고. 구역 조각 4종을 2×2로 무작위 조립, 함정 없음, 고블린만
+	"wilds": {"name": "황야", "oil": 840.0, "level": 2, "desc": "랜턴 기름 14분 · 2분 남으면 혼령이 달라붙는다\n넓은 들판에 고블린 무리가 야영한다 · 한 마리 한 마리가 강하다\n판마다 구역 배치가 바뀐다 · 탈출구 3곳 (시험판)"},
 }
 var dark_spawn_t := 0.0
 var full_msg_ms := 0
@@ -286,13 +292,14 @@ var seen_t := 0.0
 var _view_key := Vector4.INF
 var dark_quad: MeshInstance3D
 var dark_mat: ShaderMaterial
+var test_no_dark := false   # 점검용 전경 화면: 어둠 판을 끈다
 var _dark_r := 7.0
 
 ## 어둠 판 갱신: 내 빛 반지름(부드럽게 바뀜)·황혼의 안개 보랏빛·화면 안 횃불
 func _dark_tick(delta: float) -> void:
 	if dark_quad == null:
 		return
-	dark_quad.visible = view_on and player != null
+	dark_quad.visible = view_on and player != null and not test_no_dark
 	if not dark_quad.visible:
 		return
 	_dark_r = move_toward(_dark_r, light_radius(), delta * 10.0)
@@ -1258,11 +1265,11 @@ func _raid_tick(delta: float) -> void:
 			var a := randf() * TAU
 			var sp := player.position + Vector3(cos(a), 0, sin(a)) * 9.0
 			if zone.can_stand(sp, 0.45):
-				var mm := spawn_monster("skeleton" if randf() < 0.6 else "thief", zone.floor_no + 1, sp, false, true)
+				var mm := spawn_monster("goblin", 1, sp, false, true, true) if zone is WildsZone else spawn_monster("skeleton" if randf() < 0.6 else "thief", zone.floor_no + 1, sp, false, true)
 				mm.state = "chase"
 
 func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite := false, exact := false) -> Monster:
-	var m := Monster.new()
+	var m: Monster = Goblin.new() if tid.begins_with("goblin") else Monster.new()   # (12-04) 황야 고블린은 따로 움직인다
 	zone.add_child(m)
 	# 출격 중이면 일정 확률로 정예가 섞여 나온다 (exact: 디버그 소환 — 정예 여부를 시킨 그대로)
 	if tid == "spider":
@@ -1749,7 +1756,7 @@ func dbg_die() -> void:
 func dbg_rebuild() -> void:
 	if not Game.in_raid() or player.dead:
 		return
-	goto_zone("test" if zone is TestZone else "dungeon", floor_level())
+	goto_zone("test" if zone is TestZone else ("wilds" if zone is WildsZone else "dungeon"), floor_level())
 
 ## 시험방: 벽으로 둘러싼 빈 방. 시험 모드(저장 안 함)로 들어간다
 func dbg_enter_test() -> bool:
@@ -6549,3 +6556,277 @@ func _casttest() -> void:
 	hud.close_modal()
 	print("CASTTEST DONE")
 	get_tree().quit()
+
+
+# ───────── (12-04) 황야 · 고블린 점검 ─────────
+## 판 만들기 12번(조각 종류 · 고블린 수 · 상자 · 탈출구 · 길 막힘) → 은신처 두 문 · 황야 전경 화면
+## → 고블린 시야(등 뒤 4m는 못 봄 · 앞 6m는 「?」→「!」 · 무리 전체가 덤빔) → 붙는 전사 둘까지 → 기술 사용 → 치유 끊기 → 구역 복귀 · 체력 회복
+func _wildstest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	var shots := DisplayServer.get_name() != "headless"
+	# 은신처: 두 문
+	player.position = Vector3(11.5, 0, 6.0)
+	cam_target = player.position
+	await _wait(0.6)
+	if shots:
+		await _shot("w0_home_gates")
+	var ok := true
+	var kinds_seen := {}
+	var tot_g := 0
+	var min_g := 999
+	var max_g := 0
+	var bad_reach := 0
+	var carved_tot := 0
+	for run in 12:
+		var t0 := Time.get_ticks_msec()
+		start_raid("wilds")
+		hud.close_modal()
+		await _wait(0.1)
+		var wz: WildsZone = zone
+		var ms := Time.get_ticks_msec() - t0
+		var ks: Array = []
+		for L: Dictionary in wz.layout:
+			ks.append("%s r%d%s" % [String(L["kind"]), int(L["rot"]), "m" if bool(L["mir"]) else ""])
+			kinds_seen[String(L["kind"])] = true
+		var gob := 0
+		var roles := {}
+		var others := 0
+		for m: Monster in zone.monsters:
+			if m is Goblin:
+				gob += 1
+				roles[(m as Goblin).role] = int(roles.get((m as Goblin).role, 0)) + 1
+			else:
+				others += 1
+		var chests := 0
+		for it: Dictionary in zone.interactables:
+			if it.has("tier"):
+				chests += 1
+		# 시작에서 탈출구 · 상자 · 고블린까지 걸어서 가는가
+		var reach := wz._flood(zone.spawn)
+		var unreach := 0
+		for ep: Vector3 in wz.exit_list:
+			if reach[wz._ci(int(ep.x), int(ep.z))] == 0:
+				unreach += 1
+		for m2: Monster in zone.monsters:
+			if reach[wz._ci(int(m2.position.x), int(m2.position.z))] == 0:
+				unreach += 1
+		bad_reach += unreach
+		carved_tot += wz.carved
+		tot_g += gob
+		min_g = mini(min_g, gob)
+		max_g = maxi(max_g, gob)
+		var near := 999.0
+		for m3: Monster in zone.monsters:
+			near = minf(near, m3.position.distance_to(zone.spawn))
+		print("T run%d build=%dms kinds=%s goblins=%d roles=%s others=%d exits=%d chests=%d unreach=%d carved=%d nearest=%.1f" % [run, ms, str(ks), gob, str(roles), others, wz.exit_list.size(), chests, unreach, wz.carved, near])
+		if others > 0 or wz.exit_list.size() != 3 or unreach > 0 or near < 12.0:
+			ok = false
+		Game.raid["active"] = false
+	print("T kinds_seen=", kinds_seen.keys(), " goblins avg=%.1f min=%d max=%d unreach_total=%d carved_total=%d" % [float(tot_g) / 12.0, min_g, max_g, bad_reach, carved_tot])
+	# ── 전경 (지형 다 드러내고 멀리서) ──
+	WildsZone.force_kinds = ["fort", "grave", "forest", "hamlet"]
+	start_raid("wilds")
+	WildsZone.force_kinds = []
+	hud.close_modal()
+	await _wait(0.3)
+	hud.title_t = 99.0
+	Game.debug_god = true
+	Game.debug_oil_hold = true
+	var wz2: WildsZone = zone
+	if shots:
+		var keep_size := cam.size
+		view_on = false
+		for nd in zone.fog_nodes:
+			(nd as Node3D).visible = false
+		for c in zone.fog_decor:
+			for nd2 in zone.fog_decor[c]:
+				if is_instance_valid(nd2):
+					(nd2 as Node3D).visible = true
+		for m4: Monster in zone.monsters:
+			m4.visible = true
+		test_no_dark = true
+		hud.logs.clear()
+		cam.size = 96.0
+		player.position = Vector3(zone.gw * 0.5, 0, zone.gh * 0.5)
+		cam_target = player.position
+		await _wait(0.5)
+		await _shot("w1_overview")
+		cam.size = 34.0
+		for cp: Dictionary in wz2.camps:
+			if bool(cp["main"]) and String(cp["kind"]) == "fort":
+				player.position = cp["pos"] + Vector3(0, 0, 9.0)
+		cam_target = player.position
+		await _wait(0.4)
+		await _shot("w2_fort")
+		cam.size = keep_size
+		test_no_dark = false
+	# ── 시야 점검: 본진 하나 골라 ──
+	var camp: Dictionary = {}
+	for cp2: Dictionary in wz2.camps:
+		if bool(cp2["main"]) and (cp2["pos"] as Vector3).distance_to(zone.spawn) >= 14.0:
+			camp = cp2
+			break
+	var pack: Array = []
+	var pid := -1
+	for m5: Monster in zone.monsters:
+		if m5 is Goblin and (m5 as Goblin).position.distance_to(camp["pos"]) < 4.0:
+			pid = (m5 as Goblin).pack_id
+	for m6: Monster in zone.monsters:
+		if m6 is Goblin and (m6 as Goblin).pack_id == pid:
+			pack.append(m6)
+	var g0: Goblin = pack[0]
+	for g: Goblin in pack:
+		g.wander_wait = 999.0
+		g.wander_to = g.position
+	# 등 뒤 4m: 못 본다 (g0은 모닥불 쪽, 나머지는 바깥쪽을 보고 있고, 나는 g0 바깥쪽 4m)
+	var cpos: Vector3 = camp["pos"]
+	for g: Goblin in pack:
+		g.facing = (g.position - cpos).normalized()
+	g0.facing = (cpos - g0.position).normalized()
+	var outd := (g0.position - cpos)
+	outd.y = 0
+	outd = outd.normalized()
+	# 바깥쪽으로 4m · 6m 자리가 서 있을 수 있고 사이가 트인 방향을 고른다
+	for tries in 16:
+		var dd := outd.rotated(Vector3.UP, (float(tries % 2) * 2.0 - 1.0) * 0.35 * float((tries + 1) / 2))
+		var p4 := g0.position + dd * 4.0
+		var p6 := g0.position + dd * 6.0
+		if zone.can_stand(p4, 0.45) and zone.can_stand(p6, 0.45) and zone.line_clear(g0.position, p6, 0.1):
+			outd = dd
+			break
+	for g: Goblin in pack:
+		if g != g0:
+			g.facing = (g.position - cpos).normalized()
+	g0.facing = -outd
+	player.position = g0.position + outd * 4.0
+	var near_min := 99.0
+	for g: Goblin in pack:
+		near_min = minf(near_min, g.position.distance_to(player.position))
+	for g: Goblin in pack:
+		g.state = "idle"
+		g.alert_mark = ""
+	g0.facing = -outd
+	var saw_back := g0.sees(player)
+	g0.facing = outd
+	var saw_front4 := g0.sees(player)
+	g0.facing = -outd
+	print("T sight 4m: behind=", saw_back, " front=", saw_front4, " nearest_goblin=%.1f" % near_min)
+	if saw_back or not saw_front4:
+		ok = false
+	for g: Goblin in pack:
+		g.state = "idle"
+		g.alert_mark = ""
+		g.facing = (g.position - cpos).normalized()
+	# 앞 6m: 「?」 → 0.5초 → 「!」, 무리 전체가 싸움
+	g0.facing = outd
+	player.position = g0.position + outd * 6.0
+	await _wait(0.2)
+	var s1 := g0.state
+	var mark1 := g0.alert_mark
+	if shots:
+		cam_target = player.position
+		await _shot("w3_suspect")
+	await _wait(0.6)
+	var fighting := 0
+	for g: Goblin in pack:
+		if g.state == "fight" or g.state == "recover" or g.busy():
+			fighting += 1
+	print("T sight front: after0.2=", s1, "/", mark1, " after0.8=", g0.state, " pack_fighting=", fighting, "/", pack.size())
+	if s1 != "suspect" or fighting < pack.size():
+		ok = false
+	if shots:
+		await _shot("w4_alert")
+	# 둘러싸기를 보려고 같은 무리 전사 둘을 더 부른다
+	for k in 2:
+		var ex := spawn_monster("goblin", 1, cpos + Vector3(1.5 * (k * 2 - 1), 0, -1.5), false, false, true) as Goblin
+		ex.pack_id = pid
+		ex.state = "fight"
+		pack.append(ex)
+	# 붙는 전사 수 · 기술 쓰기 (15초 동안 지켜본다)
+	var max_eng := 0
+	var used := {}
+	var circ := 0
+	for i in 150:
+		await _wait(0.1)
+		var eng := 0
+		for g: Goblin in _alive_gob(pack):
+			if not g.dead:
+				if g.role == "warrior" and g.engaged:
+					eng += 1
+				if g.state == "cast":
+					used[g.skill] = true
+				if g.role == "warrior" and not g.engaged and g.state == "fight":
+					circ += 1
+		max_eng = maxi(max_eng, eng)
+		if shots and i == 40:
+			await _shot("w5_fight")
+		if shots and used.size() > 0 and not used.has("_shot"):
+			for g: Goblin in _alive_gob(pack):
+				if g.state == "cast":
+					used["_shot"] = true
+					await _shot("w6_cast_" + g.skill)
+					break
+		# 플레이어는 가만히 서서 맞는다 (무적). 전사가 다치도록 조금씩 때린다
+		if i % 10 == 0:
+			for g: Goblin in _alive_gob(pack):
+				if g.role == "warrior" and not g.dead:
+					g.take_damage(5.0, false, Vector3(0, 0, 1), 0.0, 0.0)
+	used.erase("_shot")
+	print("T fight: max_engaged=", max_eng, " circling_samples=", circ, " skills_used=", used.keys())
+	if max_eng > Goblin.ENGAGE_MAX:
+		ok = false
+	# 치유 끊기
+	var sh: Goblin = null
+	for g: Goblin in _alive_gob(pack):
+		if g.role == "shaman":
+			sh = g
+	if sh:
+		var tgt: Goblin = pack[0]
+		tgt.hp = tgt.max_hp * 0.4
+		sh.skill_target = tgt
+		sh._begin_cast("heal", "치유", Goblin.HEAL_WIND)
+		await _wait(0.3)
+		sh.take_damage(5.0, false, Vector3(0, 0, 1), 0.0, 0.0)
+		print("T heal interrupt: state=", sh.state, " s1_cd=%.1f" % sh.s1_cd, " target_hp=%.0f/%.0f" % [tgt.hp, tgt.max_hp])
+		if sh.state == "cast":
+			ok = false
+	# 구역 복귀: 멀리 달아나면 돌아가고, 돌아가면 체력이 다 찬다
+	for g: Goblin in _alive_gob(pack):
+		g.hp = g.max_hp * 0.5
+		g.hit_t = 0.0
+	var far_p := Vector3(zone.spawn)
+	for r: Dictionary in wz2.road_ends:
+		if (r["pos"] as Vector3).distance_to(cpos) > far_p.distance_to(cpos):
+			far_p = r["pos"]
+	player.position = far_p
+	cam_target = player.position
+	var ret := 0
+	var full := 0
+	for i in 120:
+		await _wait(0.1)
+	for g: Goblin in _alive_gob(pack):
+		if g.state == "return" or g.state == "idle":
+			ret += 1
+		if g.state == "idle" and g.hp >= g.max_hp - 0.5:
+			full += 1
+	var sts: Array = []
+	for g: Goblin in _alive_gob(pack):
+		sts.append("%s:%s(%.0fm)" % [g.role, g.state, g.position.distance_to(g.home)])
+	print("T leash states=", sts)
+	print("T leash: back_or_returning=", ret, "/", _alive_gob(pack).size(), " home_full_hp=", full)
+	if ret < _alive_gob(pack).size():
+		ok = false
+	print("WILDSTEST ", "OK" if ok else "FAIL")
+	get_tree().quit()
+
+func _alive_gob(list: Array) -> Array:
+	var out: Array = []
+	for g in list:
+		if is_instance_valid(g) and not (g as Goblin).dead:
+			out.append(g)
+	return out

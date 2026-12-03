@@ -860,12 +860,33 @@ func _draw_body() -> void:
 				lc.a *= clampf(Vector2(dx, dy).length() / 60.0, 0.0, 1.0)
 			if lc.a > 0.02:
 				_txt(lsp, String(lb["text"]), 17, lc, 1, true, 5)
+	# (12-04) 황야 고블린: 머리 위 「?」·「!」 · 시전 막대 (알비온식)
+	for m: Monster in z.monsters:
+		if not (m is Goblin) or m.dead or not m.visible:
+			continue
+		var g := m as Goblin
+		var gp: Vector2 = main.world_to_screen(g.position + Vector3(0, 2.25 * g.vis.base_s + 0.4, 0))
+		if g.alert_mark == "?":
+			var k := clampf(g.sus_t / Goblin.NOTICE_SEC, 0.0, 1.0)
+			_txt(gp + Vector2(0, -6), "?", 30, Color(1.0, 0.86, 0.3).lerp(Color(1.0, 0.45, 0.25), k), 1, true, 6)
+		elif g.alert_mark == "!":
+			_txt(gp + Vector2(0, -6), "!", 34, Color(1.0, 0.32, 0.22), 1, true, 6)
+		if g.cast_total > 0.0 and g.state == "cast":
+			# 시전 막대: 생명 막대 바로 아래 (이름과 겹치지 않게)
+			var hp_sp: Vector2 = main.world_to_screen(g.position + Vector3(0, 1.75, 0))
+			var cb := Rect2(hp_sp.x - 40, hp_sp.y + 11, 80, 7)
+			draw_rect(cb, Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(cb.position, Vector2(cb.size.x * clampf(g.state_t / g.cast_total, 0.0, 1.0), cb.size.y)), Color(1.0, 0.68, 0.25))
+			draw_rect(cb, Color(HudSkin.BRASS, 0.9), false, 1.0)
+			_txt(Vector2(hp_sp.x, hp_sp.y + 34), g.cast_name, 14, Color(1.0, 0.86, 0.6), 1, true, 4)
 	# 몬스터 생명력
 	for m: Monster in z.monsters:
 		if m.is_boss or m.show_hp_t <= 0.0 or not m.visible:
 			continue
 		var sp: Vector2 = main.world_to_screen(m.position + Vector3(0, 1.75, 0))
 		_bar(Rect2(sp.x - 26, sp.y, 52, 6), m.hp / m.max_hp, Color(0.9, 0.25, 0.22))
+		if m is Goblin and (m as Goblin).shield_hp > 0.0:
+			draw_rect(Rect2(sp.x - 26, sp.y - 3, 52.0 * clampf((m as Goblin).shield_hp / m.max_hp, 0.0, 1.0), 2), Color(0.65, 0.88, 1.0))
 		_txt(sp + Vector2(0, -5), "Lv.%d %s" % [m.level, m.display_name()], 14 if m.elite else 13, Color(1.0, 0.72, 0.35) if m.elite else Color(0.95, 0.9, 0.85), 1, m.elite, 4)
 	# 내 머리 위 작은 생명바 (설정에서 켜기·끄기, 투명도)
 	if bool(Game.settings.get("mini_hp", true)) and not p.dead and not main.chan_on:
@@ -4168,7 +4189,7 @@ func _new_game() -> void:
 	Game.new_character("모험가", "knight", 0)
 	_c_hero = -1
 	main.start_game()
-	add_log("은신처에 도착했습니다. 북쪽 미궁 문에서 영웅을 골라 출격하세요.", C_BLUE)
+	add_log("은신처에 도착했습니다. 북쪽 미궁 문 · 황야 문에서 영웅을 골라 출격하세요.", C_BLUE)
 
 func _quit_game() -> void:
 	Game.save()
@@ -4366,25 +4387,26 @@ func show_pick(map_id := "dungeon") -> void:
 	rl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.45) if rk2 > 1.0 else Color(0.8, 0.84, 0.92))
 	rvb.add_child(rl)
 	# (12-02 23:41 팀장님) 시작 층: 5층 무덤지기를 쓰러뜨린 적이 있으면 6층부터 바로 들어갈 수 있다
-	_section(rvb, "시작 층")
-	var frow := HBoxContainer.new()
-	frow.add_theme_constant_override("separation", 6)
-	rvb.add_child(frow)
-	var s6 := Game.gate_cleared() and bool(Game.p.get("start6", false))
-	for fi in 2:
-		var fb := _btn("1층부터" if fi == 0 else "6층부터", _set_start6.bind(fi == 1), 0)
-		fb.custom_minimum_size = Vector2(98, 38)
-		fb.add_theme_font_size_override("font_size", 15)
-		_pill(fb, (fi == 1) == s6, 8)
-		if fi == 1 and not Game.gate_cleared():
-			fb.disabled = true
-			fb.tooltip_text = "5층 무덤지기를 쓰러뜨리면 열립니다"
-		frow.add_child(fb)
-	var fl := Label.new()
-	fl.text = "5층 무덤지기를 쓰러뜨려 봉인을 풀면\n6층부터 바로 시작할 수 있습니다." if not Game.gate_cleared() else ("6층부터 · 몬스터가 훨씬 강합니다 (×%s)" % str(Game.depth_k(6)) if s6 else "1층부터 차근차근 내려갑니다.")
-	fl.add_theme_font_size_override("font_size", 14)
-	fl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.45) if s6 else Color(0.8, 0.84, 0.92))
-	rvb.add_child(fl)
+	if _pick_map == "dungeon":   # (12-04) 황야는 층이 없다
+		_section(rvb, "시작 층")
+		var frow := HBoxContainer.new()
+		frow.add_theme_constant_override("separation", 6)
+		rvb.add_child(frow)
+		var s6 := Game.gate_cleared() and bool(Game.p.get("start6", false))
+		for fi in 2:
+			var fb := _btn("1층부터" if fi == 0 else "6층부터", _set_start6.bind(fi == 1), 0)
+			fb.custom_minimum_size = Vector2(98, 38)
+			fb.add_theme_font_size_override("font_size", 15)
+			_pill(fb, (fi == 1) == s6, 8)
+			if fi == 1 and not Game.gate_cleared():
+				fb.disabled = true
+				fb.tooltip_text = "5층 무덤지기를 쓰러뜨리면 열립니다"
+			frow.add_child(fb)
+		var fl := Label.new()
+		fl.text = "5층 무덤지기를 쓰러뜨려 봉인을 풀면\n6층부터 바로 시작할 수 있습니다." if not Game.gate_cleared() else ("6층부터 · 몬스터가 훨씬 강합니다 (×%s)" % str(Game.depth_k(6)) if s6 else "1층부터 차근차근 내려갑니다.")
+		fl.add_theme_font_size_override("font_size", 14)
+		fl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.45) if s6 else Color(0.8, 0.84, 0.92))
+		rvb.add_child(fl)
 	var warn := Label.new()
 	warn.text = "쓰러지면 들고 간 것과\n이번 경험치를 잃습니다."
 	warn.add_theme_font_size_override("font_size", 14)
