@@ -95,6 +95,23 @@ static func arken_test() -> bool:
 			_arken = 0
 	return _arken == 1
 
+## (시험, 이슈 #33) 아르켄 도트판 점 수: 웹 주소 ?arkendot=48 / 64 또는 실행 인자 --arkendot=48. 0이면 매끈한 고해상도판
+static var _arken_dot := -1
+static func arken_dot() -> int:
+	if _arken_dot < 0:
+		_arken_dot = 0
+		for arg: String in OS.get_cmdline_user_args():
+			if arg.begins_with("--arkendot="):
+				_arken_dot = int(arg.substr(11))
+		if OS.has_feature("web"):
+			var q = JavaScriptBridge.eval("window.location.search", true)
+			if typeof(q) == TYPE_STRING:
+				var m := RegEx.create_from_string("arkendot=(\\d+)").search(String(q))
+				if m:
+					_arken_dot = int(m.get_string(1))
+		_arken_dot = clampi(_arken_dot, 0, 200)
+	return _arken_dot
+
 func setup_model(n: String) -> void:
 	if n == "mage" and arken_test():
 		n = "arken"
@@ -115,7 +132,12 @@ func setup_model(n: String) -> void:
 	vp.transparent_bg = true
 	vp.size = Vector2i(px, px)
 	vp.msaa_3d = Viewport.MSAA_DISABLED
-	if conf.get("hd", false):
+	var dot := arken_dot() if set_name == "arken" else 0
+	if dot > 0:
+		# (시험, 이슈 #33) 아르켄 도트판: 주소 ?arkendot=48 또는 64 (키 1m당 점 수). 테두리·색 단계는 다른 캐릭터와 같은 도트 처리
+		px = int(view_size * float(dot))
+		vp.size = Vector2i(px, px)
+	elif conf.get("hd", false):
 		# (시험, 이슈 #33) 고해상도 3D 그대로: 키 1m당 160점으로 그리고 부드럽게 (도트·테두리·색 단계 없음)
 		px = int(view_size * HD_TEXELS_PER_M)
 		vp.size = Vector2i(px, px)
@@ -173,7 +195,7 @@ func setup_model(n: String) -> void:
 		_shader = load("res://scripts/actors/pixel_actor.gdshader")
 	qmat = ShaderMaterial.new()
 	qmat.shader = _shader
-	if conf.get("hd", false):
+	if conf.get("hd", false) and dot <= 0:
 		if _hd_shader == null:
 			_hd_shader = load("res://scripts/actors/hd_actor.gdshader")
 		qmat.shader = _hd_shader
@@ -188,7 +210,7 @@ func setup_model(n: String) -> void:
 	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	quad.position = Vector3(0, _center_y(), 0)
 	add_child(quad)
-	shadow = Art.fan(height * 0.24, 360.0, Color(0, 0, 0, 0.36))
+	shadow = Art.fan(height * 0.24, 360.0, Color(0, 0, 0, 0.58 if dot > 0 else 0.36))
 	shadow.scale = Vector3(1.0, 1.0, 0.6)
 	shadow.position.y = 0.03
 	add_child(shadow)
