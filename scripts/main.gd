@@ -103,6 +103,8 @@ func _ready() -> void:
 		_recipetest()
 	elif OS.get_cmdline_user_args().has("--invwtest"):
 		_invwtest()
+	elif OS.get_cmdline_user_args().has("--arkentest"):
+		_arkentest()
 	elif OS.get_cmdline_user_args().has("--stashtest"):
 		_stashtest()
 	elif OS.get_cmdline_user_args().has("--bagscrolltest"):
@@ -6170,6 +6172,45 @@ func _introtest() -> void:
 	_audio_expect("쉰 뒤 미궁 곡", music.cur, "dungeon_a")
 	_audio_expect("창 닫은 뒤 게임 진행", str(get_tree().paused), "false")
 	print("T 입장 연출 점검 끝 — ", "모두 정상" if _audio_bad == 0 else "문제 %d건" % _audio_bad)
+	get_tree().quit()
+
+## (시험, 이슈 #33) 아르켄 새 3D: --arken 과 같이 실행. 서 있기 → 달리기 → 평타(Cast) 화면 3장
+func _arkentest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "mage", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	dbg_enter_test()
+	await _wait(0.6)
+	hud.close_modal()
+	hud.title_t = 99.0
+	player.invuln = 9999.0
+	for m: Monster in zone.monsters.duplicate():
+		m.queue_free()
+	zone.monsters.clear()
+	var ma := player.vis as ModelActor
+	print("T arken on=", ModelActor.arken_test(), " set=", ma.set_name if ma else "-", " anims=", ma.anim.get_animation_list() if ma and ma.anim else [])
+	var dm := spawn_monster("skeleton", 3, player.position + Vector3(3.0, 0, -1.0), false)
+	dm.max_hp = 99999.0
+	dm.hp = 99999.0
+	dm.stun = 999.0
+	await _wait(0.5)
+	print("T idle cur=", ma.cur)
+	await _shot("a1_idle")
+	hud.touch_move = Vector2(-1, 0)
+	await _wait(0.5)
+	print("T run cur=", ma.cur)
+	await _shot("a2_run")
+	hud.touch_move = Vector2.ZERO
+	await _wait(0.4)
+	hud.attack_held = true
+	await _wait(0.35)
+	print("T cast cur=", ma.cur)
+	await _shot("a3_cast")
+	hud.attack_held = false
+	await _wait(0.8)
 	get_tree().quit()
 
 ## 마법사 전용 기술(황혼의 룬 술사, 이슈 #30) 점검: 평타·Q·W(낙인 번짐)·E(순간이동·벽)·R(마법진)·D(룬 공전·해방)·기사는 그대로
