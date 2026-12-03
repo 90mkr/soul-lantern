@@ -14,6 +14,8 @@ const SETS := {
 	"barbarian": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.85},
 	"rogue": {"file": "Rogue_Hooded", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"], "combo": ["Dualwield_Melee_Attack_Stab", "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop"]},
 	"mage": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "attacks": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Stab"], "combo": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "2H_Melee_Attack_Chop"]},
+	# (시험, 이슈 #33) 아르켄 새 3D — 주소에 ?arken=1 일 때만 마법사 대신 씀. 동작: Idle·Running_A·Cast 3개만
+	"arken": {"file": "Arken", "keep": [], "h": 1.8, "attacks": ["Cast"], "combo": ["Cast", "Cast", "Cast"]},
 	# 마을 사람
 	"npc_priest": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "tint": Color(0.92, 0.92, 1.0)},
 	"npc_smith": {"file": "Barbarian", "keep": ["2H_Axe"], "h": 1.85, "tint": Color(1.0, 0.9, 0.8)},
@@ -75,7 +77,24 @@ static func _scene(file: String, ext := ".glb") -> PackedScene:
 func setup(_c: Dictionary) -> void:
 	pass
 
+## (시험, 이슈 #33) 웹 주소에 ?arken=1 이 있거나 실행 인자 --arken 이면 켜짐. 기본은 꺼짐 = 지금 마법사 그대로
+static var _arken := -1
+static func arken_test() -> bool:
+	if _arken < 0:
+		_arken = 0
+		if OS.get_cmdline_user_args().has("--arken"):
+			_arken = 1
+		elif OS.has_feature("web"):
+			var q = JavaScriptBridge.eval("window.location.search", true)
+			if typeof(q) == TYPE_STRING and String(q).contains("arken=1"):
+				_arken = 1
+		if _arken == 1 and not ResourceLoader.exists(DIR + "Arken.glb"):
+			_arken = 0
+	return _arken == 1
+
 func setup_model(n: String) -> void:
+	if n == "mage" and arken_test():
+		n = "arken"
 	set_name = n
 	conf = SETS[n]
 	height = float(conf["h"]) * height_mul
