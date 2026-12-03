@@ -2073,13 +2073,21 @@ func _bag_frame(dims: Vector2i) -> Control:
 			more.text = "   ▼ %d줄 더   " % left
 			more.reset_size()
 			more.position = Vector2(sc.position.x + (dims.x * CELL - more.size.x) * 0.5, sc.position.y + view * CELL - more.size.y - 4.0)
-		vs.value_changed.connect(upd)
-		upd.call(0.0)
+		# 다시 그려도 보던 줄 그대로: 기억한 자리를 먼저 읽고(아래 upd 가 0으로 덮기 전에), 칸판이 자리 잡은 다음 되돌린다 (창고와 같은 방식)
 		var keep := clampi(_bag_scroll, 0, int((rows - view) * CELL))
+		vs.value_changed.connect(upd)
+		upd.call(float(keep))
 		(func() -> void:
 			if is_instance_valid(sc):
 				sc.scroll_vertical = keep
 				upd.call(float(keep))).call_deferred()
+		# 휠 한 칸 = 정확히 한 줄 (기본 휠은 보이는 높이의 1/8씩이라 줄에 안 맞는다)
+		sc.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+				var bi := (ev as InputEventMouseButton).button_index
+				if bi == MOUSE_BUTTON_WHEEL_DOWN or bi == MOUSE_BUTTON_WHEEL_UP:
+					sc.scroll_vertical = clampi(int(roundf(sc.scroll_vertical / CELL)) + (1 if bi == MOUSE_BUTTON_WHEEL_DOWN else -1), 0, rows - view) * int(CELL)
+					sc.accept_event())
 	else:
 		_bag_scroll = 0
 	return box
@@ -2138,13 +2146,21 @@ func _bag_frame_old(dims: Vector2i) -> Control:
 			more.text = "   ▼ %d줄 더   " % left
 			more.reset_size()
 			more.position = Vector2(sc.position.x + (dims.x * CELL - more.size.x) * 0.5, sc.position.y + view * CELL - more.size.y - 4.0)
-		vs.value_changed.connect(upd)
-		upd.call(0.0)
+		# 다시 그려도 보던 줄 그대로: 기억한 자리를 먼저 읽고(아래 upd 가 0으로 덮기 전에), 칸판이 자리 잡은 다음 되돌린다 (창고와 같은 방식)
 		var keep := clampi(_bag_scroll, 0, int((rows - view) * CELL))
+		vs.value_changed.connect(upd)
+		upd.call(float(keep))
 		(func() -> void:
 			if is_instance_valid(sc):
 				sc.scroll_vertical = keep
 				upd.call(float(keep))).call_deferred()
+		# 휠 한 칸 = 정확히 한 줄 (기본 휠은 보이는 높이의 1/8씩이라 줄에 안 맞는다)
+		sc.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+				var bi := (ev as InputEventMouseButton).button_index
+				if bi == MOUSE_BUTTON_WHEEL_DOWN or bi == MOUSE_BUTTON_WHEEL_UP:
+					sc.scroll_vertical = clampi(int(roundf(sc.scroll_vertical / CELL)) + (1 if bi == MOUSE_BUTTON_WHEEL_DOWN else -1), 0, rows - view) * int(CELL)
+					sc.accept_event())
 	else:
 		_bag_scroll = 0
 	return box

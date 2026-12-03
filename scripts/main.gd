@@ -105,6 +105,8 @@ func _ready() -> void:
 		_invwtest()
 	elif OS.get_cmdline_user_args().has("--stashtest"):
 		_stashtest()
+	elif OS.get_cmdline_user_args().has("--bagscrolltest"):
+		_bagscrolltest()
 	elif OS.get_cmdline_user_args().has("--bushtest"):
 		_bushtest()
 	elif OS.get_cmdline_user_args().has("--invbtest"):
@@ -5548,6 +5550,52 @@ func _stash_click(c: Vector2, btn := MOUSE_BUTTON_LEFT) -> void:
 		ev.global_position = c
 		await _mouse(ev)
 	await _wait(0.25)
+
+## 가방 스크롤 (12-04 팀장님 「진행해」): ① 물건을 옮겨도 보던 줄 그대로 ② 휠 한 칸 = 한 줄
+func _bagscrolltest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.4)
+	hud.close_modal()
+	Game.p["bag_up"] = 3
+	Game.p["equip"]["bag"] = ItemDB.make("bag_raider", 0, 1, Game.next_uid())
+	var rows := Game.bag_rows()
+	var ring: Dictionary = ItemDB.make_ring("ring_frost", 1, Game.next_uid())
+	Game._place("bag", ring)
+	hud.show_inventory()
+	await _wait(0.4)
+	print("T rows=", rows, " view_h=", hud._bag_sc.size.y, " max_scroll=", (rows - 5) * 54)
+	# ① 두 줄 내려 둔 채 물건을 옮긴다 (진짜 마우스로 같은 가방 안 다른 칸에)
+	hud._bag_sc.scroll_vertical = 108
+	await _wait(0.3)
+	var to: Vector2 = hud._bag_sc.global_position + Vector2(4 * 54 + 27, 4 * 54 + 27)
+	var ok := await _drag_to(int(ring["uid"]), to)
+	await _wait(0.3)
+	print("T move ok=", ok, " moved=", int(ring.get("gy", -1)), " scroll after move=", hud._bag_sc.scroll_vertical, " (want 108)")
+	hud._show_inv()
+	await _wait(0.3)
+	print("T scroll after redraw=", hud._bag_sc.scroll_vertical, " (want 108)")
+	await _shot("b1_kept")
+	# ② 휠 한 칸 = 한 줄
+	hud._bag_sc.scroll_vertical = 0
+	await _wait(0.2)
+	var wc: Vector2 = hud._bag_sc.global_position + Vector2(100, 100)
+	await _mouse_to(wc)
+	for step in 2:
+		for prs in [true, false]:
+			var wv := InputEventMouseButton.new()
+			wv.button_index = MOUSE_BUTTON_WHEEL_DOWN
+			wv.pressed = prs
+			wv.position = wc
+			wv.global_position = wc
+			wv.factor = 1.0
+			await _mouse(wv)
+		await _wait(0.2)
+		print("T wheel ", step + 1, " -> ", hud._bag_sc.scroll_vertical, " (want ", (step + 1) * 54, ")")
+	await _shot("b2_wheel")
+	get_tree().quit()
 
 func _stashtest() -> void:
 	await _wait(0.5)
