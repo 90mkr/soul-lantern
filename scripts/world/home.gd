@@ -115,7 +115,7 @@ func build() -> void:
 		set_block(int(seats[k].x), int(seats[k].z), true)
 		k += 1
 
-## 둥근 홀: 바닥 원판 · 깔개 · 화로 · 둥근 벽(뒤 높고 앞 낮게) · 나무 기둥 · 벽 횃불
+## 둥근 홀 (2단계 질감: 돌바닥·돌벽·나무·깔개): 바닥 원판 · 깔개 · 화로 · 둥근 벽(뒤 높고 앞 낮게) · 나무 기둥 · 벽 횃불
 func _build_round() -> void:
 	var fl := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
@@ -124,37 +124,35 @@ func _build_round() -> void:
 	cm.height = 0.1
 	cm.radial_segments = 64
 	fl.mesh = cm
-	fl.material_override = Art.mat(Color(0.46, 0.42, 0.37))   # 1단계 뼈대: 임시 색 (돌바닥 질감은 2단계)
+	fl.material_override = Art.tex_mat("hideout_floor", Color(0.86, 0.83, 0.8), 4.0)   # 2단계: 손그림 돌바닥 (4m마다 반복)
 	put(fl, C + Vector3(0, -0.05, 0))
-	# 깔개 (임시 색)
+	# 깔개: 룬 무늬 둥근 천 (그림 하나를 바닥에 눕힘, 둥근 바깥은 투명)
 	var rug := MeshInstance3D.new()
-	var rm := CylinderMesh.new()
-	rm.top_radius = RUG_R
-	rm.bottom_radius = RUG_R
-	rm.height = 0.02
-	rm.radial_segments = 48
-	rug.mesh = rm
-	rug.material_override = Art.mat(Color(0.55, 0.22, 0.14))
+	var qm := QuadMesh.new()
+	qm.size = Vector2(RUG_R * 2.0, RUG_R * 2.0)
+	qm.orientation = PlaneMesh.FACE_Y
+	rug.mesh = qm
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_texture = Art.tex("tex/hideout_rug")
+	rmat.albedo_color = Color(1, 0.96, 0.92) if rmat.albedo_texture else Color(0.55, 0.22, 0.14)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	rmat.alpha_scissor_threshold = 0.5
+	rmat.roughness = 1.0
+	rmat.metallic_specular = 0.0
+	rmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	rug.material_override = rmat
 	rug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	put(rug, C + Vector3(0, 0.011, 0))
-	var rug2 := MeshInstance3D.new()
-	var rm2 := CylinderMesh.new()
-	rm2.top_radius = RUG_R - 0.35
-	rm2.bottom_radius = RUG_R - 0.35
-	rm2.height = 0.02
-	rm2.radial_segments = 48
-	rug2.mesh = rm2
-	rug2.material_override = Art.mat(Color(0.72, 0.52, 0.3))
-	rug2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	put(rug2, C + Vector3(0, 0.022, 0))
+	rug.rotation.y = deg_to_rad(YAW)
+	put(rug, C + Vector3(0, 0.012, 0))
 	# 화로: 돌 테두리 + 불
+	var hstone := Art.tex_mat("hideout_wall", Color(0.92, 0.88, 0.84), 1.2)
 	for i in 10:
 		var a := TAU * float(i) / 10.0
 		var stn := MeshInstance3D.new()
 		var sb := BoxMesh.new()
 		sb.size = Vector3(0.55, 0.32, 0.4)
 		stn.mesh = sb
-		stn.material_override = Art.mat(Color(0.5, 0.48, 0.45))
+		stn.material_override = hstone
 		stn.rotation.y = -a
 		put(stn, C + Vector3(cos(a) * 0.95, 0.16, sin(a) * 0.95))
 	var fire := MeshInstance3D.new()
@@ -174,8 +172,8 @@ func _build_round() -> void:
 	# 둥근 벽: 72조각. 높이는 뒤(북) 2.2m → 앞(남) 0.9m로 부드럽게
 	var n := 72
 	var seg := TAU * (R_HALL + WALL_T * 0.5) / float(n) + 0.04
-	var wall_mat := Art.tex_mat("dwall", Color(0.9, 0.86, 0.8), 2.0) if Art.tex("tex/dwall") else Art.mat(Color(0.55, 0.53, 0.5))
-	var wood := Art.mat(Color(0.33, 0.22, 0.14))
+	var wall_mat := Art.tex_mat("hideout_wall", Color(1, 0.97, 0.92), 2.5)   # 2단계: 손그림 돌벽
+	var wood := Art.tex_mat("hideout_wood", Color(1, 0.95, 0.9), 1.5)        # 2단계: 손그림 나무
 	for i in n:
 		var a := TAU * (float(i) + 0.5) / float(n)
 		var dir := Vector3(cos(a), 0, sin(a))
