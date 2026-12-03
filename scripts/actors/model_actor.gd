@@ -97,6 +97,11 @@ func setup_model(n: String) -> void:
 	base_s = height / 1.7
 	view_size = height * 1.75
 	var px := int(conf.get("px", int(view_size * TEXELS_PER_M)))
+	if set_name == "arken":
+		# (시험, 이슈 #33) 아르켄 도트 굵기 비교: 실행 인자 --arkentpm=숫자 (키 1m당 점 수, 기본 24)
+		for arg: String in OS.get_cmdline_user_args():
+			if arg.begins_with("--arkentpm="):
+				px = int(view_size * float(arg.substr(11)))
 	# 작은 화면 (자기만의 세상)
 	vp = SubViewport.new()
 	vp.own_world_3d = true
