@@ -2239,6 +2239,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed:
 		return
+	if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		_wheel_zoom(mb.button_index == MOUSE_BUTTON_WHEEL_UP)
+		get_viewport().set_input_as_handled()
+		return
 	if mb.button_index != MOUSE_BUTTON_LEFT and mb.button_index != MOUSE_BUTTON_RIGHT:
 		return
 	if hud.point_on_button(mb.position):
@@ -2254,6 +2258,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	world_hold = true
 	last_hold_ms = Time.get_ticks_msec()
 	_world_click(mb.position, true)
+
+## (임시, 이슈 #33 아르켄 확인용) 마우스 휠로 화면 확대·축소. 휠 위 = 확대. 기본 12.5 기준 0.35배 ~ 1.4배
+const CAM_SIZE := 12.5
+var cam_zoom := 1.0
+var _zoom_tw: Tween
+func _wheel_zoom(zoom_in: bool) -> void:
+	cam_zoom = clampf(cam_zoom * (0.88 if zoom_in else 1.0 / 0.88), 0.35, 1.4)
+	if _zoom_tw and _zoom_tw.is_valid():
+		_zoom_tw.kill()
+	_zoom_tw = create_tween()
+	_zoom_tw.tween_property(cam, "size", CAM_SIZE * cam_zoom, 0.12)
 
 func _update_intent() -> void:
 	var it: Dictionary = player.intent
