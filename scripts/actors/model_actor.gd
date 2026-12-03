@@ -15,7 +15,7 @@ const SETS := {
 	"rogue": {"file": "Rogue_Hooded", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"], "combo": ["Dualwield_Melee_Attack_Stab", "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop"]},
 	"mage": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "attacks": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Stab"], "combo": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "2H_Melee_Attack_Chop"]},
 	# (시험, 이슈 #33) 아르켄 새 3D — 주소에 ?arken=1 일 때만 마법사 대신 씀. 동작: Idle·Running_A·Cast 3개만
-	"arken": {"file": "Arken", "keep": [], "h": 1.8, "attacks": ["Cast"], "combo": ["Cast", "Cast", "Cast"]},
+	"arken": {"file": "Arken", "keep": [], "h": 1.8, "skin_aabb": true, "attacks": ["Cast"], "combo": ["Cast", "Cast", "Cast"]},
 	# 마을 사람
 	"npc_priest": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "tint": Color(0.92, 0.92, 1.0)},
 	"npc_smith": {"file": "Barbarian", "keep": ["2H_Axe"], "h": 1.85, "tint": Color(1.0, 0.9, 0.8)},
@@ -127,6 +127,11 @@ func setup_model(n: String) -> void:
 			_attach(sk, "handslot.l", String(conf["add_l"]))
 	# 키 맞추기
 	var a := Zone._node_aabb(model, Transform3D())
+	if conf.get("skin_aabb", false):
+		# 리깅된 모형(Meshy 등)은 뼈 묶음에 0.01배가 걸려 있어도 실제로는 뼈 자리(m 단위)대로 그려진다 → 메시 자체 크기로 잰다
+		var mis := model.find_children("*", "MeshInstance3D", true, false)
+		if not mis.is_empty():
+			a = (mis[0] as MeshInstance3D).get_aabb()
 	var ms := height / maxf(0.1, a.size.y)
 	model.scale = Vector3(ms, ms, ms)
 	anim = model.find_child("AnimationPlayer", true, false)
