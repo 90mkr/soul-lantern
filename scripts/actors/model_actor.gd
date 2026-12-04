@@ -112,6 +112,20 @@ static func arken_dot() -> int:
 		_arken_dot = clampi(_arken_dot, 0, 200)
 	return _arken_dot
 
+## (시험, 이슈 #33) 색 다듬기 전 원본 아르켄 보기: 웹 주소 &arkenskin=orig 또는 실행 인자 --arkenskin=orig
+static var _arken_orig := -1
+static func arken_orig() -> bool:
+	if _arken_orig < 0:
+		_arken_orig = 0
+		for arg: String in OS.get_cmdline_user_args():
+			if arg == "--arkenskin=orig":
+				_arken_orig = 1
+		if OS.has_feature("web"):
+			var q = JavaScriptBridge.eval("window.location.search", true)
+			if typeof(q) == TYPE_STRING and String(q).contains("arkenskin=orig"):
+				_arken_orig = 1
+	return _arken_orig == 1
+
 func setup_model(n: String) -> void:
 	if n == "mage" and arken_test():
 		n = "arken"
@@ -146,7 +160,10 @@ func setup_model(n: String) -> void:
 	vp.positional_shadow_atlas_size = 0
 	add_child(vp)
 	# 모형
-	var ps := _scene(String(conf["file"]))
+	var file := String(conf["file"])
+	if set_name == "arken" and arken_orig():
+		file = "Arken_orig"  # (시험, 이슈 #33) 색 다듬기 전 원본 비교용: 주소 &arkenskin=orig
+	var ps := _scene(file)
 	model = ps.instantiate() as Node3D
 	vp.add_child(model)
 	var keep: Array = conf.get("keep", [])
