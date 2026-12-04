@@ -206,8 +206,10 @@ const GATE5_GAP := 4.2       # 문 자리 벽 틈 (문 가운데에서 좌우 m)
 func v5() -> bool:
 	return v4() and ResourceLoader.exists("res://assets/models/hideout/wall.glb") and ResourceLoader.exists("res://assets/models/hideout/portal_gate.glb") and Art.tex("tex/hideout_tile") != null
 
+const GATE5_FWD := 2.0        # (12-05 03:35 팀장님) 문을 벽 줄보다 앞으로 꺼냄 — 양옆 벽이 문을 가리지 않게 (벽이 문 뒤로 숨는 건 괜찮음)
+
 func gate_pos() -> Vector3:
-	return L(Vector3(0, 0, -R_HALL - 0.3))
+	return L(Vector3(0, 0, -R_HALL - 0.3 + GATE5_FWD))
 
 func _build_round_v5() -> void:
 	# 바닥: 4m 돌 타일 (넓은 얼룩으로 반복 감춤) · 벽 밖은 어두워진다
