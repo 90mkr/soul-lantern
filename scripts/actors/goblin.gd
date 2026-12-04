@@ -47,6 +47,16 @@ const HOP_CD := 6.0
 const HOP_P := 0.25
 const ENRAGE_AT := 0.3
 const ENRAGE_SPD := 1.3
+# (12-04 21:36 팀장님 「알비온 같은 느낌」) 전사: 바닥 예고 없는 평타를 계속 치다가, 가끔 예고(부채꼴) 있는 강타
+const AUTO_WIND := 0.35       # 평타 휘두르기 준비 (바닥 예고 없음, 몸짓만)
+const AUTO_CD := 1.2          # 평타 간격
+const AUTO_MULT := 0.7        # 평타 피해 = 공격력 ×0.7
+const SMASH_EVERY := 4        # 평타 4번 뒤 강타
+const SMASH_CD := 7.0         # 강타 사이 최소 간격 (초)
+const SMASH_WIND := 0.9       # 강타 예고 (부채꼴)
+const SMASH_MULT := 1.6       # 강타 피해 = 공격력 ×1.6
+var swing_n := 0
+var smash_cd := 0.0
 
 var role := "warrior"
 var pack_id := -1
@@ -139,6 +149,7 @@ func _proc_body(delta: float) -> void:
 	cd -= delta
 	s1_cd -= delta
 	s2_cd -= delta
+	smash_cd -= delta
 	hop_cd -= delta
 	hit_t -= delta
 	alert_t -= delta
@@ -658,3 +669,36 @@ func _on_hit() -> void:
 		_alert_pack()
 	lost_t = 0.0
 	last_seen = main.player.position
+
+
+## 전사의 공격: 평타(예고 없음) ↔ 강타(부채꼴 예고). 궁수·주술사는 그대로
+func _start_attack(pl: Player) -> void:
+	if role != "warrior":
+		atk_mult = 1.0
+		super(pl)
+		return
+	if swing_n >= SMASH_EVERY and smash_cd <= 0.0:
+		swing_n = 0
+		smash_cd = SMASH_CD
+		super(pl)   # 부채꼴 예고가 깔린다
+		attack_kind = "smash"
+		cur_windup = SMASH_WIND
+		atk_mult = SMASH_MULT
+		vis.play_attack(cur_windup)
+		main.add_floater(position + Vector3(0, 2.0, 0), "강타", Color(1.0, 0.55, 0.35), false)
+		return
+	swing_n += 1
+	state = "windup"
+	state_t = 0.0
+	cur_windup = AUTO_WIND
+	attack_kind = "auto"
+	atk_mult = AUTO_MULT
+	_clear_tele()
+	vis.play_attack(cur_windup)
+
+func _resolve_attack(pl: Player) -> void:
+	var k := attack_kind
+	super(pl)
+	if k == "auto":
+		cd = AUTO_CD
+	atk_mult = 1.0

@@ -7212,6 +7212,7 @@ func _f1test() -> void:
 				m.set_physics_process(false)
 				m.set_process(false)
 			var rc: Vector3 = z._center(z.rooms[big])
+			await _shot("f1_start_room")
 			player.position = rc + Vector3(-3.0, 0, 3.5)
 			cam_target = player.position
 			await _wait(0.8)
@@ -7231,6 +7232,36 @@ func _f1test() -> void:
 			await _wait(0.4)
 			await _shot("f1_bigmap")
 			hud.toggle_map()
+		if run == 0:
+			# 고블린 전사 공격 흐름: 평타(예고 없음)와 강타(부채꼴) 횟수
+			for m in z.monsters:
+				m.set_physics_process(true)
+				m.set_process(true)
+			Game.debug_god = true
+			var gw: Goblin = null
+			for m in z.monsters:
+				if m is Goblin and (m as Goblin).role == "warrior":
+					gw = m
+					break
+			if gw:
+				gw.position = player.position + Vector3(1.2, 0, 0)
+				gw.state = "fight"
+				var cnt := {}
+				var was := false
+				var t_end := Time.get_ticks_msec() + 15000
+				var tele_auto := 0
+				while Time.get_ticks_msec() < t_end and not gw.dead:
+					await get_tree().process_frame
+					var on := gw.state == "windup"
+					if on and not was:
+						cnt[gw.attack_kind] = int(cnt.get(gw.attack_kind, 0)) + 1
+						if gw.attack_kind == "auto" and gw.tele != null:
+							tele_auto += 1
+						if gw.attack_kind == "smash":
+							await _shot("f1_smash")
+					was = on
+				print("T goblin 15s attacks=", cnt, " auto_with_floor_mark=", tele_auto)
+			Game.debug_god = false
 		goto_zone("village")
 		await _wait(0.4)
 	print("F1TEST DONE")

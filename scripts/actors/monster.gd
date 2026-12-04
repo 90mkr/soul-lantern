@@ -36,6 +36,7 @@ var level := 1
 var hp := 1.0
 var max_hp := 1.0
 var atk := 1.0
+var atk_mult := 1.0   # (12-04) 이번 공격의 피해 배율 (고블린 전사 평타·강타)
 var def := 0.0
 var radius := 0.35
 var vis: Humanoid
@@ -542,7 +543,7 @@ func _resolve_attack(pl: Player) -> void:
 	if dist <= float(t["range"]) + 0.5 + 0.3 and _clear_to(pl):
 		var ang := rad_to_deg(facing.angle_to(to_p.normalized())) if dist > 0.01 else 0.0
 		if ang <= float(t["angle"]) * 0.5 + 8.0:
-			pl.take_damage(atk * (TAIL_MULT if heavy else 1.0), self, true)
+			pl.take_damage(atk * (TAIL_MULT if heavy else 1.0) * atk_mult, self, true)
 	if is_boss:
 		main.add_shake(0.2)
 

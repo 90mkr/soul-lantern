@@ -906,8 +906,11 @@ const F1_ROOMS := 9                     # 방 수 (옛 24)
 const F1_ROOM_W := Vector2i(16, 24)     # 방 가로 (옛 9~17)
 const F1_ROOM_H := Vector2i(14, 20)     # 방 세로 (옛 8~15)
 const F1_GAP := 4                       # 방 사이 최소 간격 (옛 2)
-const F1_HALL := 3                      # 보통 통로 폭 (옛 2)
-const F1_WIDE := 5                      # 넓은 통로 폭: 시작 방에서 나가는 길 · 큰 방끼리
+const F1_HALL := 2                      # 좁은 통로 폭 (12-04 21:36 「작은 통로도, 큰 통로도」)
+const F1_MID := 3                       # 보통 통로 폭
+const F1_WIDE := 6                      # 큰 통로 폭: 큰 방끼리는 늘, 나머지는 25%
+const F1_START_W := Vector2i(9, 11)     # 시작 방(작은 방) 가로
+const F1_START_H := Vector2i(8, 10)     # 시작 방 세로
 const F1_BIG_AREA := 340                # 이보다 넓은 방은 「큰 방」: 고블린 3마리 · 넓은 통로
 var f1_info := {}                        # 점검용
 
@@ -935,6 +938,9 @@ func _build_f1() -> void:
 			break
 		var w := randi_range(F1_ROOM_W.x, F1_ROOM_W.y)
 		var h := randi_range(F1_ROOM_H.x, F1_ROOM_H.y)
+		if rooms.is_empty():   # 첫 방 = 시작 방: 작은 방
+			w = randi_range(F1_START_W.x, F1_START_W.y)
+			h = randi_range(F1_START_H.x, F1_START_H.y)
 		var r := Rect2i(randi_range(3, gw - w - 3), randi_range(3, gh - h - 3), w, h)
 		var ok := true
 		for o in rooms:
@@ -960,9 +966,17 @@ func _build_f1() -> void:
 					bd = dd
 					bi = i
 					bj = j
-		var wide := linked[bj] == rooms[0] or (linked[bj].get_area() >= F1_BIG_AREA and rest[bi].get_area() >= F1_BIG_AREA)
-		wide_n += 1 if wide else 0
-		_corridor_w(_center(linked[bj]), _center(rest[bi]), F1_WIDE if wide else F1_HALL)
+		# 통로 폭: 큰 방끼리 = 큰 통로 6칸 · 나머지는 좁은 2칸 50% / 보통 3칸 25% / 큰 6칸 25%. 시작 방에서 나가는 길은 3칸
+		var cw := F1_HALL
+		if linked[bj].get_area() >= F1_BIG_AREA and rest[bi].get_area() >= F1_BIG_AREA:
+			cw = F1_WIDE
+		elif linked[bj] == rooms[0] or rest[bi] == rooms[0]:
+			cw = F1_MID
+		else:
+			var x := randf()
+			cw = F1_HALL if x < 0.5 else (F1_MID if x < 0.75 else F1_WIDE)
+		wide_n += 1 if cw == F1_WIDE else 0
+		_corridor_w(_center(linked[bj]), _center(rest[bi]), cw)
 		linked.append(rest[bi])
 		rest.remove_at(bi)
 	# 고리 1~2개: 막다른 길만 있지 않게
@@ -992,6 +1006,12 @@ func _build_f1() -> void:
 	var exit_rooms := _pick_exit_rooms(order)
 	for ei: int in exit_rooms:
 		add_exit(_center(rooms[ei]))
+	# 귀환 포탈 (12-04 21:36 팀장님): 시작 방에 늘 있다 — 언제든 은신처로 돌아갈 수 있다 (탈출과 같음)
+	var r0: Rect2i = rooms[0]
+	var portal := Vector3(floorf(r0.position.x + r0.size.x * 0.5) + 0.5, 0, r0.position.y + 2.5)
+	add_exit(portal)
+	labels[labels.size() - 1]["text"] = "귀환 포탈"
+	spawn = Vector3(portal.x, 0, minf(portal.z + 4.0, r0.end.y - 1.5))
 	# 보물 방 1곳 · 상자 1개
 	var cand: Array = []
 	for i in range(1, rooms.size()):
