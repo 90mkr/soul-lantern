@@ -4388,7 +4388,7 @@ func show_pick(map_id := "dungeon") -> void:
 	rl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.45) if rk2 > 1.0 else Color(0.8, 0.84, 0.92))
 	rvb.add_child(rl)
 	# (12-02 23:41 팀장님) 시작 층: 5층 무덤지기를 쓰러뜨린 적이 있으면 6층부터 바로 들어갈 수 있다
-	if _pick_map == "dungeon":   # (12-04) 황야는 층이 없다
+	if _pick_map == "dungeon" and not Game.F1_REWORK:   # (12-04) 황야는 층이 없다 · 1층 다시 만드는 동안은 1층만
 		_section(rvb, "시작 층")
 		var frow := HBoxContainer.new()
 		frow.add_theme_constant_override("separation", 6)
