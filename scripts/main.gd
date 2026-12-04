@@ -135,6 +135,8 @@ func _ready() -> void:
 		_magetest()
 	elif OS.get_cmdline_user_args().has("--wildstest"):
 		_wildstest()
+	elif OS.get_cmdline_user_args().has("--hideouttest"):
+		_hideouttest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -6886,3 +6888,30 @@ func _alive_gob(list: Array) -> Array:
 		if is_instance_valid(g) and not (g as Goblin).dead:
 			out.append(g)
 	return out
+
+
+# ───────── (12-04) 은신처 둥근 홀 점검 (이슈 #35) ─────────
+## 게임 카메라로 문 · 가운데 깔개 · 창고 쪽 · 쉼터 쪽을 찍고, 홀 전체를 한 장 찍는다.
+func _hideouttest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.6)
+	hud.close_modal()
+	var hz: HomeZone = zone
+	var spots := {"h1_gates": Vector3(0, 0, -6), "h2_center": Vector3(0, 0, 2.5), "h3_stash": Vector3(-5, 0, -3.5), "h4_rest": Vector3(4, 0, 4.5)}
+	for k: String in spots:
+		player.position = hz.L(spots[k])
+		cam_target = player.position
+		await _wait(0.6)
+		await _shot(k)
+	var keep := cam.size
+	cam.size = 26.0
+	player.position = hz.C
+	cam_target = player.position
+	await _wait(0.6)
+	await _shot("h0_wide")
+	cam.size = keep
+	print("T hideout ok")
+	get_tree().quit()

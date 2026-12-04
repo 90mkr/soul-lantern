@@ -3,65 +3,106 @@ extends DungeonZone
 ## 은신처(홈). 마을 대신 쓰는 작은 방 하나: 창고·상인·짐꾼·교관·미궁 문이 모두 몇 걸음 안에 있다.
 ## 안 고른 영웅들은 방 안에서 쉬고 있다.
 
+## (12-04 팀장님) 네모 방 폐기 → 둥근 홀. 알비온·롤처럼 칸 모양이 겉으로 드러나지 않게:
+## 안쪽 길 찾기는 1m 칸 그대로, 보이는 벽·바닥만 둥글게 그린다. 1단계 뼈대(임시 색), 이슈 #35.
+const R_HALL := 10.0          # 홀 반지름 (지름 20m)
+const R_WALK := 9.2           # 칸 가운데가 이 안이면 걸을 수 있음
+const WALL_T := 0.6           # 벽 두께
+const WALL_H_BACK := 2.2      # 뒤쪽(북쪽) 벽 높이
+const WALL_H_FRONT := 0.9     # 앞쪽(남쪽) 벽 높이 — 카메라 쪽이라 캐릭터를 가리지 않게
+const GATE_X := 2.5           # 두 문: 가운데에서 좌우 2.5m
+const GATE_W := 2.6           # 문 자리 벽 틈 폭
+const HEARTH_R := 1.2         # 화로: 이 안은 못 지나감
+const RUG_R := 2.5            # 깔개 반지름 (지름 5m)
+const C := Vector3(13, 0, 13) # 홀 가운데 (격자 26×26)
+const YAW := 45.0             # 카메라가 45° 돌아 있어서, 배치도 그만큼 돌려 「문이 화면 위 가운데」에 오게 한다
+
+## 배치 좌표(가운데 기준, -z = 화면 위쪽) → 세계 좌표
+func L(v: Vector3) -> Vector3:
+	return C + R(v)
+
+func R(v: Vector3) -> Vector3:
+	return v.rotated(Vector3.UP, deg_to_rad(YAW))
+
 func build() -> void:
 	zone_id = "village"   # 「안전한 곳」을 뜻하는 내부 이름 (예전 마을과 같은 취급)
 	is_dark = false
 	title = "은신처"
 	env_cfg = {
-		"bg": Color(0.07, 0.07, 0.09), "ambient": Color(1.0, 0.93, 0.84), "ambient_energy": 0.62,
-		"sun": Color(1.0, 0.92, 0.8), "sun_energy": 0.55, "fog_density": 0.0,
+		"bg": Color(0.07, 0.07, 0.09), "ambient": Color(1.0, 0.93, 0.84), "ambient_energy": 0.55,
+		"sun": Color(1.0, 0.92, 0.8), "sun_energy": 0.5, "fog_density": 0.0,
 		"shadow": true, "sun_rot": Vector3(-48, -30, 0),
 	}
-	init_grid(24, 18, true)
-	block_rect(4, 4, 19, 13, false)     # 방 16 x 10
-	block_rect(7, 2, 10, 4, false)      # 북쪽 왼쪽 문간 (미궁 문)
-	block_rect(13, 2, 16, 4, false)     # 북쪽 오른쪽 문간 (황야 문, 12-04)
-	spawn = Vector3(11.5, 0, 9.5)
-	_build_meshes()
-	# ── 미궁 문 (북쪽 왼쪽) · 황야 문 (북쪽 오른쪽, 12-04 팀장님) ──
-	var gate := Vector3(8.5, 0, 2.6)
-	model("grave/arch_gate", gate + Vector3(0, 0, 0.3), 0.62, 0.0)
-	portal_visual(gate + Vector3(0, 0, 0.6), Color(0.55, 0.8, 1.0))
-	add_label(gate + Vector3(0, 3.2, 0.6), "미궁 문", Color(0.7, 0.88, 1.0))
-	add_interact(gate + Vector3(0, 0, 1.0), 2.0, "출격 준비 · 어둠의 미궁 (영웅 고르기)", _go_raid)
-	var gate2 := Vector3(14.5, 0, 2.6)
-	model("grave/arch_gate", gate2 + Vector3(0, 0, 0.3), 0.62, 0.0)
-	portal_visual(gate2 + Vector3(0, 0, 0.6), Color(0.85, 0.95, 0.55))
-	add_label(gate2 + Vector3(0, 3.2, 0.6), "황야 문", Color(0.9, 0.95, 0.65))
-	add_interact(gate2 + Vector3(0, 0, 1.0), 2.0, "출격 준비 · 황야 (영웅 고르기)", _go_wilds)
-	for tx: float in [6.7, 10.3, 12.7, 16.3]:
-		model("dungeon/torch_lit", Vector3(tx, 0.5, 4.3), 0.8)
-	_light(Vector3(8.5, 1.8, 4.8), Color(1.0, 0.72, 0.42), 1.3, 6.0)
-	_light(Vector3(14.5, 1.8, 4.8), Color(1.0, 0.78, 0.45), 1.3, 6.0)
+	init_grid(26, 26, true)
+	for z in gh:
+		for x in gw:
+			if Vector2(x + 0.5 - C.x, z + 0.5 - C.z).length() < R_WALK:
+				set_block(x, z, false)
+	# 문 앞 칸은 벽 안쪽까지 열어 둔다
+	for gx: float in [-GATE_X, GATE_X]:
+		var gp := L(Vector3(gx, 0, -R_HALL + 0.6))
+		for z in gh:
+			for x in gw:
+				if Vector2(x + 0.5 - gp.x, z + 0.5 - gp.z).length() < 1.2:
+					set_block(x, z, false)
+	spawn = L(Vector3(0, 0, 4))
+	_build_round()
+	# ── 미궁 문 (북쪽 왼쪽) · 황야 문 (북쪽 오른쪽) ──
+	var gate := L(Vector3(-GATE_X, 0, -R_HALL + 0.3))
+	model("grave/arch_gate", gate, 0.62, 0.0 + YAW)
+	portal_visual(gate + R(Vector3(0, 0, 0.3)), Color(0.55, 0.8, 1.0))
+	add_label(gate + R(Vector3(0, 3.2, 0.6)), "미궁 문", Color(0.7, 0.88, 1.0))
+	add_interact(gate + R(Vector3(0, 0, 1.2)), 2.0, "출격 준비 · 어둠의 미궁 (영웅 고르기)", _go_raid)
+	var gate2 := L(Vector3(GATE_X, 0, -R_HALL + 0.3))
+	model("grave/arch_gate", gate2, 0.62, 0.0 + YAW)
+	portal_visual(gate2 + R(Vector3(0, 0, 0.3)), Color(0.85, 0.95, 0.55))
+	add_label(gate2 + R(Vector3(0, 3.2, 0.6)), "황야 문", Color(0.9, 0.95, 0.65))
+	add_interact(gate2 + R(Vector3(0, 0, 1.2)), 2.0, "출격 준비 · 황야 (영웅 고르기)", _go_wilds)
+	_light(gate + R(Vector3(0, 1.6, 1.0)), Color(0.55, 0.75, 1.0), 1.0, 4.5)
+	_light(gate2 + R(Vector3(0, 1.6, 1.0)), Color(0.7, 1.0, 0.5), 1.0, 4.5)
 	# ── 창고 (왼쪽 위) ──
-	model("dungeon/chest_gold", Vector3(5.5, 0, 5.5), 0.75, 45.0)
-	set_block(5, 5, true)
-	model("dungeon/crates_stacked", Vector3(4.9, 0, 7.6), 0.55, 20.0)
-	set_block(4, 7, true)
-	model("dungeon/barrel_small", Vector3(6.2, 0, 4.6), 0.8)
-	add_label(Vector3(5.5, 1.7, 5.5), "창고", Color(1.0, 0.86, 0.5))
-	add_interact(Vector3(5.5, 0, 5.5), 2.0, "창고 열기", _open_stash)
-	# (12-02 23:41 팀장님) 창고지기 삭제 — 창고를 누르면 바로 창고 창, 칸은 창고 안의 「+」로 연다
+	var st := L(Vector3(-6.5, 0, -6))
+	model("dungeon/chest_gold", st, 0.75, 45.0 + YAW)
+	set_block(int(st.x), int(st.z), true)
+	model("dungeon/crates_stacked", st + R(Vector3(-0.6, 0, -1.3)), 0.55, 30.0 + YAW)
+	model("dungeon/barrel_small", st + R(Vector3(-1.7, 0, 0.2)), 0.8)
+	model("dungeon/barrel_small", st + R(Vector3(-1.4, 0, 1.0)), 0.8)
+	add_label(st + R(Vector3(0, 1.7, 0)), "창고", Color(1.0, 0.86, 0.5))
+	add_interact(st, 2.0, "창고 열기", _open_stash)
 	# ── 상인 (오른쪽 위) ──
-	model("village/tent", Vector3(17.6, 0, 5.6), 3.0, -90.0)
-	model("village/crate_open", Vector3(16.2, 0, 4.8), 3.6, 10.0)
-	model("village/sack", Vector3(18.4, 0, 7.2), 4.4, 40.0)
-	npc(Vector3(16.5, 0, 6.5), "상인", {}, -0.5)
-	add_interact(Vector3(16.5, 0, 6.5), 1.9, "상인과 거래", _talk_merchant)
+	var mc := L(Vector3(6.5, 0, -6))
+	model("village/tent", mc + R(Vector3(0.6, 0, -0.6)), 3.0, -135.0 + YAW)
+	model("village/crate_open", mc + R(Vector3(-0.9, 0, -0.9)), 3.6, 10.0 + YAW)
+	model("village/sack", mc + R(Vector3(1.4, 0, 0.6)), 4.4, 40.0 + YAW)
+	npc(mc + R(Vector3(-0.5, 0, 0.6)), "상인", {}, -0.5)
+	add_interact(mc + R(Vector3(-0.5, 0, 0.6)), 1.9, "상인과 거래", _talk_merchant)
+	# ── 영혼 제련소 (오른쪽): 영혼 제련사 모르칸 ──
+	var mk := L(Vector3(8.5, 0, 1))
+	model("grave/shrine_candles", mk, 0.75, -90.0 + YAW)
+	set_block(int(mk.x), int(mk.z), true)
+	model("grave/lantern_standing", mk + R(Vector3(-0.2, 0, -1.5)), 0.9)
+	model("grave/lantern_standing", mk + R(Vector3(-0.2, 0, 1.5)), 0.9)
+	_light(mk + R(Vector3(-0.8, 1.6, 0)), Color(0.68, 0.48, 1.0), 1.4, 5.5)
+	npc(mk + R(Vector3(-1.4, 0, 0)), "영혼 제련사 모르칸", {}, -1.0)
+	add_interact(mk + R(Vector3(-1.4, 0, 0)), 1.9, "모르칸: 소울 랜턴 강화", _talk_morkan)
 	# ── 훈련 자리 (왼쪽 아래) ──
+	var tr := L(Vector3(-7, 0, 4))
+	model("village/weaponrack", tr + R(Vector3(-0.6, 0, -1.6)), 4.6, 60.0 + YAW)
 	for i in 2:
-		model("village/target", Vector3(5.0, 0, 10.6 + i * 1.6), 4.6, 90.0)
-		set_block(5, 10 + i * 2, true)
-	model("village/weaponrack", Vector3(4.7, 0, 9.2), 4.6, 90.0)
-	npc(Vector3(7.0, 0, 11.5), "교관", {}, 0.4)
-	add_interact(Vector3(7.0, 0, 11.5), 1.7, "교관: 능력 올리기 · 조언", _talk_trainer)
+		var tp := tr + R(Vector3(0.4 + i * 1.3, 0, 0.3 + i * 1.0))
+		model("village/target", tp, 4.6, 60.0 + YAW)
+		set_block(int(tp.x), int(tp.z), true)
+	npc(L(Vector3(-5, 0, 5)), "교관", {}, 0.4)
+	add_interact(L(Vector3(-5, 0, 5)), 1.7, "교관: 능력 올리기 · 조언", _talk_trainer)
 	# ── 쉼터 (오른쪽 아래): 안 고른 영웅들이 쉬고 있다 ──
-	model("dungeon/banner_red", Vector3(15.5, 0.2, 13.6), 0.6, 180.0)
-	model("grave/bench", Vector3(15.5, 0, 12.6), 0.8, 0.0)
-	model("grave/lantern_standing", Vector3(12.0, 0, 12.7), 0.9)
-	_light(Vector3(12.0, 1.2, 12.3), Color(0.55, 0.8, 1.0), 0.9, 5.0)
+	var rs := L(Vector3(5.5, 0, 6.5))
+	model("grave/bench", rs + R(Vector3(-0.8, 0, 0.6)), 0.8, 30.0 + YAW)
+	model("grave/bench", rs + R(Vector3(1.0, 0, -0.6)), 0.8, 30.0 + YAW)
+	model("dungeon/banner_red", L(Vector3(7.2, 0.2, 6.9)), 0.6, -135.0 + YAW)
+	model("grave/lantern_standing", rs + R(Vector3(-2.2, 0, 1.6)), 0.9)
+	_light(rs + R(Vector3(-2.2, 1.2, 1.4)), Color(1.0, 0.8, 0.5), 0.8, 4.5)
 	var cur := String(Game.p.get("hero", "knight"))
-	var seats := [Vector3(13.2, 0, 11.6), Vector3(14.6, 0, 12.3), Vector3(16.1, 0, 12.1)]   # 오른쪽 가운데는 영혼 제련소
+	var seats := [rs + R(Vector3(-1.6, 0, -0.6)), rs + R(Vector3(0.0, 0, -1.6)), rs + R(Vector3(0.2, 0, 1.2))]
 	var k := 0
 	for hn: String in ModelActor.HEROES:
 		if hn == cur or k >= seats.size() or not ModelActor.available(hn):
@@ -73,17 +114,112 @@ func build() -> void:
 		add_label(seats[k] + Vector3(0, 2.05, 0), String(ModelActor.HERO_NAMES[hn]), Color(0.8, 0.84, 0.92))
 		set_block(int(seats[k].x), int(seats[k].z), true)
 		k += 1
-	# ── 영혼 제련소 (오른쪽 가운데): 영혼 제련사 모르칸이 소울 랜턴에 영혼을 새겨 준다 ──
-	model("grave/shrine_candles", Vector3(18.5, 0, 8.4), 0.75, -90.0)
-	set_block(18, 8, true)
-	model("grave/lantern_standing", Vector3(18.4, 0, 9.9), 0.9)
-	set_block(18, 9, true)
-	_light(Vector3(18.0, 1.6, 9.0), Color(0.68, 0.48, 1.0), 1.4, 5.5)
-	npc(Vector3(17.2, 0, 9.0), "영혼 제련사 모르칸", {}, -1.0)
-	add_interact(Vector3(17.2, 0, 9.0), 1.9, "모르칸: 소울 랜턴 강화", _talk_morkan)
-	# 가운데 깔개 느낌의 장식 바닥
-	model("dungeon/floor_tile_small_decorated", Vector3(11.5, 0.01, 8.5), 0.5)
-	_light(Vector3(11.5, 3.0, 8.5), Color(1.0, 0.85, 0.65), 0.8, 9.0)
+
+## 둥근 홀 (2단계 질감: 돌바닥·돌벽·나무·깔개): 바닥 원판 · 깔개 · 화로 · 둥근 벽(뒤 높고 앞 낮게) · 나무 기둥 · 벽 횃불
+func _build_round() -> void:
+	var fl := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = R_HALL
+	cm.bottom_radius = R_HALL
+	cm.height = 0.1
+	cm.radial_segments = 64
+	fl.mesh = cm
+	fl.material_override = Art.tex_mat("hideout_floor", Color(0.86, 0.83, 0.8), 4.0)   # 2단계: 손그림 돌바닥 (4m마다 반복)
+	put(fl, C + Vector3(0, -0.05, 0))
+	# 깔개: 룬 무늬 둥근 천 (그림 하나를 바닥에 눕힘, 둥근 바깥은 투명)
+	var rug := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(RUG_R * 2.0, RUG_R * 2.0)
+	qm.orientation = PlaneMesh.FACE_Y
+	rug.mesh = qm
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_texture = Art.tex("tex/hideout_rug")
+	rmat.albedo_color = Color(1, 0.96, 0.92) if rmat.albedo_texture else Color(0.55, 0.22, 0.14)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	rmat.alpha_scissor_threshold = 0.5
+	rmat.roughness = 1.0
+	rmat.metallic_specular = 0.0
+	rmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	rug.material_override = rmat
+	rug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rug.rotation.y = deg_to_rad(YAW)
+	put(rug, C + Vector3(0, 0.012, 0))
+	# 화로: 돌 테두리 + 불
+	var hstone := Art.tex_mat("hideout_wall", Color(0.92, 0.88, 0.84), 1.2)
+	for i in 10:
+		var a := TAU * float(i) / 10.0
+		var stn := MeshInstance3D.new()
+		var sb := BoxMesh.new()
+		sb.size = Vector3(0.55, 0.32, 0.4)
+		stn.mesh = sb
+		stn.material_override = hstone
+		stn.rotation.y = -a
+		put(stn, C + Vector3(cos(a) * 0.95, 0.16, sin(a) * 0.95))
+	var fire := MeshInstance3D.new()
+	var fm := CylinderMesh.new()
+	fm.top_radius = 0.0
+	fm.bottom_radius = 0.45
+	fm.height = 0.9
+	fire.mesh = fm
+	fire.material_override = Art.mat(Color(1.0, 0.62, 0.2), 0.0, true)
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	put(fire, C + Vector3(0, 0.45, 0))
+	_light(C + Vector3(0, 1.4, 0), Color(1.0, 0.7, 0.4), 1.1, 8.0)
+	for z in gh:
+		for x in gw:
+			if Vector2(x + 0.5 - C.x, z + 0.5 - C.z).length() < HEARTH_R:
+				set_block(x, z, true)
+	# 둥근 벽: 72조각. 높이는 뒤(북) 2.2m → 앞(남) 0.9m로 부드럽게
+	var n := 72
+	var seg := TAU * (R_HALL + WALL_T * 0.5) / float(n) + 0.04
+	var wall_mat := Art.tex_mat("hideout_wall", Color(1, 0.97, 0.92), 2.5)   # 2단계: 손그림 돌벽
+	var wood := Art.tex_mat("hideout_wood", Color(1, 0.95, 0.9), 1.5)        # 2단계: 손그림 나무
+	for i in n:
+		var a := TAU * (float(i) + 0.5) / float(n)
+		var dir := Vector3(cos(a), 0, sin(a))
+		var p := R(dir * (R_HALL + WALL_T * 0.5))
+		var lp := dir * (R_HALL + WALL_T * 0.5)
+		if dir.z < 0.0 and absf(absf(lp.x) - GATE_X) < GATE_W * 0.5:
+			continue   # 문 자리
+		var h := (WALL_H_BACK + WALL_H_FRONT) * 0.5 - (WALL_H_BACK - WALL_H_FRONT) * 0.5 * dir.z
+		var w := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(seg, h, WALL_T)
+		w.mesh = bm
+		w.material_override = wall_mat
+		w.rotation.y = -a - PI * 0.5 + deg_to_rad(YAW)
+		put(w, C + p + Vector3(0, h * 0.5, 0))
+		# 벽 위 나무 띠
+		var cap := MeshInstance3D.new()
+		var cb := BoxMesh.new()
+		cb.size = Vector3(seg, 0.14, WALL_T + 0.12)
+		cap.mesh = cb
+		cap.material_override = wood
+		cap.rotation.y = w.rotation.y
+		put(cap, C + p + Vector3(0, h + 0.07, 0))
+		# 9조각마다 나무 기둥
+		if i % 9 == 4:
+			var pl := MeshInstance3D.new()
+			var pb := BoxMesh.new()
+			pb.size = Vector3(0.45, h + 0.45, WALL_T + 0.25)
+			pl.mesh = pb
+			pl.material_override = wood
+			pl.rotation.y = w.rotation.y
+			put(pl, C + p + Vector3(0, (h + 0.45) * 0.5, 0))
+			if dir.z < 0.2:
+				model("dungeon/torch_mounted", C + R(dir) * (R_HALL - 0.05) + Vector3(0, 1.1, 0), 0.8, rad_to_deg(-a) - 90.0 + YAW)
+	# 문틀 기둥 (문 양옆)
+	for gx: float in [-GATE_X, GATE_X]:
+		for sx: float in [-1.0, 1.0]:
+			var x := gx + sx * GATE_W * 0.5
+			var zz := -sqrt(maxf(0.0, pow(R_HALL + WALL_T * 0.5, 2) - x * x))
+			var gp := MeshInstance3D.new()
+			var gb := BoxMesh.new()
+			gb.size = Vector3(0.5, WALL_H_BACK + 0.6, WALL_T + 0.3)
+			gp.mesh = gb
+			gp.material_override = wall_mat
+			gp.rotation.y = deg_to_rad(YAW)
+			put(gp, L(Vector3(x, (WALL_H_BACK + 0.6) * 0.5, zz)))
 
 func _light(pos: Vector3, c: Color, e: float, r: float) -> void:
 	var l := OmniLight3D.new()
