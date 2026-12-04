@@ -119,6 +119,8 @@ func _proc_body(delta: float) -> void:
 	elif side > 0.12:
 		flip = false
 	spr.flip_h = flip
+	if shadow:
+		shadow.visible = ModelActor.blob_on   # (12-05) 해 그림자가 지는 맵에선 발밑 둥근 그림자 끔
 	var col := Color(1, 1, 1)
 	if flash_t > 0.0:
 		flash_t -= delta

@@ -59,6 +59,7 @@ var quad: MeshInstance3D
 var qmat: ShaderMaterial
 var shadow: MeshInstance3D
 var shadow_q: MeshInstance3D
+static var blob_on := true   # 발밑 둥근 그림자 (해 그림자 없는 맵만)
 static var sun_dir := Vector3(0.3, -0.8, 0.5)   # 큰 세상의 해가 비추는 방향 (main 이 맵마다 정해 줌)
 var key_light: DirectionalLight3D
 var fill_light: DirectionalLight3D
@@ -251,7 +252,7 @@ func setup_model(n: String) -> void:
 	shadow_q.material_override = ssm
 	shadow_q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	add_child(shadow_q)
-	shadow = Art.fan(height * 0.2, 360.0, Color(0, 0, 0, 0.3 if dot > 0 else 0.22))   # 발밑 접지 그림자는 옅게
+	shadow = Art.fan(height * 0.2, 360.0, Color(0, 0, 0, 0.3 if dot > 0 else 0.22))
 	shadow.scale = Vector3(1.0, 1.0, 0.6)
 	shadow.position.y = 0.03
 	add_child(shadow)
@@ -407,8 +408,6 @@ func set_fade(a: float) -> void:
 		return
 	_fade = a
 	qmat.set_shader_parameter("fade", a)
-	if shadow:
-		shadow.visible = a > 0.5
 
 func set_tint(c: Color) -> void:
 	if qmat:
@@ -432,6 +431,9 @@ func _process(delta: float) -> void:
 func _proc_body(delta: float) -> void:
 	if shadow_q and quad:
 		shadow_q.visible = quad.visible
+		# (12-05 팀장님) 해 그림자가 지는 맵에서는 발밑 둥근 그림자를 끈다 (어두운 미궁처럼 해가 없는 곳만 둥근 그림자)
+		if shadow:
+			shadow.visible = blob_on and _fade > 0.5
 		var hd := Vector3(sun_dir.x, 0, sun_dir.z)
 		if hd.length() > 0.05:
 			# 판이 해를 마주 보게 세운다 → 몸 모양이 그대로 바닥에 비스듬히 드리운다
