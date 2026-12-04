@@ -1,23 +1,16 @@
 class_name Goblin
 extends Monster
-## 황야의 고블린 (12-04 팀장님): 알비온식 전투 패턴 + 야숨 눈치. 미궁 몬스터와는 따로 움직인다.
-##   보기: 앞쪽 부채꼴 + 등 뒤 2m만 느낀다. 벽·바위·나무 뒤는 못 본다.
-##   알아채기: 시야에 들어오면 「?」 → 0.5초 동안 계속 보이면 「!」 → 같은 무리 전체가 함께 덤빈다.
+## 황야의 고블린 (12-04 팀장님): 알비온식 전투 패턴. 미궁 몬스터와는 따로 움직인다.
+##   알아채기 (12-05 팀장님 「들킴 없애고 알비온처럼」): 바라보는 방향과 상관없이 7m 안에 들어오면 바로 덤빈다.
+##     벽 너머는 거리 안이어도 덤비지 않는다. 한 마리가 덤비면 14m 안 같은 무리 전체가 함께 덤빈다.
 ##   싸움: 전사는 한 번에 둘까지만 붙고, 나머지는 3.5~5m 거리에서 둘러싸며 틈을 본다. 궁수·주술사는 7~9m 뒤에 선다.
 ##   큰 기술은 바닥 예고 + 머리 위 시전 막대로 미리 보여 준다. 주술사의 치유는 때리면 끊긴다.
-##   구역 지키기: 제자리에서 12m(맞은 뒤 6초는 16m)를 넘거나 3초 동안 못 보면 돌아가고, 돌아가면 체력이 다 찬다.
+##   구역 지키기: 제자리에서 12m(맞은 뒤 6초는 16m)를 넘으면 돌아가고, 돌아가면 체력이 다 찬다. 싸우는 동안은 보이든 안 보이든 쫓는다.
 
-const SIGHT := {   # [앞 시야 거리 m, 시야 각도 °, 등 뒤 감지 m]
-	"goblin": [8.0, 110.0, 2.0],
-	"goblin_archer": [12.0, 70.0, 1.5],   # 좁고 멀리 본다
-	"goblin_shaman": [9.0, 140.0, 2.0],   # 넓게 본다
-}
-const NOTICE_SEC := 0.5       # 「?」에서 「!」까지
-const SUSPECT_GIVEUP := 3.0   # 「?」 상태로 못 보면 이 시간 뒤 돌아선다
+const AGGRO_R := 7.0          # 이 거리 안에 들어오면 덤빈다 (은신 능력만큼 줄어든다)
 const LEASH := 12.0           # 구역 반경
 const LEASH_HIT := 16.0       # 맞은 직후(6초) 구역 반경
 const HIT_HOLD := 6.0
-const LOSE_SEC := 3.0         # 싸우다 이 시간 동안 못 보면 돌아간다
 const CALL_R := 14.0          # 같은 무리 부르는 거리
 const ENGAGE_MAX := 2         # 한 번에 붙는 전사 수
 const RING_R := Vector2(3.5, 5.0)
@@ -61,11 +54,8 @@ var smash_cd := 0.0
 var role := "warrior"
 var pack_id := -1
 var base_def := 0.0
-var alert_mark := ""     # 머리 위 「?」·「!」
+var alert_mark := ""     # 머리 위 「!」 (덤빌 때 잠깐)
 var alert_t := 0.0
-var sus_t := 0.0         # 「?」 게이지 (0 ~ NOTICE_SEC)
-var sus_lost := 0.0
-var lost_t := 0.0
 var hit_t := 0.0
 var last_seen := Vector3.ZERO
 var engaged := false
@@ -109,32 +99,19 @@ func display_name() -> String:
 func busy() -> bool:
 	return state == "cast" or state == "windup" or state == "dash" or state == "hop"
 
-# ───────── 보기 ─────────
-func sight() -> Array:
-	return SIGHT.get(type_id, [8.0, 110.0, 2.0])
-
-## 나를 볼 수 있는가. fighting = 이미 싸우는 중이면 각도와 상관없이 쫓아 본다 (거리 1.5배까지)
-func sees(pl: Player, fighting := false) -> bool:
+# ───────── 알아채기 ─────────
+## 덤빌 거리 안이고 사이에 벽이 없는가 (방향은 보지 않는다)
+func in_aggro(pl: Player) -> bool:
 	if pl.dead:
 		return false
 	var d := pl.position - position
 	d.y = 0
-	var dist := d.length()
-	var sg := sight()
 	var stealth := 1.0 - 0.01 * Game.perk_val("stealth") - (0.2 if Game.ins_on("hush") else 0.0)
-	var rng := float(sg[0]) * stealth * (1.5 if fighting else 1.0)
-	if dist > rng:
+	if d.length() > AGGRO_R * stealth:
 		return false
 	if zone.bush_hides(pl.position, position) and Time.get_ticks_msec() > main.bush_reveal_ms:
 		return false
-	if not zone.line_clear(position + Vector3(0, 0, 0), pl.position, 0.08):
-		return false
-	if fighting or dist <= float(sg[2]):
-		return true
-	if dist < 0.01:
-		return true
-	var ang := rad_to_deg(facing.angle_to(d / dist))
-	return ang <= float(sg[1]) * 0.5
+	return zone.line_clear(position, pl.position, 0.08)
 
 # ───────── 매 프레임 ─────────
 func _proc_body(delta: float) -> void:
@@ -188,8 +165,6 @@ func _proc_body(delta: float) -> void:
 	match state:
 		"idle":
 			_idle_tick(pl, dist, delta)
-		"suspect":
-			_suspect_tick(pl, to_p, dist, delta)
 		"fight":
 			show_hp_t = maxf(show_hp_t, 1.2)
 			_fight_tick(pl, to_p, dist, delta)
@@ -223,14 +198,8 @@ func _proc_body(delta: float) -> void:
 	rotation.y = lerp_angle(rotation.y, atan2(facing.x, facing.z), minf(1.0, delta * 10.0))
 
 func _idle_tick(pl: Player, dist: float, delta: float) -> void:
-	if sees(pl):
-		state = "suspect"
-		sus_t = 0.0
-		sus_lost = 0.0
-		alert_mark = "?"
-		last_seen = pl.position
-		if dist < 2.5:
-			_alert_pack()
+	if in_aggro(pl):
+		_alert_pack()
 		return
 	# 제자리 근처를 어슬렁거린다
 	wander_wait -= delta
@@ -251,33 +220,6 @@ func _idle_tick(pl: Player, dist: float, delta: float) -> void:
 				# 서서 둘러본다: 고개를 돌린다
 				facing = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
 
-func _suspect_tick(pl: Player, to_p: Vector3, dist: float, delta: float) -> void:
-	if sees(pl):
-		sus_lost = 0.0
-		last_seen = pl.position
-		if dist > 0.01:
-			facing = to_p / dist
-		vis.moving = false
-		sus_t += delta
-		if sus_t >= NOTICE_SEC or dist < 2.5:
-			_alert_pack()
-		return
-	# 놓쳤다: 마지막으로 본 곳 쪽으로 천천히 걸어가 두리번거린다
-	sus_lost += delta
-	sus_t = maxf(0.0, sus_t - delta * 0.5)
-	var d := last_seen - position
-	d.y = 0
-	if d.length() > 1.0 and position.distance_to(home) < LEASH:
-		facing = d.normalized()
-		_move(facing, float(t["speed"]) * 0.45, delta)
-		vis.moving = true
-	else:
-		vis.moving = false
-		facing = facing.rotated(Vector3.UP, delta * 1.6)
-	if sus_lost >= SUSPECT_GIVEUP:
-		alert_mark = ""
-		_go_home()
-
 ## 「!」: 나와 같은 무리를 모두 깨운다
 func _alert_pack() -> void:
 	var any_sound := false
@@ -289,12 +231,11 @@ func _alert_pack() -> void:
 			continue
 		if g.position.distance_to(position) > CALL_R and g != self:
 			continue
-		if g.state == "idle" or g.state == "suspect" or g.state == "return" or g == self:
+		if g.state == "idle" or g.state == "return" or g == self:
 			if g.state != "fight" and not g.busy():
 				g.state = "fight"
 			g.alert_mark = "!"
 			g.alert_t = 1.2
-			g.lost_t = 0.0
 			g.last_seen = main.player.position
 			g.ring_ang = atan2(g.position.x - g.last_seen.x, g.position.z - g.last_seen.z)
 			if not any_sound:
@@ -333,7 +274,7 @@ func _return_tick(pl: Player, delta: float) -> void:
 func _move_to(target: Vector3, speed: float, delta: float) -> void:
 	_path_t -= delta
 	if _path_t <= 0.0 or _path.is_empty():
-		_path_t = 0.6
+		_path_t = randf_range(0.6, 0.9)   # 마리마다 어긋나게 (한 프레임에 몰리지 않게)
 		_path = zone.find_path(position, target, radius)
 	while not _path.is_empty() and position.distance_to(_path[0]) < 0.35:
 		_path.pop_front()
@@ -356,19 +297,14 @@ func _fight_tick(pl: Player, to_p: Vector3, dist: float, delta: float) -> void:
 		main.sfx.play("growl", -4.0, 0.8)
 		if vis is ModelActor:
 			(vis as ModelActor).set_tint(Color(1.2, 0.6, 0.45))
-	var see := sees(pl, true)
-	if see:
-		lost_t = 0.0
-		last_seen = pl.position
-	else:
-		lost_t += delta
+	last_seen = pl.position
 	var leash := LEASH_HIT if hit_t > 0.0 else LEASH
-	if lost_t >= LOSE_SEC or position.distance_to(home) > leash:
+	if position.distance_to(home) > leash:
 		_go_home()
 		return
-	if not see:
-		# 마지막으로 본 자리로 간다
-		_move_to(last_seen, float(t["speed"]), delta)
+	if not zone.line_clear(position, pl.position, 0.08):
+		# 벽에 가렸다: 길을 찾아 돌아서 쫓아간다
+		_move_to(pl.position, _spd(), delta)
 		return
 	if dist > 0.01:
 		facing = to_p / dist
@@ -664,10 +600,9 @@ func take_damage(dmg: float, crit: bool, from_dir: Vector3, stun_t: float, knock
 
 func _on_hit() -> void:
 	hit_t = HIT_HOLD
-	if state == "idle" or state == "suspect" or state == "return" or state == "chase":
+	if state == "idle" or state == "return" or state == "chase":
 		state = "fight"
 		_alert_pack()
-	lost_t = 0.0
 	last_seen = main.player.position
 
 

@@ -2360,7 +2360,7 @@ const CAM_SIZE := 12.5
 var cam_zoom := 1.0
 var _zoom_tw: Tween
 func _wheel_zoom(zoom_in: bool) -> void:
-	cam_zoom = clampf(cam_zoom * (0.88 if zoom_in else 1.0 / 0.88), 0.35, 1.4)
+	cam_zoom = clampf(cam_zoom * (0.88 if zoom_in else 1.0 / 0.88), 0.35, 1.0)   # (12-05 팀장님) 기본이 가장 멀리 본 것
 	if _zoom_tw and _zoom_tw.is_valid():
 		_zoom_tw.kill()
 	_zoom_tw = create_tween()
@@ -2943,6 +2943,9 @@ func _depthtest() -> void:
 	print("T d1 chest-tier ", _tier_stats(dz))
 	# 내려가는 길: 탈출구·상자와 겹치지 않는지
 	var dit := _descent_it()
+	if dit.is_empty():
+		print("T d1 descent: 이 층에는 내려가는 길이 없음 (12-04 새 1층) — 깊이 점검 건너뜀")
+		return
 	var near := 999.0
 	var exits := 0
 	for it: Dictionary in zone.interactables:
@@ -6836,61 +6839,47 @@ func _wildstest() -> void:
 	for g: Goblin in pack:
 		g.wander_wait = 999.0
 		g.wander_to = g.position
-	# 등 뒤 4m: 못 본다 (g0은 모닥불 쪽, 나머지는 바깥쪽을 보고 있고, 나는 g0 바깥쪽 4m)
+	# (12-05) 알비온식 알아채기: 방향과 상관없이 7m 안이면 덤빈다. 9m는 그대로 둔다.
 	var cpos: Vector3 = camp["pos"]
 	for g: Goblin in pack:
 		g.facing = (g.position - cpos).normalized()
-	g0.facing = (cpos - g0.position).normalized()
+	g0.facing = (cpos - g0.position).normalized()   # g0은 모닥불 쪽을 본다 (나는 등 뒤)
 	var outd := (g0.position - cpos)
 	outd.y = 0
 	outd = outd.normalized()
-	# 바깥쪽으로 4m · 6m 자리가 서 있을 수 있고 사이가 트인 방향을 고른다
 	for tries in 16:
 		var dd := outd.rotated(Vector3.UP, (float(tries % 2) * 2.0 - 1.0) * 0.35 * float((tries + 1) / 2))
-		var p4 := g0.position + dd * 4.0
 		var p6 := g0.position + dd * 6.0
-		if zone.can_stand(p4, 0.45) and zone.can_stand(p6, 0.45) and zone.line_clear(g0.position, p6, 0.1):
+		var p9 := g0.position + dd * 9.0
+		if zone.can_stand(p6, 0.45) and zone.can_stand(p9, 0.45) and zone.line_clear(g0.position, p9, 0.1):
 			outd = dd
 			break
-	for g: Goblin in pack:
-		if g != g0:
-			g.facing = (g.position - cpos).normalized()
-	g0.facing = -outd
-	player.position = g0.position + outd * 4.0
+	player.position = g0.position + outd * 9.0
 	var near_min := 99.0
 	for g: Goblin in pack:
 		near_min = minf(near_min, g.position.distance_to(player.position))
+	await _wait(0.4)
+	var calm9 := 0
 	for g: Goblin in pack:
-		g.state = "idle"
-		g.alert_mark = ""
-	g0.facing = -outd
-	var saw_back := g0.sees(player)
-	g0.facing = outd
-	var saw_front4 := g0.sees(player)
-	g0.facing = -outd
-	print("T sight 4m: behind=", saw_back, " front=", saw_front4, " nearest_goblin=%.1f" % near_min)
-	if saw_back or not saw_front4:
+		if g.state == "idle":
+			calm9 += 1
+	print("T aggro 9m: idle=", calm9, "/", pack.size(), " nearest_goblin=%.1f" % near_min)
+	if near_min > Goblin.AGGRO_R and calm9 < pack.size():
 		ok = false
-	for g: Goblin in pack:
-		g.state = "idle"
-		g.alert_mark = ""
-		g.facing = (g.position - cpos).normalized()
-	# 앞 6m: 「?」 → 0.5초 → 「!」, 무리 전체가 싸움
-	g0.facing = outd
+	# 등 뒤 6m: 바로 덤비고 무리 전체가 싸운다
 	player.position = g0.position + outd * 6.0
 	await _wait(0.2)
 	var s1 := g0.state
 	var mark1 := g0.alert_mark
 	if shots:
 		cam_target = player.position
-		await _shot("w3_suspect")
-	await _wait(0.6)
+		await _shot("w3_aggro")
 	var fighting := 0
 	for g: Goblin in pack:
 		if g.state == "fight" or g.state == "recover" or g.busy():
 			fighting += 1
-	print("T sight front: after0.2=", s1, "/", mark1, " after0.8=", g0.state, " pack_fighting=", fighting, "/", pack.size())
-	if s1 != "suspect" or fighting < pack.size():
+	print("T aggro behind 6m: after0.2=", s1, "/", mark1, " pack_fighting=", fighting, "/", pack.size())
+	if s1 == "idle" or fighting < pack.size():
 		ok = false
 	if shots:
 		await _shot("w4_alert")
@@ -7221,12 +7210,6 @@ func _f1test() -> void:
 			test_no_dark = true
 			await _wait(0.3)
 			await _shot("f1_room")
-			cam_zoom = 1.4
-			cam.size = CAM_SIZE * cam_zoom
-			await _wait(0.4)
-			await _shot("f1_room_wide")
-			cam_zoom = 1.0
-			cam.size = CAM_SIZE
 			test_no_dark = false
 			hud.toggle_map()
 			await _wait(0.4)
@@ -7245,6 +7228,7 @@ func _f1test() -> void:
 					break
 			if gw:
 				gw.position = player.position + Vector3(1.2, 0, 0)
+				gw.home = gw.position   # 구역 밖으로 옮겨 놓으면 바로 집에 돌아가므로 집도 함께 옮긴다
 				gw.state = "fight"
 				var cnt := {}
 				var was := false

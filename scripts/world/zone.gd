@@ -198,6 +198,7 @@ func init_grid(w: int, h: int, fill: bool) -> void:
 	gh = h
 	blocked.resize(w * h)
 	blocked.fill(1 if fill else 0)
+	_astar = null
 
 # ───────── 지형 (12-02 팀장님): 덤불 · 얕은 물 · 흐르는 물 ─────────
 ## 덤불: 안에 숨으면 밖에서 안 보인다 / 얕은 물: 느려진다 / 흐르는 물: 물길 쪽으로 밀린다
@@ -459,6 +460,24 @@ void fragment() {
 func set_block(x: int, z: int, v: bool) -> void:
 	if x >= 0 and z >= 0 and x < gw and z < gh:
 		blocked[z * gw + x] = 1 if v else 0
+		if _astar != null:
+			_astar.set_point_solid(Vector2i(x, z), v)
+
+## 길 찾기 격자 (12-05 렉 고침): 엔진의 AStarGrid2D. 처음 길을 찾을 때 한 번 만들고, 막힘이 바뀌면 그 칸만 고친다.
+##   전에는 길을 찾을 때마다 맵 전체(96×96칸)를 스크립트로 훑어서, 여러 마리가 같은 프레임에 찾으면 화면이 멈췄다.
+var _astar: AStarGrid2D = null
+func _astar_grid() -> AStarGrid2D:
+	if _astar == null:
+		_astar = AStarGrid2D.new()
+		_astar.region = Rect2i(0, 0, gw, gh)
+		_astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES   # 모서리를 끊고 지나가지 않는다
+		_astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+		_astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+		_astar.update()
+		for i in blocked.size():
+			if blocked[i] != 0:
+				_astar.set_point_solid(Vector2i(i % gw, i / gw), true)
+	return _astar
 
 func block_rect(x0: int, z0: int, x1: int, z1: int, v := true) -> void:
 	for z in range(z0, z1):
@@ -1046,46 +1065,12 @@ func find_path(from: Vector3, to: Vector3, r: float) -> Array:
 	var gz := int(floor(goal.z))
 	if is_blocked(sx, sz):
 		return []
-	var prev := PackedInt32Array()
-	prev.resize(gw * gh)
-	prev.fill(-1)
-	var start := sz * gw + sx
-	var target := gz * gw + gx
-	prev[target] = target
-	var queue := PackedInt32Array([target])
-	var head := 0
-	var found := false
-	while head < queue.size():
-		var cur := queue[head]
-		head += 1
-		if cur == start:
-			found = true
-			break
-		var cx := cur % gw
-		var cz := cur / gw
-		for dz in range(-1, 2):
-			for dx in range(-1, 2):
-				if dx == 0 and dz == 0:
-					continue
-				var nx := cx + dx
-				var nz := cz + dz
-				if is_blocked(nx, nz):
-					continue
-				if dx != 0 and dz != 0 and (is_blocked(cx + dx, cz) or is_blocked(cx, cz + dz)):
-					continue
-				var ni := nz * gw + nx
-				if prev[ni] == -1:
-					prev[ni] = cur
-					queue.append(ni)
-	if not found:
+	var ids := _astar_grid().get_id_path(Vector2i(sx, sz), Vector2i(gx, gz))
+	if ids.is_empty():
 		return []
 	var path: Array = []
-	var c := prev[start]
-	var guard := 0
-	while c != target and guard < 4000:
-		path.append(Vector3(c % gw + 0.5, 0, c / gw + 0.5))
-		c = prev[c]
-		guard += 1
+	for k in range(1, ids.size() - 1):
+		path.append(Vector3(ids[k].x + 0.5, 0, ids[k].y + 0.5))
 	path.append(goal)
 	# 지그재그를 펴서 곧게 만든다
 	var out: Array = []

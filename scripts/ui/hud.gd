@@ -862,16 +862,13 @@ func _draw_body() -> void:
 				lc.a *= clampf(Vector2(dx, dy).length() / 60.0, 0.0, 1.0)
 			if lc.a > 0.02:
 				_txt(lsp, String(lb["text"]), 17, lc, 1, true, 5)
-	# (12-04) 황야 고블린: 머리 위 「?」·「!」 · 시전 막대 (알비온식)
+	# (12-04) 황야 고블린: 머리 위 「!」 · 시전 막대 (알비온식)
 	for m: Monster in z.monsters:
 		if not (m is Goblin) or m.dead or not m.visible:
 			continue
 		var g := m as Goblin
 		var gp: Vector2 = main.world_to_screen(g.position + Vector3(0, 2.25 * g.vis.base_s + 0.4, 0))
-		if g.alert_mark == "?":
-			var k := clampf(g.sus_t / Goblin.NOTICE_SEC, 0.0, 1.0)
-			_txt(gp + Vector2(0, -6), "?", 30, Color(1.0, 0.86, 0.3).lerp(Color(1.0, 0.45, 0.25), k), 1, true, 6)
-		elif g.alert_mark == "!":
+		if g.alert_mark == "!":
 			_txt(gp + Vector2(0, -6), "!", 34, Color(1.0, 0.32, 0.22), 1, true, 6)
 		if g.cast_total > 0.0 and g.state == "cast":
 			# 시전 막대: 생명 막대 바로 아래 (이름과 겹치지 않게)
@@ -994,11 +991,12 @@ func _ground_ring(world: Vector3, radius_px: float, c: Color, width := 2.0) -> v
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_mouse_marks() -> void:
-	var tgt: Monster = main.attack_target
-	if tgt != null and is_instance_valid(tgt) and not tgt.dead:
+	# 사라진(지워진) 몬스터를 타입 있는 변수에 넣으면 오류가 나므로 먼저 살아 있는지 본다
+	var tgt: Monster = main.attack_target if is_instance_valid(main.attack_target) else null
+	if tgt != null and not tgt.dead:
 		_ground_ring(tgt.position, 30.0 + 26.0 * tgt.radius, Color(1.0, 0.3, 0.25, 0.95), 2.5)
-	var hv: Monster = main.hover
-	if hv != null and is_instance_valid(hv) and not hv.dead and hv != tgt:
+	var hv: Monster = main.hover if is_instance_valid(main.hover) else null
+	if hv != null and not hv.dead and hv != tgt:
 		_ground_ring(hv.position, 30.0 + 26.0 * hv.radius, Color(1.0, 0.6, 0.5, 0.6))
 	if main.marker_t < 0.45:
 		var k: float = main.marker_t / 0.45

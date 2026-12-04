@@ -434,7 +434,7 @@ var _path_t := 0.0
 func _move_around(pl: Player, speed: float, delta: float) -> void:
 	_path_t -= delta
 	if _path_t <= 0.0 or _path.is_empty():
-		_path_t = 0.5
+		_path_t = randf_range(0.5, 0.8)   # 마리마다 어긋나게 (한 프레임에 몰리지 않게)
 		_path = zone.find_path(position, pl.position, radius)
 		if _path.is_empty():
 			_path_t = 1.5   # 길이 없으면 자주 찾지 않는다
