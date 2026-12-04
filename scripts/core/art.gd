@@ -53,6 +53,29 @@ static func prism(size: Vector3, c: Color) -> MeshInstance3D:
 	return mi
 
 ## 바닥에 깔리는 부채꼴(공격 범위·예고 표시). +Z 방향을 향한다.
+## (12-04 렉 줄이기) 효과용 공용 모양: 매번 새로 만들지 않고 하나를 같이 쓴다 (크기는 노드 scale로)
+static var _unit_box: BoxMesh = null
+static func unit_box() -> BoxMesh:
+	if _unit_box == null:
+		_unit_box = BoxMesh.new()
+		_unit_box.size = Vector3.ONE
+	return _unit_box
+
+static var _unit_quad: QuadMesh = null
+static func unit_quad() -> QuadMesh:
+	if _unit_quad == null:
+		_unit_quad = QuadMesh.new()
+		_unit_quad.size = Vector2(1, 1)
+	return _unit_quad
+
+static var _fans: Dictionary = {}
+## 반지름 1짜리 부채꼴 모양 (각도별로 하나만 만든다)
+static func unit_fan(angle_deg: float) -> Mesh:
+	var k := int(roundf(angle_deg))
+	if not _fans.has(k):
+		_fans[k] = fan(1.0, angle_deg, Color.WHITE).mesh
+	return _fans[k]
+
 static func fan(radius: float, angle_deg: float, c: Color) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -118,9 +141,7 @@ static var _radial: GradientTexture2D
 
 static func flash_quad(c: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(1, 1)
-	mi.mesh = q
+	mi.mesh = unit_quad()
 	if _radial == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))

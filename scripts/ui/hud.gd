@@ -3980,6 +3980,7 @@ func show_settings(back := Callable()) -> void:
 	hb.add_child(pct)
 	vb.add_child(hb)
 	_toggle_row(vb, "화면 흔들림", "shake")
+	_toggle_row(vb, "타격 멈춤 (때릴 때 아주 잠깐 느려짐)", "hitstop")
 	_toggle_row(vb, "머리 위 생명바", "mini_hp")
 	if bool(Game.settings.get("mini_hp", true)):
 		var ahb := HBoxContainer.new()

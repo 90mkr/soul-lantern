@@ -229,6 +229,7 @@ func goto_zone(id: String, fl := 0) -> void:
 	floaters.clear()
 	fxs.clear()
 	sparks.clear()
+	_fx_pool_reset()
 	move_path.clear()
 	auto_path.clear()
 	attack_target = null
@@ -271,7 +272,18 @@ func goto_zone(id: String, fl := 0) -> void:
 		hunter_t = 8.0
 		hunt_spawn_t = 30.0
 	hud.on_zone(zone)
+	_fx_warm()
 	Game.save()
+
+## (12-04 렉 줄이기) 웹판은 처음 보는 효과를 그릴 때 그릴 준비(셰이더)로 잠깐 끊긴다 →
+## 방에 들어설 때 타격 효과(불꽃·번쩍임·고리)를 발밑 바닥 아래에서 아주 작게 한 번씩 미리 그려 둔다
+func _fx_warm() -> void:
+	if zone == null or player == null:
+		return
+	var p := player.position + Vector3(0, -0.6, 0)
+	fx_impact(p, Color(1.0, 1.0, 1.0, 0.95), 0.05)
+	fx_sparks(p, Vector3.ZERO, 2, Color(1.0, 0.95, 0.8), 0.0, 0.0, 0.2)
+	fx_ring(p, 0.05, Color(0.5, 0.82, 1.0, 0.45), 0.2)
 
 # ───────── 출격 (탈출형) ─────────
 const RAID_INFO := {
@@ -1387,41 +1399,54 @@ func _hit_feedback(pos: Vector3, dir: Vector3, heavy: bool, crit: bool, killed: 
 		fx_sparks(pos, d, 12, Color(1.0, 0.85, 0.4), 8.0)
 		add_shake(0.24)
 		cam_kick += d * 0.34
-		hitstop(0.11)
+		hitstop(0.06)
 		sfx.play("crit")
 	elif heavy:
 		fx_impact(pos, Color(1.0, 0.95, 0.8, 1.0), 1.6)
 		fx_sparks(pos, d, 9, Color(1.0, 0.9, 0.65), 7.0)
 		add_shake(0.18)
 		cam_kick += d * 0.26
-		hitstop(0.085)
+		hitstop(0.045)
 		sfx.play("hit_heavy")
 	else:
 		fx_impact(pos, Color(1.0, 1.0, 1.0, 0.95), 1.1)
 		fx_sparks(pos, d, 5, Color(1.0, 0.95, 0.8), 5.5)
 		add_shake(0.09)
 		cam_kick += d * 0.13
-		hitstop(0.05)
+		hitstop(0.03)
 		sfx.play("hit")
 	if killed:
 		fx_sparks(pos, Vector3.ZERO, 7, Color(0.5, 0.82, 1.0), 2.2, -3.0, 0.75)
 		fx_ring(pos * Vector3(1, 0, 1), 1.5, Color(0.5, 0.82, 1.0, 0.45), 0.3)
 		sfx.play("kill")
-		hitstop(0.12)
+		hitstop(0.06)
 		add_shake(0.2)
 		if boss:
 			slowmo_until = Time.get_ticks_msec() + 1100
 			add_shake(0.7)
 
+## (12-04 렉 줄이기) 순간 멈춤: 최대 0.08초 · 게임 속도 0.2배 · 한 번 멈춘 뒤 0.25초 안의 멈춤은 건너뜀
+## (범위 기술로 여러 마리를 쳐도 시전 한 번에 한 번만 멈춘다) · 설정에서 끌 수 있음
+const HITSTOP_SCALE := 0.2
+const HITSTOP_MAX := 0.08
+const HITSTOP_GAP_MS := 250
+var _hitstop_from := -100000
 func hitstop(sec: float) -> void:
-	hitstop_until = maxi(hitstop_until, Time.get_ticks_msec() + int(sec * 1000.0))
+	if not bool(Game.settings.get("hitstop", true)):
+		return
+	var now := Time.get_ticks_msec()
+	if now < hitstop_until:
+		return   # 이미 멈춰 있으면 늘리지 않는다
+	if now - _hitstop_from < HITSTOP_GAP_MS:
+		return
+	_hitstop_from = now
+	hitstop_until = now + int(minf(sec, HITSTOP_MAX) * 1000.0)
 
 func on_player_hurt(ratio: float) -> void:
 	last_fight_ms = Time.get_ticks_msec()
 	hurt_flash = clampf(0.45 + ratio * 3.0, 0.45, 1.0)
 	add_shake(0.16 + minf(0.25, ratio * 1.2))
-	hitstop(0.06)
-	sfx.play("hurt")
+	sfx.play("hurt")   # (12-04) 맞을 때 순간 멈춤 없음 — 흔들림·붉은 번쩍임만
 
 func fx_impact(pos: Vector3, c: Color, size: float) -> void:
 	var n := Art.flash_quad(Color(c.r, c.g, c.b, 0.8))
@@ -1437,18 +1462,52 @@ func fx_impact(pos: Vector3, c: Color, size: float) -> void:
 		st.scale = Vector3(0.1, 0.1, 0.1)
 		fxs.append(e)
 
+## (12-04 렉 줄이기) 불꽃: 미리 만든 조각을 돌려 쓴다 (최대 200개 · 한 프레임 40개까지)
+const SPARK_POOL_MAX := 200
+const SPARK_PER_FRAME := 40
+var _spark_free: Array = []
+var _spark_total := 0
+var _spark_budget := SPARK_PER_FRAME
+
+func _spark_get() -> MeshInstance3D:
+	while not _spark_free.is_empty():
+		var n0: MeshInstance3D = _spark_free.pop_back()
+		if is_instance_valid(n0):
+			n0.visible = true
+			return n0
+	if _spark_total >= SPARK_POOL_MAX:
+		return null
+	_spark_total += 1
+	var n := MeshInstance3D.new()
+	n.mesh = Art.unit_box()
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	zone.add_child(n)
+	return n
+
+func _spark_put(n: MeshInstance3D) -> void:
+	if is_instance_valid(n):
+		n.visible = false
+		_spark_free.append(n)
+
+func _fx_pool_reset() -> void:
+	_spark_free.clear()
+	_spark_total = 0
+
 func fx_sparks(pos: Vector3, dir: Vector3, count: int, c: Color, speed: float, grav := 16.0, dur := 0.38) -> void:
-	for i in count:
+	for i in mini(count, _spark_budget):
 		var s := randf_range(0.07, 0.15)
-		var n := Art.box(Vector3(s, s, s), c, 3.0)
+		var n := _spark_get()
+		if n == null:
+			return
+		_spark_budget -= 1
 		n.material_override = Art.mat(c, 0.0, true)
+		n.scale = Vector3(s, s, s)
 		n.position = pos + Vector3(randf_range(-0.15, 0.15), randf_range(-0.2, 0.2), randf_range(-0.15, 0.15))
-		zone.add_child(n)
 		var spread := Vector3(randf_range(-1, 1), randf_range(-0.2, 1.0), randf_range(-1, 1))
 		var v := (dir * randf_range(0.5, 1.2) + spread * 0.6) * speed
 		if grav > 0.0:
 			v.y = absf(v.y) * 0.6 + randf_range(1.0, 3.5)
-		sparks.append({"node": n, "vel": v, "t": 0.0, "dur": dur * randf_range(0.7, 1.2), "grav": grav})
+		sparks.append({"node": n, "vel": v, "t": 0.0, "dur": dur * randf_range(0.7, 1.2), "grav": grav, "sz": s})
 
 func hit_cone(origin: Vector3, dir: Vector3, rng: float, angle_deg: float, mult: float, stun_t: float, knock: float) -> int:
 	var n := 0
@@ -1987,10 +2046,20 @@ func fx_laser(from: Vector3, dir: Vector3, length: float) -> void:
 	fx_sparks(from + dir * length, -dir, 10, Color(1.0, 0.5, 0.3), 5.0)
 
 func fx_ring(pos: Vector3, radius: float, c: Color, dur: float) -> void:
-	var n := Art.fan(radius, 360.0, c)
+	# (12-04 렉 줄이기) 반지름 1짜리 원 모양 하나를 같이 쓰고 크기만 바꾼다
+	var n := MeshInstance3D.new()
+	n.mesh = Art.unit_fan(360.0)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	n.material_override = m
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.position = pos + Vector3(0, 0.1, 0)
+	n.scale = Vector3(radius * 0.35, 1, radius * 0.35)
 	zone.add_child(n)
-	fxs.append({"node": n, "t": 0.0, "dur": dur, "grow": true, "a": c.a})
+	fxs.append({"node": n, "t": 0.0, "dur": dur, "grow": true, "a": c.a, "rad": radius})
 
 func add_floater(pos: Vector3, text: String, c: Color, big: bool) -> void:
 	floaters.append({"pos": pos, "text": text, "color": c, "t": 0.0, "big": big})
@@ -2019,8 +2088,9 @@ func _process(delta: float) -> void:
 		return
 	# 순간 멈춤(타격감)·느린 화면(보스 처치)
 	var now := Time.get_ticks_msec()
+	_spark_budget = SPARK_PER_FRAME
 	if now < hitstop_until:
-		Engine.time_scale = 0.04
+		Engine.time_scale = HITSTOP_SCALE
 	elif now < slowmo_until:
 		Engine.time_scale = 0.3
 	else:
@@ -2067,11 +2137,11 @@ func _process(delta: float) -> void:
 			sv2.y = absf(sv2.y) * 0.35
 			sp["vel"] = sv2
 		var sk := float(sp["t"]) / float(sp["dur"])
-		var ss := maxf(0.0, 1.0 - sk * sk)
+		var ss := maxf(0.0, 1.0 - sk * sk) * float(sp.get("sz", 1.0))
 		sn.scale = Vector3(ss, ss, ss)
 		if sk >= 1.0:
 			sparks.erase(sp)
-			sn.queue_free()
+			_spark_put(sn)
 	# 효과
 	for f: Dictionary in fxs.duplicate():
 		var node: MeshInstance3D = f["node"]
@@ -2093,7 +2163,7 @@ func _process(delta: float) -> void:
 		if f.has("r0"):
 			node.rotation.y = lerpf(float(f["r0"]), float(f["r1"]), 1.0 - (1.0 - k) * (1.0 - k))
 		if bool(f["grow"]):
-			var s := lerpf(0.35, 1.0, k)
+			var s := lerpf(0.35, 1.0, k) * float(f.get("rad", 1.0))
 			node.scale = Vector3(s, 1, s)
 		if k >= 1.0:
 			fxs.erase(f)
