@@ -150,8 +150,9 @@ func _build_view() -> void:
 	svc.stretch_shrink = SHRINK
 	svc.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	svc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(svc)
+	_fit_view()
+	get_viewport().size_changed.connect(_fit_view)
 	sv = SubViewport.new()
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	sv.handle_input_locally = false
@@ -189,8 +190,25 @@ func _build_view() -> void:
 	sun.shadow_enabled = false
 	sv.add_child(sun)
 
+## (12-05 팀장님 「흐려 보임」) 화면이 1280×720보다 크면 3D를 작게 그린 뒤 늘려서 흐렸다.
+## 이제 실제 화면 점 수 그대로 그린다 (보통 최대 1.5배 · 높음 최대 2배까지).
+var px_k := 1.0
+func _fit_view() -> void:
+	if svc == null:
+		return
+	var vr := get_viewport().get_visible_rect().size
+	var win := Vector2(get_window().size)
+	var k := win.x / maxf(1.0, vr.x)
+	k = clampf(k, 1.0, 2.0 if bool(Game.settings.get("hq", false)) else 1.5)
+	px_k = k
+	svc.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	svc.position = Vector2.ZERO
+	svc.scale = Vector2.ONE / k
+	svc.size = vr * k
+
 ## 그래픽 품질: 보통(가장자리 2배 다듬기) / 높음(4배). 4배는 컴퓨터·폰이 약하면 렉의 원인이 된다.
 func apply_quality() -> void:
+	_fit_view()
 	if sv:
 		sv.msaa_3d = Viewport.MSAA_4X if bool(Game.settings.get("hq", false)) else Viewport.MSAA_2X
 
@@ -211,10 +229,11 @@ func _apply_env(c: Dictionary) -> void:
 	sun.light_energy = float(c["sun_energy"])
 	sun.shadow_enabled = bool(c.get("shadow", false))
 	sun.rotation_degrees = c.get("sun_rot", Vector3(-55, -35, 0))
+	ModelActor.ground_shadow = bool(c.get("shadow", false))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 70.0
-	sun.shadow_opacity = 0.55
-	sun.shadow_blur = 0.6
+	sun.directional_shadow_max_distance = float(c.get("shadow_dist", 70.0))
+	sun.shadow_opacity = float(c.get("shadow_opacity", 0.55))
+	sun.shadow_blur = float(c.get("shadow_blur", 0.6))
 	env.fog_enabled = float(c.get("fog_density", 0.0)) > 0.0
 	if env.fog_enabled:
 		env.fog_light_color = c["fog"]
@@ -2075,7 +2094,7 @@ func add_shake(v: float) -> void:
 		shake = maxf(shake, v)
 
 func world_to_screen(p: Vector3) -> Vector2:
-	return cam.unproject_position(p) * float(SHRINK)
+	return cam.unproject_position(p) * float(SHRINK) / px_k
 
 func nearest_interact() -> Dictionary:
 	if zone == null or player == null or player.dead:
@@ -2257,7 +2276,7 @@ func _pickup(d: Drop) -> void:
 
 # ───────── 마우스 조작(PC): 찍은 곳으로 이동, 몬스터를 찍으면 따라가 공격 ─────────
 func mouse_ground() -> Vector3:
-	var mp := get_viewport().get_mouse_position() / float(SHRINK)
+	var mp := get_viewport().get_mouse_position() / float(SHRINK) * px_k
 	var o := cam.project_ray_origin(mp)
 	var d := cam.project_ray_normal(mp)
 	if absf(d.y) < 0.001:

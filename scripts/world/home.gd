@@ -35,9 +35,10 @@ func build() -> void:
 	}
 	if v3():   # (12-05) 아르켄 그림체 · 푸른빛: 차가운 달빛 + 어두운 바탕
 		env_cfg = {
-			"bg": Color(0.02, 0.03, 0.06), "ambient": Color(0.75, 0.82, 1.0), "ambient_energy": 0.5,
-			"sun": Color(0.85, 0.9, 1.0), "sun_energy": 0.6, "fog_density": 0.0,
-			"shadow": true, "sun_rot": Vector3(-52, -30, 0),
+			"bg": Color(0.02, 0.03, 0.06), "ambient": Color(0.7, 0.78, 1.0), "ambient_energy": 0.32,
+			"sun": Color(0.92, 0.95, 1.0), "sun_energy": 1.15, "fog_density": 0.0,
+			"shadow": true, "sun_rot": Vector3(-55, 143, 0),   # (12-05) 그림자가 화면 왼쪽 아래로 (알비온처럼)
+			"shadow_dist": 40.0, "shadow_opacity": 0.7, "shadow_blur": 0.3,
 		}
 	init_grid(34, 34, true)
 	for z in gh:
@@ -53,6 +54,22 @@ func build() -> void:
 					set_block(x, z, false)
 	spawn = L(Vector3(0, 0, 4))
 	_build_round()
+	if v5():
+		# (12-05 팀장님) 12시 큰 미궁 문 하나. 황야 문은 은신처에서만 빼 둠 (황야 코드·_go_wilds 는 삭제 보류)
+		var g5 := gate_pos()
+		for z in gh:
+			for x in gw:
+				var q := Vector2(x + 0.5, z + 0.5)
+				if q.distance_to(Vector2(g5.x, g5.z)) < 3.0 and q.distance_to(Vector2(C.x, C.z)) < R_HALL + 0.2:
+					set_block(x, z, false)
+		add_interact(g5 + R(Vector3(0, 0, 2.4)), 2.4, "출격 준비 · 어둠의 미궁 (영웅 고르기)", _go_raid)
+	else:
+		_old_gates()
+	_build_props()
+	if v5():
+		labels.clear()   # (12-05 팀장님) 머리 위 이름표 안 보이게 — 가까이 가면 뜨는 말 걸기 안내는 그대로
+
+func _old_gates() -> void:
 	# ── 미궁 문 (북쪽 왼쪽) · 황야 문 (북쪽 오른쪽) ──
 	var gate := L(Vector3(-GATE_X, 0, -R_HALL + 0.3))
 	if v3():
@@ -72,6 +89,8 @@ func build() -> void:
 	add_interact(gate2 + R(Vector3(0, 0, 1.2)), 2.0, "출격 준비 · 황야 (영웅 고르기)", _go_wilds)
 	_light(gate + R(Vector3(0, 1.6, 1.0)), Color(0.55, 0.75, 1.0), 1.0, 4.5)
 	_light(gate2 + R(Vector3(0, 1.6, 1.0)), Color(0.7, 1.0, 0.5), 1.0, 4.5)
+
+func _build_props() -> void:
 	# ── 창고 (왼쪽 위) ──
 	var st := L(Vector3(-8.5, 0, -7.8))
 	if v4():
@@ -174,6 +193,117 @@ func _block_disc(pos: Vector3, r: float) -> void:
 
 func face_c(v: Vector3) -> float:
 	return rad_to_deg(atan2(-v.x, -v.z)) + YAW
+
+## (12-05 02:34 팀장님) 알비온처럼 또렷한 홀: 선명한 돌 타일 바닥 · 두께 있는 돌벽 · 12시 큰 미궁 문 하나 · 이름표 없음
+const WALL5_H := 3.5         # 뒤쪽 돌벽 높이
+const PARAPET_K := 0.26      # 앞쪽(카메라 쪽) 낮은 돌턱 = 같은 벽을 이만큼 납작하게
+const GATE5_H := 6.0         # 미궁 문 높이 (예전 3.6m)
+const PORTAL_D := 0.42       # 문 안쪽 빛 지름 (문 높이 대비)
+const PORTAL_Y := 0.5        # 문 안쪽 빛 가운데 높이 (문 높이 대비)
+const PORTAL_Z := 0.0        # 문 안쪽 빛 앞뒤
+const GATE5_GAP := 4.2       # 문 자리 벽 틈 (문 가운데에서 좌우 m)
+
+func v5() -> bool:
+	return v4() and ResourceLoader.exists("res://assets/models/hideout/wall.glb") and ResourceLoader.exists("res://assets/models/hideout/portal_gate.glb") and Art.tex("tex/hideout_tile") != null
+
+func gate_pos() -> Vector3:
+	return L(Vector3(0, 0, -R_HALL - 0.3))
+
+func _build_round_v5() -> void:
+	# 바닥: 4m 돌 타일 (넓은 얼룩으로 반복 감춤) · 벽 밖은 어두워진다
+	var fl := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(R_HALL * 2.0 + 12.0, R_HALL * 2.0 + 12.0)
+	fl.mesh = pm
+	var fm := ShaderMaterial.new()
+	fm.shader = load("res://scripts/world/hideout_floor.gdshader")
+	fm.set_shader_parameter("tile", Art.tex("tex/hideout_tile"))
+	fm.set_shader_parameter("center", C)
+	fm.set_shader_parameter("r_in", R_HALL + 0.8)
+	fm.set_shader_parameter("r_out", R_HALL + 5.0)
+	fl.material_override = fm
+	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	put(fl, C)
+	# 가운데 룬 원: 푸른 빛 선만 (검은 바탕은 더해져서 안 보임)
+	var rn := MeshInstance3D.new()
+	var rq := QuadMesh.new()
+	rq.size = Vector2(9.0, 9.0)
+	rq.orientation = PlaneMesh.FACE_Y
+	rn.mesh = rq
+	var rm := StandardMaterial3D.new()
+	rm.albedo_texture = Art.tex("tex/hideout_rune")
+	rm.albedo_color = Color(0.75, 0.9, 1.0)
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	rm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	rn.material_override = rm
+	rn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rn.rotation.y = deg_to_rad(YAW)
+	put(rn, C + Vector3(0, 0.02, 0))
+	# 가운데 영혼 화로
+	model_h("hideout/brazier", C, BRAZIER_H, YAW)
+	_light(C + Vector3(0, 1.6, 0), Color(0.5, 0.72, 1.0), 0.9, 5.5)
+	for z in gh:
+		for x in gw:
+			if Vector2(x + 0.5 - C.x, z + 0.5 - C.z).length() < HEARTH_R:
+				set_block(x, z, true)
+	# 둘레 돌벽: 뒤쪽 반원은 높게, 카메라 쪽은 같은 벽을 납작하게 (낮은 돌턱)
+	var probe := model_h("hideout/wall", C + Vector3(0, -50, 0), WALL5_H, 0.0)
+	var seg_w := 4.0
+	if probe:
+		var ab := _node_aabb(probe.get_child(0), Transform3D())
+		seg_w = maxf(ab.size.x, ab.size.z) * probe.scale.x
+		probe.queue_free()
+	var rr := R_HALL + 0.7
+	var n := int(ceil(TAU * rr / (seg_w * 0.96)))
+	for i in n:
+		var a := TAU * (float(i) + 0.5) / float(n)
+		var dir := Vector3(cos(a), 0, sin(a))
+		var lp := dir * rr
+		if dir.z < 0.0 and absf(lp.x) < GATE5_GAP:
+			continue
+		var back := dir.z < 0.15
+		var w := model_h("hideout/wall", C + R(lp), WALL5_H, face_c(lp))
+		if w and not back:
+			w.scale.y *= PARAPET_K
+	# 12시: 큰 미궁 문 (석상·깃발·반원 계단이 붙은 새 모형) + 문 안쪽 푸른 빛 + 양쪽 푸른 화로
+	var gp := gate_pos()
+	model_h("hideout/portal_gate", gp, GATE5_H, YAW)
+	var glow := MeshInstance3D.new()
+	var gq := QuadMesh.new()
+	gq.size = Vector2(GATE5_H * PORTAL_D, GATE5_H * PORTAL_D)
+	glow.mesh = gq
+	var gm := StandardMaterial3D.new()
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	gm.albedo_texture = _portal_tex()
+	gm.albedo_color = Color(0.45, 0.75, 1.0, 1.0)
+	glow.material_override = gm
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glow.rotation.y = deg_to_rad(YAW)
+	put(glow, gp + R(Vector3(0, GATE5_H * PORTAL_Y, PORTAL_Z)))
+	_light(gp + R(Vector3(0, 2.4, 2.0)), Color(0.45, 0.72, 1.0), 2.2, 9.0)
+	for sx: float in [-4.2, 4.2]:
+		var bp := gp + R(Vector3(sx, 0, 2.2))
+		model_h("hideout/brazier", bp, 1.2, YAW)
+		_light(bp + Vector3(0, 1.4, 0), Color(0.5, 0.75, 1.0), 1.0, 4.5)
+		_block_disc(bp, 0.6)
+
+## 문 안쪽 푸른 빛: 가운데가 밝고 가장자리로 갈수록 사라지는 둥근 빛
+static var _ptex: Texture2D
+func _portal_tex() -> Texture2D:
+	if _ptex:
+		return _ptex
+	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			var d := Vector2((x - 63.5) / 63.5, (y - 63.5) / 63.5).length()
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			a = pow(a, 0.6)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	_ptex = ImageTexture.create_from_image(img)
+	return _ptex
 
 func v3() -> bool:
 	return ResourceLoader.exists("res://assets/models/hideout/pillar.glb") and Art.tex("tex/hideout_hall_floor") != null
@@ -289,6 +419,9 @@ func _build_round_v3() -> void:
 
 ## 둥근 홀 (2단계 질감: 돌바닥·돌벽·나무·깔개): 바닥 원판 · 깔개 · 화로 · 둥근 벽(뒤 높고 앞 낮게) · 나무 기둥 · 벽 횃불
 func _build_round() -> void:
+	if v5():
+		_build_round_v5()
+		return
 	if v3():
 		_build_round_v3()
 		return

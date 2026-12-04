@@ -48,10 +48,10 @@ func setup_sprite(set_name: String) -> void:
 	spr.shaded = true
 	spr.double_sided = true
 	spr.centered = true
-	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON   # (12-05) 해 방향으로 몸 모양 그림자
 	add_child(spr)
 	_set_frame("idle")
-	shadow = Art.fan(float(s.get("shadow", 0.42)), 360.0, Color(0, 0, 0, 0.38))
+	shadow = Art.fan(float(s.get("shadow", 0.42)), 360.0, Color(0, 0, 0, 0.24))
 	shadow.scale = Vector3(1.0, 1.0, 0.6)
 	shadow.position.y = 0.03
 	add_child(shadow)

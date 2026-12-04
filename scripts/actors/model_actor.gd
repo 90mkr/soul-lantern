@@ -58,6 +58,11 @@ var anim: AnimationPlayer
 var quad: MeshInstance3D
 var qmat: ShaderMaterial
 var shadow: MeshInstance3D
+var shadow_q: MeshInstance3D
+static var ground_shadow := false   # 이 맵에 몸 모양 그림자를 깔지 (main 이 맵 설정을 보고 정함)
+static var _gs_shader: Shader
+const SHADOW_DIR := Vector3(-0.316, 0, 0.949)   # 그림자가 뻗는 쪽 (화면 왼쪽 아래)
+const SHADOW_LEN := 0.95                       # 그림자 길이 (키 대비)
 var key_light: DirectionalLight3D
 var fill_light: DirectionalLight3D
 var world_env: WorldEnvironment
@@ -232,10 +237,27 @@ func setup_model(n: String) -> void:
 	quad = MeshInstance3D.new()
 	quad.mesh = qm
 	quad.material_override = qmat
+	# (12-05 팀장님 「알비온처럼 그림자」) 판은 그림자를 그릴 때 해를 바라보므로 몸 모양 그대로 비스듬한 그림자가 진다
 	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	quad.position = Vector3(0, _center_y(), 0)
 	add_child(quad)
-	shadow = Art.fan(height * 0.24, 360.0, Color(0, 0, 0, 0.58 if dot > 0 else 0.36))
+	# (12-05 팀장님 「알비온처럼 그림자」) 몸 모양 그림자: 캐릭터 그림을 바닥에 눕혀 화면 왼쪽 아래로 비스듬히 늘인다
+	if true:
+		if _gs_shader == null:
+			_gs_shader = load("res://scripts/actors/ground_shadow.gdshader")
+		shadow_q = MeshInstance3D.new()
+		var gq := QuadMesh.new()
+		gq.size = Vector2(view_size, view_size)
+		gq.orientation = PlaneMesh.FACE_Y
+		shadow_q.mesh = gq
+		var gsm := ShaderMaterial.new()
+		gsm.shader = _gs_shader
+		gsm.set_shader_parameter("tex", vp.get_texture())
+		gsm.render_priority = 20
+		shadow_q.material_override = gsm
+		shadow_q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(shadow_q)
+	shadow = Art.fan(height * 0.2, 360.0, Color(0, 0, 0, 0.3 if dot > 0 else 0.22))   # 발밑 접지 그림자는 옅게
 	shadow.scale = Vector3(1.0, 1.0, 0.6)
 	shadow.position.y = 0.03
 	add_child(shadow)
@@ -414,6 +436,13 @@ func _process(delta: float) -> void:
 	Perf.add("model", Time.get_ticks_usec() - _t0)
 
 func _proc_body(delta: float) -> void:
+	if shadow_q and quad:
+		shadow_q.visible = quad.visible and ground_shadow
+		# 그림의 위쪽(머리)이 SHADOW_DIR 로 눕고, 발 자리가 캐릭터 발밑에 오게
+		var z := -SHADOW_DIR * SHADOW_LEN
+		var x := Vector3(SHADOW_DIR.z, 0, -SHADOW_DIR.x)
+		shadow_q.global_basis = Basis(x, Vector3.UP, z)
+		shadow_q.global_position = global_position + Vector3(0, 0.025, 0) - z * _center_y()   # 그림 가운데에서 발까지 = _center_y()
 	if vp == null or not active:
 		return
 	# 작은 화면 카메라를 큰 화면 카메라와 같은 각도로
