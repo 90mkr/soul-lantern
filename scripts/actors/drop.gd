@@ -5,6 +5,7 @@ extends Node3D
 var kind := "gold"   # gold / potion / item
 var amount := 0
 var item: Dictionary = {}
+var hold_scaled := false   # (12-04) 금화: 이미 배율을 곱한 수 (가방이 차서 남은 것)
 var hold := false   # 내가 내려놓은 것: 한 번 멀어졌다 돌아와야 다시 줍는다
 var t := 0.0
 var core: MeshInstance3D
@@ -28,6 +29,8 @@ func setup(k: String, pos: Vector3, amt := 0, it := {}) -> void:
 		icon_t = Art.tex("icons/" + ItemDB.icon(it))
 	elif k == "potion":
 		icon_t = Art.tex("icons/potion_red")
+	elif k == "gold":
+		icon_t = Art.tex("icons/gold_coin")
 	if icon_t:
 		var sp := Sprite3D.new()
 		sp.texture = icon_t

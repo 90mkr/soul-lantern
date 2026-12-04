@@ -167,22 +167,23 @@ func _rebuild() -> void:
 		["체력 가득", func() -> void:
 			Game.p["hp"] = Game.max_hp()
 			Game.changed.emit()],
-		["물약 +5", func() -> void:
-			Game.p["potions"] = int(Game.p["potions"]) + 5
-			Game.changed.emit()],
-		["중독 풀기", Game.cleanse_tox],
+		["하급 물약 +5", func() -> void: Game.add_potions("lo", 5)],
+		["중급 물약 +5", func() -> void: Game.add_potions("hi", 5)],
 		["바로 죽기", main.dbg_die, false, no],
 		["혼 100%  켬" if Game.soul_sure else "혼 100%  끔", _r(func() -> void: Game.soul_sure = not Game.soul_sure), Game.soul_sure],
 	])
 	# ── 자원
 	_section("자원", "", [
-		["골드 +1,000", Game.add_gold.bind(1000)],
-		["골드 +10,000", Game.add_gold.bind(10000)],
+		["금화 +1,000", Game.add_gold.bind(1000)],
+		["금화 +10,000", Game.add_gold.bind(10000)],
 		["영혼 +100", Game.debug_souls.bind(100)],
 		["영혼 +1,000", Game.debug_souls.bind(1000)],
 		["영혼 구슬", Game.debug_give_item.bind("orb", "")],
 		["혼령의 재", Game.debug_give_item.bind("mat", "spirit_ash")],
 		["정예의 핵", Game.debug_give_item.bind("mat", "elite_core")],
+		["혈빛 약초", Game.debug_give_item.bind("mat", "blood_herb")],
+		["생명의 이끼", Game.debug_give_item.bind("mat", "life_moss")],
+		["마물의 정수", Game.debug_give_item.bind("mat", "beast_essence")],
 	])
 	# ── 물건 받기
 	var rn: Array = ItemDB.RARITY_NAMES

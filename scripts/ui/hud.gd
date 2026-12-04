@@ -49,7 +49,7 @@ var intro: Control
 var intro_img: TextureRect
 var intro_lbl: Label
 var intro_tw: Tween
-const PORTRAITS := {"사제": "npc_priest", "교관": "npc_instructor", "대장장이": "npc_smith", "학자": "npc_scholar", "창고지기": "npc_keeper", "문지기": "npc_gatekeeper", "잡화점": "npc_merchant", "상인": "npc_merchant", "영혼 제련사 모르칸": "npc_morkan"}
+const PORTRAITS := {"사제": "npc_priest", "교관": "npc_instructor", "대장장이": "npc_smith", "학자": "npc_scholar", "창고지기": "npc_keeper", "문지기": "npc_gatekeeper", "잡화점": "npc_merchant", "상인": "npc_merchant", "영혼 제련사 모르칸": "npc_morkan", "연금술사": "npc_scholar"}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -521,6 +521,7 @@ func _buttons() -> Dictionary:
 		d["s%d" % i] = [a + Vector2(cos(r), sin(r)) * 152.0, 40.0]
 	d["awaken"] = [Vector2(w - 330, h - 206), 44.0]
 	d["potion"] = [Vector2(w - 372, h - 74), 40.0]   # 방어 단추를 없앤 자리
+	d["potsw"] = [Vector2(w - 372, h - 74) + Vector2(-30, -42), 16.0]   # (12-04) 하급·중급 바꾸기 (작은 딱지)
 	return d
 
 func _release_all() -> void:
@@ -663,6 +664,7 @@ func _press(bname: String) -> void:
 		"block": block_held = true
 		"awaken": p.intent["awaken"] = true
 		"potion": p.intent["potion"] = true
+		"potsw": Game.cycle_potion_sel()
 		_:
 			if bname.begins_with("s"):
 				p.intent["skill"] = int(bname.substr(1))
@@ -1009,7 +1011,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["구르기", "스페이스"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방 · 장비", "I · U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["구르기", "스페이스"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약 · 바꾸기", "1 · 2"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방 · 장비", "I · U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
 	HudSkin.draw_guide(self, h)   # (12-02 화면 개편 1단계) 남색 상자 → 가죽 쪽지 폭 260 · 글자 13
@@ -1035,17 +1037,22 @@ func _draw_buttons(p: Player) -> void:
 			_pie(sb[0], float(sb[1]) - 1.0, cdk, Color(0, 0, 0, 0.62))
 			_txt(Vector2(sb[0]) + Vector2(0, 9), "%.0f" % ceilf(p.skill_cd[i]), 24, Color(1, 1, 1), 1, true, 4)
 	var pb: Array = bs["potion"]
-	_round_btn(pb[0], pb[1], "물약", false, Color(0.9, 0.35, 0.35, 0.9), 15, Art.tex("icons/skill_potion"))
+	var psel := Game.potion_sel()
+	var ptex := Art.tex("icons/" + String(Game.POTIONS[psel]["icon"]))
+	_round_btn(pb[0], pb[1], "물약", false, Color(0.9, 0.35, 0.35, 0.9), 15, ptex if ptex else Art.tex("icons/skill_potion"))
 	if p.potion_cd > 0.0:
 		_pie(pb[0], float(pb[1]) - 1.0, p.potion_cd / Game.POTION_CD, Color(0, 0, 0, 0.62))
 		_txt(Vector2(pb[0]) + Vector2(0, 8), "%d" % int(ceilf(p.potion_cd)), 20, Color(1, 1, 1), 1, true, 4)
-	_txt(Vector2(pb[0]) + Vector2(26, -22), str(int(Game.p["potions"])), 17, Color(1, 1, 1), 1, true, 4)
-	if Game.tox() > 0:
-		# 물약 중독 표시: 단계 수
-		var tc := Vector2(pb[0]) + Vector2(-27, -24)
-		draw_circle(tc, 12, Color(0.25, 0.45, 0.12, 0.92))
-		draw_arc(tc, 12, 0, TAU, 24, Color(0.7, 1.0, 0.45), 1.0, true)
-		_txt(tc + Vector2(0, 5), str(Game.tox()), 14, Color(0.9, 1.0, 0.8), 1, true, 3)
+	_txt(Vector2(pb[0]) + Vector2(26, -22), str(Game.potions(psel)), 17, Color(1, 1, 1), 1, true, 4)
+	if Game.hot_left > 0.0:
+		# 지속 회복 중: 단추 둘레에 초록 띠가 줄어든다
+		draw_arc(pb[0], float(pb[1]) + 3.0, -PI * 0.5, -PI * 0.5 + TAU * Game.hot_left / Game.POTION_DUR, 40, Color(0.45, 1.0, 0.55, 0.9), 3.0, true)
+	# 하급·중급 바꾸기 딱지 (누르면 바뀜, PC는 2)
+	var sw: Array = bs["potsw"]
+	var swr := Rect2(Vector2(sw[0]) - Vector2(21, 10), Vector2(42, 20))
+	draw_rect(swr, Color(0.16, 0.1, 0.07, 0.92))
+	draw_rect(swr, Color(0.85, 0.68, 0.4, 0.95), false, 1.0)
+	_txt(Vector2(sw[0]) + Vector2(0, 4.5), "하급" if psel == "lo" else "중급", 12, Color(1.0, 0.9, 0.7), 1, true, 3)
 	var wb: Array = bs["awaken"]
 	var ready := p.orbs >= 3.0
 	var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)
@@ -1066,6 +1073,7 @@ func _draw_buttons(p: Player) -> void:
 		for bn: String in keys:
 			var bt: Array = bs[bn]
 			_key_badge(Vector2(bt[0]) + Vector2(float(bt[1]) * 0.72, float(bt[1]) * 0.72), keys[bn])
+		_key_badge(Vector2(bs["potsw"][0]) + Vector2(-31, 0), "2")   # 하급·중급 바꾸기 딱지 왼쪽
 
 # ───────── 창(대화·가방·상점·캐릭터 만들기) ─────────
 func _open_modal(panel: Control, kind := "") -> void:
@@ -1463,7 +1471,7 @@ func show_shop() -> void:
 	var pv := _panel("잡화점", 560)
 	var vb: VBoxContainer = pv[1]
 	var l := Label.new()
-	l.text = "어서 오세요! 출격 전에 물약은 꼭 챙기세요.\n맨몸이면 초심자 장비라도 걸치고 가세요.\n가져온 장비는 제가 사 드립니다."
+	l.text = "어서 오세요! 물약은 연금술사에게 재료를 가져가 만드세요.\n맨몸이면 초심자 장비라도 걸치고 가세요.\n가져온 장비는 제가 사 드립니다."
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(500, 0)
 	vb.add_child(l)
@@ -1471,11 +1479,8 @@ func show_shop() -> void:
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	vb.add_child(info)
 	var upd := func() -> void:
-		info.text = "골드 %d   ·   생명 물약 %d개" % [int(Game.p["gold"]), int(Game.p["potions"])]
+		info.text = "금화 %d   ·   물약 %s" % [Game.gold(), "하급 %d · 중급 %d" % [Game.potions("lo"), Game.potions("hi")]]
 	upd.call()
-	var b1 := _btn("생명 물약 구매  (%d 골드)" % Game.POTION_PRICE, _shop_buy.bind(true, upd))
-	_set_icon(b1, Art.tex("icons/potion_red"))
-	vb.add_child(b1)
 	vb.add_child(_btn("초심자의 허리 주머니 구매  (%d 골드 · 가방 +2칸)" % Game.BAG_PRICE, _shop_bag.bind(upd)))
 	# (12-02) 초심자 장비: 수치 고정, 되팔면 1골드
 	var sg := GridContainer.new()
@@ -1497,11 +1502,6 @@ func show_shop() -> void:
 	_with_portrait(pv, "잡화점")
 	_open_modal(pv[0])
 
-func _shop_buy(potion: bool, upd: Callable) -> void:
-	var ok := Game.buy_potion() if potion else Game.buy_scroll()
-	if not ok:
-		add_log("골드가 부족합니다.", Color(1, 0.6, 0.5))
-	upd.call()
 
 func _shop_starter(base: String, upd: Callable) -> void:
 	if Game.buy_starter(base):
@@ -1517,7 +1517,7 @@ func _shop_bag(upd: Callable) -> void:
 		add_log("골드가 부족하거나 가방이 가득 찼습니다.", Color(1, 0.6, 0.5))
 	upd.call()
 
-## 미궁 속 떠돌이 상인 (「?」 방): 금고 골드로 사고, 가방 물건을 판다 (판 돈은 바로 금고로 — 죽어도 남음)
+## 미궁 속 떠돌이 상인 (「?」 방): 가방 금화로 사고, 가방 물건을 판다 (판 돈도 가방 금화로 — 12-04)
 func show_deep_shop(sz: SpecialZone) -> void:
 	if Art.tex("ui/inv_roll") != null:
 		_shop_b_deep(sz)
@@ -1526,13 +1526,13 @@ func show_deep_shop(sz: SpecialZone) -> void:
 	var vb: VBoxContainer = pv[1]
 	vb.add_theme_constant_override("separation", 8)   # 물건이 많아 촘촘하게 (한 화면에 다 들어오게)
 	var l := Label.new()
-	l.text = "이런 깊은 데서 손님을 다 보네. 주운 물건이 있으면 내가 사 주지.\n판 돈은 자네 금고로 바로 보내 두니, 쓰러져도 날아가지 않네."
+	l.text = "이런 깊은 데서 손님을 다 보네. 주운 물건이 있으면 내가 사 주지.\n값은 금화로 쳐 주네. 가방에 넣어 가게나."
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(540, 0)
 	vb.add_child(l)
 	var info := Label.new()
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-	info.text = "골드 %d   ·   물약 %d개   ·   가방 %d/%d칸" % [int(Game.p["gold"]), int(Game.p["potions"]), Game.cells_used("bag"), Game.cells_total("bag")]   # 랜턴 시간은 보이지 않게 (12-02 23:17)
+	info.text = "가방 금화 %d   ·   물약 %s   ·   가방 %d/%d칸" % [Game.gold(), "하급 %d · 중급 %d" % [Game.potions("lo"), Game.potions("hi")], Game.cells_used("bag"), Game.cells_total("bag")]   # 랜턴 시간은 보이지 않게 (12-02 23:17)
 	vb.add_child(info)
 	for i in sz.stock.size():
 		var s: Dictionary = sz.stock[i]
@@ -1584,7 +1584,7 @@ func show_keeper() -> void:
 	vb.add_child(l)
 	var info := Label.new()
 	info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-	info.text = "골드 %d   ·   창고 %d칸   ·   가방 %d칸" % [int(Game.p["gold"]), Game.cells_total("stash"), Game.cells_total("bag")]
+	info.text = "금화 %d   ·   창고 %d칸   ·   가방 %d칸" % [Game.gold(), Game.cells_total("stash"), Game.cells_total("bag")]
 	vb.add_child(info)
 	if int(Game.p.get("stash_up", 0)) < Game.STASH_UP_MAX:
 		vb.add_child(_btn("창고 +2줄 (16칸)  (%d 골드)" % Game.stash_up_price(), _keeper_buy.bind(true)))
@@ -2276,7 +2276,7 @@ func _stash_lock_cell(x: int, y: int, first: bool) -> Control:
 	for st: String in ["normal", "disabled"]:
 		b.add_theme_stylebox_override(st, lk)
 	if first:
-		var rich := int(Game.p["gold"]) >= Game.stash_cell_price()
+		var rich := Game.gold() >= Game.stash_cell_price()
 		b.add_theme_stylebox_override("normal", _grid_cell_box(Color(0.11, 0.09, 0.06), Color(0.3, 0.285, 0.26)))
 		var pl := Label.new()
 		pl.text = "+"
@@ -2827,7 +2827,7 @@ func _show_inv() -> void:
 	t1.add_theme_font_size_override("font_size", 24)
 	head.add_child(t1)
 	var powv := int(Game.atk() * 10.0 + Game.defense() * 8.0 + Game.max_hp())
-	var chips := [["전투력", str(powv), Color(1.0, 0.7, 0.3)], ["골드", str(int(Game.p["gold"])), Color(1.0, 0.85, 0.4)], ["물약", str(int(Game.p["potions"])), Color(1.0, 0.6, 0.6)]]
+	var chips := [["전투력", str(powv), Color(1.0, 0.7, 0.3)], ["물약", "하급 %d · 중급 %d" % [Game.potions("lo"), Game.potions("hi")], Color(1.0, 0.6, 0.6)]]
 	var sp0 := Control.new()
 	sp0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp0)
@@ -3524,8 +3524,8 @@ func _inv_bagwin(eq: Dictionary, in_home: bool) -> Control:
 	var xb := _x_btn(_inv_close.bind("bag"), 40)
 	xb.position = Vector2(BAG_U_SIZE.x - 34.0, 4)
 	hold.add_child(xb)
-	# 골드·물약: 가방 앞 놋쇠 판에 새긴 글씨
-	for pl: Array in [["골드", str(int(Game.p["gold"])), 54.5], ["물약", str(int(Game.p["potions"])), 211.0]]:
+	# 물약: 가방 앞 놋쇠 판에 새긴 글씨 (12-04 팀장님: 골드 표시 없음 — 금화는 칸 속 물건)
+	for pl: Array in [["하급 물약", str(Game.potions("lo")), 54.5], ["중급 물약", str(Game.potions("hi")), 211.0]]:
 		var pl_l := Label.new()
 		pl_l.text = "%s  %s" % [String(pl[0]), String(pl[1])]
 		pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3873,7 +3873,7 @@ func show_job_skills() -> void:
 		rows.append(["icons/mage_skill_awaken", "D", "황혼의 룬 · 룬 해방", "룬 %d / 3" % int(p.orbs), "기술을 맞히면 룬 조각이 차서 몸 둘레를 돈다(최대 3개).\n룬 1개: 다음 기술 하나가 1.5배로 강해진다(룬 파편 5개·관통, 범위 넓어짐).\n룬 3개: 「황혼의 룬 해방」 10초 — 공격력 +30%, 모든 기술 강화, 평타가 세 갈래로."])
 	else:
 		rows.append(["icons/skill_awaken", "D", "검기 구슬 · 검신 각성", "구슬 %d / 3" % int(p.orbs), "구슬 1개: 다음 기술 하나가 1.5배로 강해진다.\n구슬 3개: 「검신 각성」 10초 — 공격력 +30%, 모든 공격이 검기를 날리고, 끝날 때 크게 폭발한다."])
-	rows.append(["icons/skill_potion", "1", "생명 물약", "보유 %d개" % int(Game.p["potions"]), "최대 생명의 %d%%를 회복한다. 대기 60초.\n한 층에서 2개째부터 물약 중독: 단계마다 최대 생명 -5%%, 받는 치유 -15%%. 층을 내려가면 풀린다." % int(roundf(45.0 + Game.skill_val("herb")))])
+	rows.append(["icons/skill_potion", "1 · 2", "치유 물약", "하급 %d · 중급 %d" % [Game.potions("lo"), Game.potions("hi")], "10초 동안 최대 생명의 하급 %.1f%% · 중급 %.1f%%를 나눠 회복한다 (맞아도 안 끊김). 대기 60초 공용.\n2(또는 단추 옆 딱지)로 하급·중급을 바꾼다. 물약은 은신처 연금술사가 재료로 만든다." % [15.0 * Game.potion_heal_mult(), 25.0 * Game.potion_heal_mult()]])
 	var grid := GridContainer.new()   # 두 줄로 놓아 한 화면에 다 들어오게
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)
@@ -4358,7 +4358,7 @@ func show_pick(map_id := "dungeon") -> void:
 	_section(rvb, String(info["name"]))
 	var eq: Dictionary = Game.p["equip"]
 	var il := Label.new()
-	il.text = "%s\n\n들고 가는 것\n장비 %d개 · 가방 %d/%d칸 · 물약 %d개\n\n쓰러지면 들고 간 것은 모두 잃습니다." % [info["desc"], eq.size(), Game.cells_used("bag"), Game.cells_total("bag"), int(Game.p["potions"])]
+	il.text = "%s\n\n들고 가는 것\n장비 %d개 · 가방 %d/%d칸 (금화 %d) · 물약 %s\n\n쓰러지면 들고 간 것은 모두 잃습니다." % [info["desc"], eq.size(), Game.cells_used("bag"), Game.cells_total("bag"), Game.count_in("bag", ItemDB.GOLD_BASE), "하급 %d · 중급 %d" % [Game.potions("lo"), Game.potions("hi")]]
 	il.add_theme_font_size_override("font_size", 15)
 	il.add_theme_constant_override("line_spacing", 4)
 	il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4658,7 +4658,7 @@ func _lv_part_page(sv: VBoxContainer, id: String, is_core: bool, lv: int, mx: in
 				ob.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				ob.alignment = HORIZONTAL_ALIGNMENT_LEFT
 				ob.add_theme_font_size_override("font_size", 12)
-				ob.disabled = _lv_only or lv < tier or picked or Game.in_raid() or int(Game.p["gold"]) < Game.ins_cost(id, tier)
+				ob.disabled = _lv_only or lv < tier or picked or Game.in_raid() or Game.gold() < Game.ins_cost(id, tier)
 				sv.add_child(ob)
 		var isp := Control.new()
 		isp.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -4800,7 +4800,7 @@ func _lv_soul_page(sv: VBoxContainer) -> void:
 	sc.add_child(lst)
 	if souls.is_empty():
 		lst.add_child(_lv_lab("가진 혼이 없습니다.\n교관에게서 메인 능력 「떠나지 않는 혼」을 올리면, 죽을 때 낀 장비·룬이 확률로 혼이 되어 그 자리에 남습니다.", 12, C_LEATHER_DIM))
-	var gold := int(Game.p["gold"])
+	var gold := Game.gold()
 	for s2: Dictionary in souls:
 		var si: Dictionary = s2["item"]
 		var cost := ItemDB.soul_cost(si)
@@ -4858,7 +4858,7 @@ func _lv_bench(w: float, mk_text: String) -> Control:
 	b.add_child(np)
 	var x0 := 68.0
 	var col_w := 262.0
-	var gold := int(Game.p["gold"])
+	var gold := Game.gold()
 	for i in 2:
 		var kind: String = ["mid", "big"][i]
 		var c: Dictionary = Game.CRAFT[kind]
@@ -4885,7 +4885,7 @@ func _lv_bench(w: float, mk_text: String) -> Control:
 	b.add_child(srow)
 	var n_soul := Game.soul_items().size()
 	srow.add_child(_lv_lab("가진 혼 %d개" % n_soul, 12, ItemDB.SOUL_COLOR.lightened(0.3) if n_soul > 0 else Color(0.66, 0.58, 0.5), false, false))
-	var gl := _lv_lab("골드 %s" % _comma(gold), 14, Color(1.0, 0.85, 0.42), true, false)
+	var gl := _lv_lab("금화 %s" % _comma(gold), 14, Color(1.0, 0.85, 0.42), true, false)
 	gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	gl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	gl.position = Vector2(w - 68.0 - 130.0, 11)
@@ -5309,8 +5309,8 @@ func show_debug() -> void:
 	vb.add_theme_constant_override("separation", 10)
 	# 지금 상태 한 줄
 	var st := Label.new()
-	st.text = "%s   ·   골드 %d   ·   영혼 %d   ·   메인 Lv %d   ·   가방 %d줄 (확장 %d/%d%s)" % [
-		("미궁 %d층" % Game.depth()) if raid else "은신처", int(Game.p["gold"]), Game.souls(), Game.level(),
+	st.text = "%s   ·   금화 %d   ·   영혼 %d   ·   메인 Lv %d   ·   가방 %d줄 (확장 %d/%d%s)" % [
+		("미궁 %d층" % Game.depth()) if raid else "은신처", Game.gold(), Game.souls(), Game.level(),
 		Game.bag_rows(), int(Game.p.get("bag_up", 0)), Game.BAG_UP_MAX, " · 짐꾼" if Game.perk("pack") > 0 else ""]
 	st.add_theme_font_size_override("font_size", 14)
 	st.add_theme_color_override("font_color", Color(0.85, 0.83, 0.78))
@@ -5331,10 +5331,8 @@ func show_debug() -> void:
 		["체력 가득", D.call(func() -> void:
 			Game.p["hp"] = Game.max_hp()
 			Game.changed.emit())],
-		["물약 +5", D.call(func() -> void:
-			Game.p["potions"] = int(Game.p["potions"]) + 5
-			Game.changed.emit())],
-		["물약 중독 풀기", D.call(Game.cleanse_tox)],
+		["하급 물약 +5", D.call(Game.add_potions.bind("lo", 5))],
+		["중급 물약 +5", D.call(Game.add_potions.bind("hi", 5))],
 	]))
 	grid.add_child(_dbg_section("자원", "", [
 		["골드 +1,000", D.call(Game.add_gold.bind(1000))],
@@ -5633,7 +5631,7 @@ func _shop_card(c: Dictionary) -> Button:
 	pl.text = "다 팔림" if off else "%d 골드" % price
 	pl.add_theme_font_override("font", font_b)
 	pl.add_theme_font_size_override("font_size", 13)
-	pl.add_theme_color_override("font_color", C_LEATHER_DIM if off else (C_PRICE if int(Game.p["gold"]) >= price else C_PRICE_NO))
+	pl.add_theme_color_override("font_color", C_LEATHER_DIM if off else (C_PRICE if Game.gold() >= price else C_PRICE_NO))
 	pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pr.add_child(pl)
 	if String(c.get("left", "")) != "" and not off:
@@ -5803,7 +5801,6 @@ func _shop_stat(it: Dictionary) -> String:
 func _shop_b_village() -> void:
 	var re := func() -> void: show_shop()
 	var cards: Array = [{"head": "출격 준비"}]
-	cards.append({"tex": Art.tex("icons/potion_red"), "name": "생명 물약", "sub": "마시면 생명 회복 · 지금 %d개" % int(Game.p["potions"]), "price": Game.POTION_PRICE, "fn": _shop_buy.bind(true, re)})
 	cards.append({"tex": Art.tex("icons/bag_pouch"), "name": "초심자의 허리 주머니", "sub": "가방 +2칸 · 되팔면 1골드", "price": Game.BAG_PRICE, "fn": _shop_bag.bind(re)})
 	cards.append({"head": "초심자 장비", "note": "수치 고정 · 되팔면 1골드"})
 	for sb: String in ItemDB.STARTER_ORDER:
@@ -5811,8 +5808,8 @@ func _shop_b_village() -> void:
 		var sit: Dictionary = ItemDB.make_starter(sb, 0)
 		cards.append({"tex": Art.tex("icons/%s_0" % String(st["slot"])), "name": String(st["name"]).replace("초심자의 ", "초심자 "),
 			"sub": _shop_stat(sit), "price": int(st["price"]), "fn": _shop_starter.bind(sb, re), "tip": "%s\n%s\n되팔면 1골드" % [String(st["name"]), ItemDB.stat_text(sit)]})
-	_shop_view("잡화점", "잡화점", "어서 오세요! 출격 전에 물약은 꼭 챙기세요. 가져온 장비는 제가 사 드립니다.",
-		cards, [["골드", str(int(Game.p["gold"]))], ["생명 물약", "%d개" % int(Game.p["potions"])], ["가방", "%d / %d칸" % [Game.cells_used("bag"), Game.cells_total("bag")]]],
+	_shop_view("잡화점", "잡화점", "어서 오세요! 물약은 연금술사에게 재료를 가져가 만드세요. 가져온 장비는 제가 사 드립니다.",
+		cards, [["금화", _comma(Game.gold())], ["물약", "하급 %d · 중급 %d" % [Game.potions("lo"), Game.potions("hi")]], ["가방", "%d / %d칸" % [Game.cells_used("bag"), Game.cells_total("bag")]]],
 		[["가방 열고 장비 팔기", _shop_sell_open], ["나가기", _shop_close]])
 
 ## 미궁 속 떠돌이 상인
@@ -5830,9 +5827,6 @@ func _shop_b_deep(sz: SpecialZone) -> void:
 			"oil":
 				c["tex"] = Art.tex("icons/lantern")
 				c["sub"] = "랜턴 기름 +1분 30초"
-			"potion":
-				c["tex"] = Art.tex("icons/potion_red")
-				c["sub"] = "마시면 생명 회복"
 			"reroll":
 				c["tex"] = Art.tex("icons/book")
 				c["sub"] = "능력 고를 때 다시 뽑기 +1번"
@@ -5847,8 +5841,8 @@ func _shop_b_deep(sz: SpecialZone) -> void:
 		if left > 1:
 			c["left"] = "%d개 남음" % left
 		cards.append(c)
-	_shop_view("떠돌이 상인", "상인", "이런 깊은 데서 손님을 다 보네. 판 돈은 자네 금고로 바로 보내 두니, 쓰러져도 날아가지 않네.",
-		cards, [["골드", str(int(Game.p["gold"]))], ["물약", "%d개" % int(Game.p["potions"])], ["가방", "%d / %d칸" % [Game.cells_used("bag"), Game.cells_total("bag")]]],
+	_shop_view("떠돌이 상인", "상인", "이런 깊은 데서 손님을 다 보네. 값은 금화로 쳐 주네. 가방에 넣어 가게나.",
+		cards, [["가방 금화", _comma(Game.gold())], ["물약", "하급 %d · 중급 %d" % [Game.potions("lo"), Game.potions("hi")]], ["가방", "%d / %d칸" % [Game.cells_used("bag"), Game.cells_total("bag")]]],
 		[["가방 물건 팔기", _shop_sell_open], ["나가기", close_modal]], "deepshop")
 
 ## 상자를 열었을 때: 왼쪽 나무 상자 그림 속 칸 · 오른쪽 가방 창(_inv_bagwin). 창고 창과 같은 방식 (검은 창 없이, PC는 뚜껑 잡고 끌기)
@@ -6082,7 +6076,7 @@ func _sell_frame() -> Control:
 	t1.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(t1)
 	var t2 := Label.new()
-	t2.text = "판 돈은 바로 금고로 · 쓰러져도 남습니다" if Game.in_raid() else "닫으면 가방으로 돌아갑니다"
+	t2.text = "판 돈은 가방에 금화로 · 쓰러지면 잃습니다" if Game.in_raid() else "닫으면 가방으로 돌아갑니다"
 	t2.add_theme_font_size_override("font_size", 12)
 	t2.add_theme_color_override("font_color", C_WOOD_DIM)
 	t2.add_theme_color_override("font_shadow_color", Color(0.1, 0.05, 0.02, 0.7))
@@ -6196,3 +6190,214 @@ func _cast_cone(o: Vector3, dir: Vector3, r: float, ang_deg: float, col: Color) 
 		var a := base - half + (half * 2.0) * float(k) / 20.0
 		pts.append(o + Vector3(cos(a) * r, 0, sin(a) * r))
 	_cast_fill(_cast_ground(pts), col)
+
+# ───────── 은신처 연금술사: 치유 물약 만들기 (12-04 이슈 #36) ─────────
+## 창고·가방의 재료를 자동으로 센다. 수량을 고르고 「만들기」 → 재료가 빠지고 물약이 는다 (성공 100%, 기다림 없음)
+var _alc_n := {"lo": 1, "hi": 1}
+
+func show_alchemy() -> void:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	var root := HBoxContainer.new()
+	root.add_theme_constant_override("separation", -56)
+	pc.add_child(root)
+	var pt := Art.tex("portraits/" + String(PORTRAITS.get("연금술사", "")))
+	if pt:
+		var img := TextureRect.new()
+		img.texture = pt
+		img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		img.custom_minimum_size = Vector2(220, 300)
+		img.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		img.size_flags_vertical = Control.SIZE_SHRINK_END
+		img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		img.z_index = 1
+		root.add_child(img)
+	var roll := Control.new()
+	roll.custom_minimum_size = INV_ROLL
+	roll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	root.add_child(roll)
+	roll.add_child(_tex_rect("ui/inv_roll", INV_ROLL))
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 10)
+	lv.position = Vector2(132, 34)
+	lv.size = Vector2(434, 582)
+	roll.add_child(lv)
+	var head := HBoxContainer.new()
+	lv.add_child(head)
+	var t1 := Label.new()
+	t1.text = "연금술사의 작업대"
+	t1.add_theme_font_override("font", font_b)
+	t1.add_theme_font_size_override("font_size", 22)
+	t1.add_theme_color_override("font_color", C_LEATHER_TXT)
+	t1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t1)
+	head.add_child(_x_btn(close_modal, 36))
+	var gl := Label.new()
+	gl.text = _keep_words("재료만 가져오면 물약은 내가 달여 주지. 창고와 가방에 든 재료는 내가 알아서 꺼내 쓰네. 미궁 안에서는 못 만드니 출격 전에 챙기게.")
+	gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gl.add_theme_font_size_override("font_size", 13)
+	gl.add_theme_color_override("font_color", C_LEATHER_DIM)
+	lv.add_child(gl)
+	var line := ColorRect.new()
+	line.color = Color(0.62, 0.45, 0.28, 0.35)
+	line.custom_minimum_size = Vector2(0, 1)
+	lv.add_child(line)
+	for kind: String in Game.POTION_ORDER:
+		lv.add_child(_alc_row(kind))
+	var fill := Control.new()
+	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lv.add_child(fill)
+	# 놋쇠 판: 가진 물약 · 재료
+	var pp := PanelContainer.new()
+	var pst := StyleBoxTexture.new()
+	pst.texture = Art.tex("ui/inv_plate")
+	pst.texture_margin_left = 70
+	pst.texture_margin_right = 70
+	pst.content_margin_left = 22
+	pst.content_margin_right = 22
+	pst.content_margin_top = 9
+	pst.content_margin_bottom = 9
+	pp.add_theme_stylebox_override("panel", pst)
+	lv.add_child(pp)
+	var stats := HBoxContainer.new()
+	pp.add_child(stats)
+	var plate := [["하급 물약", str(Game.potions("lo"))], ["중급 물약", str(Game.potions("hi"))]]
+	for b: String in ["blood_herb", "life_moss", "beast_essence"]:
+		plate.append([String(ItemDB.MATERIALS[b]["name"]), str(Game.count_base(b))])
+	for si in plate.size():
+		if si > 0:
+			var dv := ColorRect.new()
+			dv.color = Color(0.25, 0.16, 0.06, 0.45)
+			dv.custom_minimum_size = Vector2(1, 0)
+			stats.add_child(dv)
+		var sc3 := VBoxContainer.new()
+		sc3.add_theme_constant_override("separation", -2)
+		sc3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats.add_child(sc3)
+		var a1 := Label.new()
+		a1.text = String(plate[si][0])
+		a1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a1.add_theme_font_size_override("font_size", 10)
+		a1.add_theme_color_override("font_color", Color(0.36, 0.25, 0.1))
+		sc3.add_child(a1)
+		var a2 := Label.new()
+		a2.text = String(plate[si][1])
+		a2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a2.add_theme_font_override("font", font_b)
+		a2.add_theme_font_size_override("font_size", 17)
+		a2.add_theme_color_override("font_color", C_BRASS_TXT)
+		sc3.add_child(a2)
+	var br := HBoxContainer.new()
+	lv.add_child(br)
+	var bb := _leather_btn("나가기", close_modal, 0.0, 44.0)
+	bb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	br.add_child(bb)
+	_open_modal(pc, "alchemy")
+
+## 물약 한 줄: 그림 · 이름·효과 · 재료(보유/필요, 모자라면 붉게) · 수량 − N + · 만들기
+func _alc_row(kind: String) -> Control:
+	var pd: Dictionary = Game.POTIONS[kind]
+	var mx := Game.brew_max(kind)
+	var n := clampi(int(_alc_n.get(kind, 1)), 1, maxi(1, mx))
+	_alc_n[kind] = n
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", _box(Color(0.05, 0.03, 0.02, 0.42), 7, Color(0, 0, 0, 0), 8))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	var slot := Panel.new()
+	slot.custom_minimum_size = Vector2(64, 64)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slot.add_theme_stylebox_override("panel", _box(Color(0.04, 0.025, 0.02, 0.7), 6, Color(0, 0, 0, 0), 0))
+	row.add_child(slot)
+	var ptex := Art.tex("icons/" + String(pd["icon"]))
+	if ptex == null:
+		ptex = Art.tex("icons/potion_red")
+	var ic := TextureRect.new()
+	ic.texture = ptex
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
+	slot.add_child(ic)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+	var nm := Label.new()
+	nm.text = String(pd["name"])
+	nm.add_theme_font_override("font", font_b)
+	nm.add_theme_font_size_override("font_size", 15)
+	nm.add_theme_color_override("font_color", C_LEATHER_TXT)
+	col.add_child(nm)
+	var ef := Label.new()
+	ef.text = "10초 동안 최대 생명 %s%% 회복 · 가진 것 %d개" % [str(snappedf(float(pd["pct"]) * Game.potion_heal_mult(), 0.1)), Game.potions(kind)]
+	ef.add_theme_font_size_override("font_size", 11)
+	ef.add_theme_color_override("font_color", C_LEATHER_DIM)
+	col.add_child(ef)
+	var mr := HBoxContainer.new()
+	mr.add_theme_constant_override("separation", 8)
+	col.add_child(mr)
+	var rc: Dictionary = pd["recipe"]
+	for b: String in rc:
+		var need := int(rc[b]) * n
+		var have := Game.count_base(b)
+		var cell := HBoxContainer.new()
+		cell.add_theme_constant_override("separation", 2)
+		mr.add_child(cell)
+		var mt := Art.tex("icons/" + b)
+		if mt:
+			var mi := TextureRect.new()
+			mi.texture = mt
+			mi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			mi.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			mi.custom_minimum_size = Vector2(22, 22)
+			mi.tooltip_text = String(ItemDB.MATERIALS[b]["name"])
+			cell.add_child(mi)
+		var ml := Label.new()
+		ml.text = ("%d/%d" % [have, need]) if mt else ("%s %d/%d" % [String(ItemDB.MATERIALS[b]["name"]), have, need])
+		ml.tooltip_text = String(ItemDB.MATERIALS[b]["name"])
+		ml.mouse_filter = Control.MOUSE_FILTER_STOP
+		ml.add_theme_font_override("font", font_b)
+		ml.add_theme_font_size_override("font_size", 12)
+		ml.add_theme_color_override("font_color", C_PRICE if have >= need else C_PRICE_NO)
+		cell.add_child(ml)
+	# 오른쪽: 수량 − N + · 만들기
+	var rt := VBoxContainer.new()
+	rt.add_theme_constant_override("separation", 6)
+	rt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(rt)
+	var qr := HBoxContainer.new()
+	qr.add_theme_constant_override("separation", 4)
+	rt.add_child(qr)
+	var minus := _leather_btn("−", func() -> void:
+		_alc_n[kind] = maxi(1, n - 1)
+		show_alchemy(), 32.0, 30.0)
+	minus.disabled = n <= 1
+	qr.add_child(minus)
+	var ql := Label.new()
+	ql.text = str(n)
+	ql.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ql.custom_minimum_size = Vector2(30, 0)
+	ql.add_theme_font_override("font", font_b)
+	ql.add_theme_font_size_override("font_size", 16)
+	ql.add_theme_color_override("font_color", C_LEATHER_TXT)
+	qr.add_child(ql)
+	var plus := _leather_btn("+", func() -> void:
+		_alc_n[kind] = mini(maxi(1, mx), n + 1)
+		show_alchemy(), 32.0, 30.0)
+	plus.disabled = n >= mx
+	qr.add_child(plus)
+	var mk := _leather_btn("만들기", _alc_brew.bind(kind, n), 104.0, 34.0, true)
+	mk.disabled = mx < n or mx <= 0
+	rt.add_child(mk)
+	return box
+
+func _alc_brew(kind: String, n: int) -> void:
+	if Game.brew(kind, n):
+		main.sfx.play("potion")
+		add_log("%s %d개를 만들었습니다." % [String(Game.POTIONS[kind]["name"]), n], Color(0.55, 1.0, 0.6))
+		_alc_n[kind] = 1
+	else:
+		add_log("재료가 모자랍니다.", Color(1, 0.6, 0.5))
+	show_alchemy()

@@ -54,7 +54,7 @@ const SKILLS_VERSION := 2
 const SKILL_ORDER := ["oil", "herb", "bargain", "light", "swift", "reroll", "soul"]
 const SKILLS := {
 	"oil": {"name": "기름통", "desc": "랜턴 기름", "fmt": "+%s초", "vals": [15, 45, 90, 150, 240], "cost": [1, 2, 3, 3, 3]},
-	"herb": {"name": "약초 지식", "desc": "물약 회복량 (기본 45%)", "fmt": "+%s%%", "vals": [3, 8, 15, 24, 35], "cost": [1, 2, 3, 3, 3]},
+	"herb": {"name": "약초 지식", "desc": "물약 회복량 (곱하기)", "fmt": "+%s%%", "vals": [3, 8, 15, 24, 35], "cost": [1, 2, 3, 3, 3]},
 	"bargain": {"name": "흥정꾼", "desc": "상인에게 파는 값", "fmt": "+%s%%", "vals": [2, 5, 9, 14, 20], "cost": [1, 2, 3, 3, 3]},
 	"light": {"name": "밝은 랜턴", "desc": "내 둘레 빛 거리 (기본 7m)", "fmt": "+%sm", "vals": [0.2, 0.5, 1.0, 1.6, 2.4], "cost": [1, 2, 3, 3, 3]},
 	"swift": {"name": "날랜 걸음", "desc": "이동 속도", "fmt": "+%s%%", "vals": [2, 4, 7, 11, 15], "cost": [1, 2, 3, 3, 3]},
@@ -308,9 +308,9 @@ func inscribe(part: String, tier: int, idx: int) -> bool:
 	if in_raid() or lantern(part) < tier or inscribed(part, tier) == idx:
 		return false
 	var cost := ins_cost(part, tier)
-	if int(p["gold"]) < cost:
+	if gold() < cost:
 		return false
-	p["gold"] = int(p["gold"]) - cost
+	pay(cost)
 	if not p.has("inscribe"):
 		p["inscribe"] = {}
 	if not (p["inscribe"] as Dictionary).has(part):
@@ -451,7 +451,7 @@ func has_need(nd: Dictionary) -> bool:
 
 func can_craft(kind: String) -> bool:
 	var c: Dictionary = CRAFT[kind]
-	return not in_raid() and souls() >= int(c.get("souls", 0)) and soul_mid() >= int(c.get("mid", 0)) and count_base(String(c["mat"])) >= int(c["mat_n"]) and int(p["gold"]) >= int(c["gold"])
+	return not in_raid() and souls() >= int(c.get("souls", 0)) and soul_mid() >= int(c.get("mid", 0)) and count_base(String(c["mat"])) >= int(c["mat_n"]) and gold() >= int(c["gold"])
 
 ## 제련: 중형·대형 영혼 만들기 (만든 것은 숫자로 보관 → 잃지 않음)
 func craft(kind: String) -> bool:
@@ -461,7 +461,7 @@ func craft(kind: String) -> bool:
 	p["souls"] = souls() - int(c.get("souls", 0))
 	p["soul_mid"] = soul_mid() - int(c.get("mid", 0))
 	use_base(String(c["mat"]), int(c["mat_n"]))
-	p["gold"] = int(p["gold"]) - int(c["gold"])
+	pay(int(c["gold"]))
 	var key := "soul_mid" if kind == "mid" else "soul_big"
 	p[key] = int(p.get(key, 0)) + 1
 	save()
@@ -782,9 +782,6 @@ func go_deeper() -> Dictionary:
 	var d := depth() + 1
 	raid["depth"] = d
 	raid["souls"] = raid_souls() + SOUL_FLOOR * d   # 새 층 처음 도착
-	if tox() > 0:
-		message.emit("층을 내려오며 물약 중독이 정화되었습니다.", Color(0.6, 0.9, 1.0))
-	raid["pot_n"] = 0
 	var bonus := DEPTH_EXP * float(d)
 	raid["deep_exp"] = deep_exp() + bonus
 	add_oil(DEPTH_OIL)
@@ -849,13 +846,6 @@ func _roll_special(d: int) -> String:
 			return id
 	return "shop"
 
-## (옛) 미궁 안 상인 결제용 — 12-01부터 떠돌이 상인은 금고 골드를 씀
-func spend_raid_gold(n: int) -> bool:
-	if not in_raid() or int(raid.get("gold", 0)) < n:
-		return false
-	raid["gold"] = int(raid["gold"]) - n
-	changed.emit()
-	return true
 
 func perk(id: String) -> int:
 	if not in_raid():
@@ -956,9 +946,9 @@ func stash_cell_price() -> int:
 	return STASH_CELL_PRICE + STASH_CELL_STEP * int(p.get("stash_cells_up", 0))
 
 func buy_stash_cell() -> bool:
-	if stash_cells() >= STASH_MAX_CELLS or int(p["gold"]) < stash_cell_price():
+	if stash_cells() >= STASH_MAX_CELLS or gold() < stash_cell_price():
 		return false
-	p["gold"] = int(p["gold"]) - stash_cell_price()
+	pay(stash_cell_price())
 	p["stash_cells_up"] = int(p.get("stash_cells_up", 0)) + 1
 	save()
 	changed.emit()
@@ -992,6 +982,9 @@ func sell_all() -> int:
 func to_sell(uid: int, src: String) -> bool:
 	for o: Dictionary in _list(src):
 		if int(o["uid"]) == uid:
+			if ItemDB.is_gold(o):
+				message.emit("금화는 팔 수 없습니다.", Color(1, 0.6, 0.5))
+				return false
 			var sp := find_spot_rot(sell_items, o, SELL_DIMS)
 			if sp.x < 0:
 				message.emit("판매 칸이 가득 찼습니다. 먼저 판매하세요.", Color(1, 0.6, 0.5))
@@ -1142,6 +1135,8 @@ func find_spot_rot(list: Array, it: Dictionary, dims: Vector2i) -> Vector2i:
 
 ## 그 칸판에 놓을 수 있는 물건인가: 룬 판에는 룬만
 func accepts(src: String, it: Dictionary) -> bool:
+	if src == "sell" and ItemDB.is_gold(it):
+		return false   # 금화는 팔 수 없다 (12-04)
 	return ItemDB.is_rune(it) if src == "rune" else true
 
 func _place(src: String, it: Dictionary) -> bool:
@@ -1345,18 +1340,18 @@ func stash_up_price() -> int:
 	return 100 * (int(p.get("stash_up", 0)) + 1)
 
 func buy_bag_up() -> bool:
-	if int(p.get("bag_up", 0)) >= BAG_UP_MAX or int(p["gold"]) < bag_up_price():
+	if int(p.get("bag_up", 0)) >= BAG_UP_MAX or gold() < bag_up_price():
 		return false
-	p["gold"] = int(p["gold"]) - bag_up_price()
+	pay(bag_up_price())
 	p["bag_up"] = int(p.get("bag_up", 0)) + 1
 	save()
 	changed.emit()
 	return true
 
 func buy_stash_up() -> bool:
-	if int(p.get("stash_up", 0)) >= STASH_UP_MAX or int(p["gold"]) < stash_up_price():
+	if int(p.get("stash_up", 0)) >= STASH_UP_MAX or gold() < stash_up_price():
 		return false
-	p["gold"] = int(p["gold"]) - stash_up_price()
+	pay(stash_up_price())
 	p["stash_up"] = int(p.get("stash_up", 0)) + 1
 	save()
 	changed.emit()
@@ -1366,10 +1361,10 @@ func buy_stash_up() -> bool:
 func buy_starter(base: String) -> bool:
 	var it := ItemDB.make_starter(base, int(p.get("uid", 100)) + 1)
 	var price := int(ItemDB.STARTER[base]["price"])
-	if int(p["gold"]) < price or not has_room(it):
+	if gold() < price or not has_room(it):
 		return false
 	next_uid()
-	p["gold"] = int(p["gold"]) - price
+	pay(price)
 	_place("bag", it)
 	save()
 	changed.emit()
@@ -1377,10 +1372,10 @@ func buy_starter(base: String) -> bool:
 
 func buy_bag() -> bool:
 	var it := ItemDB.make("bag_starter", 0, 1, int(p.get("uid", 100)) + 1)
-	if int(p["gold"]) < BAG_PRICE or not has_room(it):
+	if gold() < BAG_PRICE or not has_room(it):
 		return false
 	next_uid()
-	p["gold"] = int(p["gold"]) - BAG_PRICE
+	pay(BAG_PRICE)
 	_place("bag", it)
 	save()
 	changed.emit()
@@ -1630,7 +1625,7 @@ func _migrate() -> void:
 		sfd.erase("gx")
 		sfd.erase("gy")
 		if not _place("stash", sfd) and not _place("bag", sfd):
-			p["gold"] = int(p.get("gold", 0)) + ItemDB.sell_price(sfd)
+			add_gold(ItemDB.sell_price(sfd))
 	# (12-02) 방어구 개편: 옛 갑옷·투구 → 새 방어구 (크기가 커졌으니 가방·창고에서는 자리를 다시 찾는다)
 	for slot0: String in ["helm", "armor"]:
 		if ItemDB.is_old_gear(eq0.get(slot0, {})):
@@ -1647,7 +1642,7 @@ func _migrate() -> void:
 			g3.erase("gy")
 			g3["rot"] = 0
 			if not _place(key3, g3) and not _place("stash" if key3 == "bag" else "bag", g3):
-				p["gold"] = int(p.get("gold", 0)) + ItemDB.sell_price(g3)
+				add_gold(ItemDB.sell_price(g3))
 	# (12-02) 무기의 영혼 → 장갑의 영혼 (단계 그대로)
 	if p.has("lantern") and (p["lantern"] as Dictionary).has("weapon"):
 		var lw: Dictionary = p["lantern"]
@@ -1723,7 +1718,16 @@ func _migrate() -> void:
 		for it: Dictionary in over:
 			(p["stash"] as Array).append(it)
 		for it: Dictionary in _repack("stash"):
-			p["gold"] = int(p["gold"]) + ItemDB.sell_price(it)
+			add_gold(ItemDB.sell_price(it))
+	# (12-04 팀장님) 금고 폐지: 옛 금고 골드는 창고 금화 묶음으로 (자리가 없으면 가방)
+	if p.has("gold"):
+		var old_g := int(p["gold"])
+		p.erase("gold")
+		add_gold(old_g)
+	# (12-04 이슈 #36) 물약 개편: 옛 생명 물약은 하급 치유 물약으로 1:1
+	if p.has("potions"):
+		p["pot_lo"] = int(p.get("pot_lo", 0)) + int(p["potions"])
+		p.erase("potions")
 
 # ───────── 출격(탈출형) ─────────
 ## 이번 출격에서 얻은 것. 살아서 탈출해야 내 것이 된다.
@@ -1732,6 +1736,7 @@ var raid := {"active": false}
 func start_raid(map_id: String, oil_sec: float) -> void:
 	oil_sec += skill_val("oil") + core_oil_at(core_lv())   # 랜턴 본체: 기름
 	rapid_ms = 0
+	stop_hot()
 	blood_ms = 0
 	blood_n = 0
 	raid = {"active": true, "map": map_id, "gold": 0, "exp": 0.0, "kills": 0, "elites": 0, "items": 0,
@@ -1749,10 +1754,9 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 func in_raid() -> bool:
 	return bool(raid.get("active", false))
 
-## 탈출 성공: 주운 골드를 금고에 넣는다. 가방 속 장비는 그대로 가져온다.
+## 탈출 성공: 가방 속 물건(금화 포함)은 그대로 가져온다.
 func finish_raid() -> Dictionary:
 	var r := raid.duplicate()
-	p["gold"] = int(p["gold"]) + int(raid.get("gold", 0))
 	var got_souls := int(raid.get("souls", 0))
 	if core_lv() >= CORE_SOUL_LV:
 		got_souls = int(roundf(float(got_souls) * 1.1))   # 랜턴 본체 6단계: 영혼 거두기
@@ -1788,7 +1792,7 @@ func die_in_raid(exp_penalty := true) -> Dictionary:
 	for w: Variant in (p["equip"] as Dictionary).values() + (p.get("runes", []) as Array):
 		if typeof(w) == TYPE_DICTIONARY and not ItemDB.is_soul(w):
 			lost_items += 1   # 이미 혼이던 것은 잃지 않는다
-	r["lost_potions"] = int(p["potions"])
+	r["lost_potions"] = potions_total()
 	r["lost_souls"] = int(raid.get("souls", 0))   # 이번 판 영혼은 전부 잃는다 (확정된 영혼·각인은 그대로)
 	# 경험치: 이번 출격에서 얻은 만큼 + 다음 레벨까지의 10% (레벨은 내려가지 않음)
 	var before := float(p["exp"])
@@ -1798,7 +1802,9 @@ func die_in_raid(exp_penalty := true) -> Dictionary:
 	# (12-02 15:30 팀장님) 떠나지 않는 혼: 혼이 된 장비·룬은 낀 자리에 그대로 남는다 (능력 꺼짐, 모르칸이 되살림)
 	var kept := _soulify_worn()
 	p["bag"] = []
-	p["potions"] = 0
+	p["pot_lo"] = 0
+	p["pot_hi"] = 0
+	stop_hot()
 	r["souls_kept"] = kept
 	r["lost_items"] = lost_items - kept.size()
 	_give_basic_gear()
@@ -1880,7 +1886,7 @@ func soul_restore(uid: int) -> bool:
 		return false
 	var soul: Dictionary = found["item"]
 	var cost := ItemDB.soul_cost(soul)
-	if int(p["gold"]) < cost:
+	if gold() < cost:
 		message.emit("골드가 모자랍니다. (혼 되살리기 %d골드)" % cost, Color(1, 0.6, 0.5))
 		return false
 	var back := ItemDB.soul_restored(soul)
@@ -1895,7 +1901,7 @@ func soul_restore(uid: int) -> bool:
 			if int(l[i]["uid"]) == uid:
 				l[i] = back
 				break
-	p["gold"] = int(p["gold"]) - cost
+	pay(cost)
 	p["hp"] = minf(float(p["hp"]), max_hp())
 	save()
 	changed.emit()
@@ -1905,9 +1911,9 @@ func soul_restore(uid: int) -> bool:
 func _give_basic_gear() -> void:
 	pass
 
-func raid_gold(n: int) -> void:
-	raid["gold"] = int(raid.get("gold", 0)) + int(roundf(float(n) * (1.0 + 0.01 * _equip_sum("gold") + 0.01 * perk_val("gold")) * reward_mult() * depth_gold() * risk_reward()))
-	changed.emit()
+## 미궁에서 주운 골드의 실제 금화 수 (보물 사냥꾼·출격 배율·층 배율)
+func raid_gold(n: int) -> int:
+	return int(roundf(float(n) * (1.0 + 0.01 * _equip_sum("gold") + 0.01 * perk_val("gold")) * reward_mult() * depth_gold() * risk_reward()))
 
 ## 착용 장비를 벗어 가방에 넣기
 func unequip(uid: int) -> void:
@@ -2034,6 +2040,8 @@ func sell_stash(uid: int) -> void:
 	var i := find_stash(uid)
 	if i < 0:
 		return
+	if ItemDB.is_gold(p["stash"][i]):
+		return   # 금화는 팔 수 없다
 	var st: Array = p["stash"]
 	var price := ItemDB.sell_price(st[i])
 	st.remove_at(i)
@@ -2047,8 +2055,8 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 	sell_items = []
 	p = {
 		"name": char_name, "hero": hero, "gender": 0, "hair": hair, "job": "검사", "stash": [], "skills": {}, "skills_v": SKILLS_VERSION, "bag_up": 0, "stash_up": 0, "stash_cells_up": 0,
-		"level": 1, "exp": 0.0, "hp": 100.0, "gold": 30,
-		"potions": 3, "scrolls": 1, "uid": 100,
+		"level": 1, "exp": 0.0, "hp": 100.0,
+		"pot_lo": 3, "pot_hi": 0, "scrolls": 1, "uid": 100,
 		"bag": [], "equip": {}, "runes": [], "best_floor": 0, "lantern": {}, "lantern_v": LANTERN_V, "souls": 0,
 	}
 	var eq: Dictionary = p["equip"]
@@ -2058,6 +2066,7 @@ func new_character(char_name: String, hero: String, hair := 0) -> void:
 	eq["gloves"] = ItemDB.make_starter("starter_gloves", next_uid())
 	eq["boots"] = ItemDB.make_starter("starter_boots", next_uid())
 	p["hp"] = max_hp()
+	give_gold(30, ["stash"])   # (12-04) 처음 돈 30골드 = 창고 금화 30
 	has_character = true
 	save()
 	changed.emit()
@@ -2221,7 +2230,7 @@ func hero_base() -> Dictionary:
 	return ItemDB.HERO_BASE.get(String(p.get("hero", "knight")), ItemDB.HERO_BASE["knight"])
 
 func max_hp() -> float:
-	return roundf((100.0 + _equip_sum("hp") + lantern_flat("helm")) * (1.0 + 0.01 * perk_val("vital") - (PACT_HP if perk("pact") > 0 else 0.0)) * tox_hp_mult())
+	return roundf((100.0 + _equip_sum("hp") + lantern_flat("helm")) * (1.0 + 0.01 * perk_val("vital") - (PACT_HP if perk("pact") > 0 else 0.0)))
 
 ## 영웅 기본 공격 (장비·룬 빼고)
 func base_atk() -> float:
@@ -2318,12 +2327,97 @@ func add_exp(n: float) -> void:
 		message.emit("메인 레벨 %d 달성! 능력 포인트 +1 (교관에게서 올릴 수 있습니다)" % level(), Color(0.55, 0.85, 1.0))
 	changed.emit()
 
+# ───────── 금화 (12-04 팀장님: 덕코프처럼 · 금고 없음) ─────────
+## 돈은 전부 가방·창고의 금화 물건이다. 미궁에서는 가방 금화만, 은신처에서는 창고+가방 금화를 쓴다.
+func _gold_srcs() -> Array:
+	return ["bag"] if in_raid() else ["stash", "bag"]
+
+## 한 칸판 속 어떤 물건의 개수 (겹친 묶음 포함)
+func count_in(src: String, base: String) -> int:
+	var n := 0
+	for it: Dictionary in _list(src):
+		if String(it.get("base", "")) == base:
+			n += ItemDB.count(it)
+	return n
+
+## 시험용: 금화를 n개로 맞춘다 (은신처는 창고, 미궁은 가방)
+func debug_set_gold(n: int) -> void:
+	for src: String in ["stash", "bag"]:
+		var lst := _list(src)
+		for it: Dictionary in lst.duplicate():
+			if ItemDB.is_gold(it):
+				lst.erase(it)
+	add_gold(n)
+
+## 지금 쓸 수 있는 금화
+func gold() -> int:
+	var n := 0
+	for src: String in _gold_srcs():
+		for it: Dictionary in _list(src):
+			if ItemDB.is_gold(it):
+				n += ItemDB.count(it)
+	return n
+
+## 금화 내기: 창고 먼저, 모자라면 가방 (미궁에서는 가방만). 모자라면 아무것도 안 내고 false
+func pay(n: int) -> bool:
+	if n <= 0:
+		return true
+	if gold() < n:
+		return false
+	for src: String in _gold_srcs():
+		var lst := _list(src)
+		for it: Dictionary in lst.duplicate():
+			if n <= 0:
+				break
+			if ItemDB.is_gold(it):
+				var c := ItemDB.count(it)
+				if c > n:
+					it["n"] = c - n
+					n = 0
+				else:
+					lst.erase(it)
+					n -= c
+	changed.emit()
+	return true
+
+## 금화 넣기: srcs 순서대로 같은 묶음에 채우고 빈칸에 새 묶음. 못 넣은 수를 돌려준다
+func give_gold(n: int, srcs: Array = []) -> int:
+	if srcs.is_empty():
+		srcs = _gold_srcs()
+	var left := n
+	for src: String in srcs:
+		while left > 0:
+			var it := ItemDB.make_gold(next_uid(), mini(left, ItemDB.GOLD_STACK))
+			var put := ItemDB.count(it)
+			if _place(src, it):
+				left -= put
+			else:
+				left -= put - int(it["n"])   # 일부는 묶음에 겹쳐 들어갔다
+				break
+	changed.emit()
+	return left
+
+## 번 돈 받기 (판 값 등). 자리가 없으면 마지막 금화 묶음에 한도를 넘겨서라도 얹는다 (돈이 사라지지 않게)
 func add_gold(n: int) -> void:
-	p["gold"] = int(p["gold"]) + n
+	if n <= 0:
+		return
+	var left := give_gold(n)
+	if left <= 0:
+		return
+	for src: String in _gold_srcs():
+		for it: Dictionary in _list(src):
+			if ItemDB.is_gold(it):
+				it["n"] = ItemDB.count(it) + left
+				changed.emit()
+				return
+	var g := ItemDB.make_gold(next_uid(), left)
+	g["gx"] = 0
+	g["gy"] = 0
+	_list("bag" if in_raid() else "stash").append(g)   # 정말 자리가 하나도 없을 때만 (겹쳐 보임)
 	changed.emit()
 
 func heal(n: float) -> void:
-	p["hp"] = minf(max_hp(), float(p["hp"]) + n * tox_heal_mult())
+	p["hp"] = minf(max_hp(), float(p["hp"]) + n)
 	changed.emit()
 
 func add_item(it: Dictionary) -> bool:
@@ -2514,62 +2608,113 @@ func sell(uid: int) -> void:
 	var i := find_bag(uid)
 	if i < 0:
 		return
+	if ItemDB.is_gold(p["bag"][i]):
+		return   # 금화는 팔 수 없다
 	var bag: Array = p["bag"]
 	var price := ItemDB.sell_price(bag[i])
 	bag.remove_at(i)
 	add_gold(price)
 	save()
 
-func buy_potion() -> bool:
-	if int(p["gold"]) < POTION_PRICE:
-		return false
-	p["gold"] = int(p["gold"]) - POTION_PRICE
-	p["potions"] = int(p["potions"]) + 1
-	changed.emit()
-	return true
-
 func buy_scroll() -> bool:
-	if int(p["gold"]) < SCROLL_PRICE:
+	if gold() < SCROLL_PRICE:
 		return false
-	p["gold"] = int(p["gold"]) - SCROLL_PRICE
+	pay(SCROLL_PRICE)
 	p["scrolls"] = int(p["scrolls"]) + 1
 	changed.emit()
 	return true
 
-# ───────── 물약 중독: 한 층에서 물약을 2개째부터 마시면 쌓인다. 층을 내려가면 정화된다 ─────────
-const POTION_CD := 60.0          # 물약 재사용 대기 (초)
-const TOX_HP := 0.95             # 중독 1단계마다 최대 생명 x0.95 (복리)
-const TOX_HEAL := 0.85           # 중독 1단계마다 받는 치유 x0.85 (복리)
+# ───────── 치유 물약 (12-04 이슈 #36): 하급·중급 · 10초 동안 나눠 회복 · 공용 대기 60초 · 중독 없음 ─────────
+const POTION_CD := 60.0          # 물약 재사용 대기 (초, 하급·중급 공용)
+const POTION_DUR := 10.0         # 회복이 나뉘어 들어가는 시간 (초)
+## 물약 2종. pct = 최대 생명 기준 총 회복 %, recipe = 연금술사 제작 재료
+const POTIONS := {
+	"lo": {"name": "하급 치유 물약", "key": "pot_lo", "pct": 15.0, "icon": "potion_lo", "recipe": {"blood_herb": 2, "life_moss": 1}},
+	"hi": {"name": "중급 치유 물약", "key": "pot_hi", "pct": 25.0, "icon": "potion_hi", "recipe": {"blood_herb": 3, "life_moss": 2, "beast_essence": 1}},
+}
+const POTION_ORDER := ["lo", "hi"]
 
-## 이번 층에서 마신 물약 수
-func potions_drunk() -> int:
-	return int(raid.get("pot_n", 0)) if in_raid() else 0
+## 지속 회복 (마시고 10초): 남은 초 · 초당 회복량. 맞아도 끊기지 않는다
+var hot_left := 0.0
+var hot_rate := 0.0
 
-## 물약 중독 단계 (2개째부터 1단계씩)
-func tox() -> int:
-	return maxi(0, potions_drunk() - 1)
+func potions(kind: String) -> int:
+	return int(p.get(String(POTIONS[kind]["key"]), 0))
 
-func tox_hp_mult() -> float:
-	return pow(TOX_HP, float(tox()))
+func add_potions(kind: String, n: int) -> void:
+	var k := String(POTIONS[kind]["key"])
+	p[k] = maxi(0, int(p.get(k, 0)) + n)
+	changed.emit()
 
-func tox_heal_mult() -> float:
-	return pow(TOX_HEAL, float(tox()))
+func potions_total() -> int:
+	return potions("lo") + potions("hi")
 
-## 층을 내려가거나 출격이 끝나면 중독이 풀린다
-func cleanse_tox() -> void:
-	if raid.has("pot_n"):
-		raid["pot_n"] = 0
-	p["hp"] = minf(float(p["hp"]), max_hp())
+## 물약 단추로 마실 종류 (고른 것이 떨어지면 남은 쪽)
+func potion_sel() -> String:
+	var k := String(p.get("pot_sel", "lo"))
+	if potions(k) <= 0:
+		for o: String in POTION_ORDER:
+			if potions(o) > 0:
+				return o
+	return k
 
-func use_potion() -> bool:
-	if int(p["potions"]) <= 0 or float(p["hp"]) >= max_hp():
+func cycle_potion_sel() -> void:
+	p["pot_sel"] = "hi" if potion_sel() == "lo" else "lo"
+	changed.emit()
+
+## 약초 지식(곱하기) · 갑옷 약초 각인 ×1.25
+func potion_heal_mult() -> float:
+	return (1.0 + 0.01 * skill_val("herb")) * (1.25 if ins_on("herb") else 1.0)
+
+## 이 물약 하나의 총 회복량
+func potion_heal(kind: String) -> float:
+	return max_hp() * 0.01 * float(POTIONS[kind]["pct"]) * potion_heal_mult()
+
+func use_potion(kind := "") -> bool:
+	if kind == "":
+		kind = potion_sel()
+	if potions(kind) <= 0 or float(p["hp"]) >= max_hp() or hot_left > 0.0:
 		return false
-	p["potions"] = int(p["potions"]) - 1
-	# 회복은 지금까지 쌓인 중독만큼 줄어든 채로 받고, 그다음 중독이 한 단계 쌓인다
-	heal(max_hp() * (0.45 + 0.01 * skill_val("herb")) * (1.25 if ins_on("herb") else 1.0))   # 약초 각인
-	if in_raid():
-		raid["pot_n"] = potions_drunk() + 1
-		if tox() > 0:
-			p["hp"] = minf(float(p["hp"]), max_hp())
-			message.emit("물약 중독 %d단계: 최대 생명 -%d%%, 받는 치유 -%d%% (층을 내려가면 풀립니다)" % [tox(), int(roundf((1.0 - tox_hp_mult()) * 100.0)), int(roundf((1.0 - tox_heal_mult()) * 100.0))], Color(0.75, 1.0, 0.55))
+	add_potions(kind, -1)
+	hot_left = POTION_DUR
+	hot_rate = potion_heal(kind) / POTION_DUR
+	return true
+
+## 매 프레임 (영웅): 지속 회복
+func hot_tick(delta: float) -> void:
+	if hot_left <= 0.0:
+		return
+	var dt := minf(delta, hot_left)
+	hot_left -= dt
+	heal(hot_rate * dt)
+
+func stop_hot() -> void:
+	hot_left = 0.0
+	hot_rate = 0.0
+
+## 연금술사: 이 물약을 n개 만들 재료가 있나 / 만들기 (창고 → 가방 순서로 재료를 씀)
+func can_brew(kind: String, n := 1) -> bool:
+	if in_raid() or n <= 0:
+		return false
+	var rc: Dictionary = POTIONS[kind]["recipe"]
+	for b: String in rc:
+		if count_base(b) < int(rc[b]) * n:
+			return false
+	return true
+
+func brew_max(kind: String) -> int:
+	var rc: Dictionary = POTIONS[kind]["recipe"]
+	var m := 999
+	for b: String in rc:
+		m = mini(m, count_base(b) / int(rc[b]))
+	return m
+
+func brew(kind: String, n := 1) -> bool:
+	if not can_brew(kind, n):
+		return false
+	var rc: Dictionary = POTIONS[kind]["recipe"]
+	for b: String in rc:
+		use_base(b, int(rc[b]) * n)
+	add_potions(kind, n)
+	save()
 	return true

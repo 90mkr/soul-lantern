@@ -476,9 +476,23 @@ static func make_orb(uid: int) -> Dictionary:
 const MATERIALS := {
 	"spirit_ash": {"name": "혼령의 재", "rarity": 0, "price": 4, "desc": "중형 영혼 제련 재료 (영혼 100 + 재 50)"},
 	"elite_core": {"name": "정예의 핵", "rarity": 1, "price": 12, "desc": "대형 영혼 제련 재료 (중형 영혼 3 + 핵 15)"},
+	# (12-04 이슈 #36) 물약 제작 재료 — 은신처 연금술사가 쓴다
+	"blood_herb": {"name": "혈빛 약초", "rarity": 0, "price": 2, "desc": "치유 물약 재료 (일반 몬스터·일반 상자)"},
+	"life_moss": {"name": "생명의 이끼", "rarity": 0, "price": 3, "desc": "치유 물약 재료 (일반 몬스터·일반 상자)"},
+	"beast_essence": {"name": "마물의 정수", "rarity": 1, "price": 10, "desc": "중급 치유 물약 재료 (정예·고급 이상 상자)"},
 }
+
+# ───────── 금화 (12-04 팀장님: 덕코프처럼 돈을 들고 다닌다 · 금고 없음) ─────────
+## 골드는 전부 금화 물건이다. 가방·창고 칸을 차지하고, 한 칸에 GOLD_STACK개까지 겹친다. 팔 수 없다.
+const GOLD_BASE := "gold_coin"
+const GOLD_STACK := 10000
+static func is_gold(it: Dictionary) -> bool:
+	return String(it.get("base", "")) == GOLD_BASE
+
+static func make_gold(uid: int, n: int) -> Dictionary:
+	return {"uid": uid, "base": GOLD_BASE, "name": "금화", "slot": "material", "rarity": 0, "ilvl": 1, "atk": 0.0, "def": 0.0, "hp": 0.0, "n": maxi(1, n)}
 ## 한 칸에 겹쳐 쌓을 수 있는 수 (제련 재료 20개 · 잡동사니 10개까지) — 12-02 23:17: 재료 5 → 20
-const STACK_MAX := {"spirit_ash": 20, "elite_core": 20, "junk_nail": 10, "junk_bone": 10, "junk_cloth": 10, "junk_shard": 10}
+const STACK_MAX := {"spirit_ash": 20, "elite_core": 20, "blood_herb": 20, "life_moss": 20, "beast_essence": 20, "gold_coin": GOLD_STACK, "junk_nail": 10, "junk_bone": 10, "junk_cloth": 10, "junk_shard": 10}
 static func stack_max(it: Dictionary) -> int:
 	return int(STACK_MAX.get(String(it.get("base", "")), 1))
 
@@ -551,7 +565,7 @@ const BASES := {
 const BAG_IDS := ["bag_pouch", "bag_satchel", "bag_raider"]
 
 const ICONS := {"sword_worn": "sword_worn", "sword_steel": "sword_steel", "shield_wood": "shield_wood", "shield_iron": "shield_iron", "armor_leather": "armor_leather", "armor_chain": "armor_leather", "helm_hood": "helm_iron", "helm_iron": "helm_iron", "bag_starter": "bag_pouch", "bag_pouch": "bag_pouch", "bag_satchel": "bag_satchel", "bag_raider": "bag_raider",
-	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_frost": "ring_frost", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
+	"gold_ring": "gold_ring", "rune_destroy": "rune_destroy", "soul_orb": "soul_orb", "spirit_ash": "spirit_ash", "elite_core": "elite_core", "gold_coin": "gold_coin", "blood_herb": "blood_herb", "life_moss": "life_moss", "beast_essence": "beast_essence", "ring_beast": "ring_beast", "ring_wind": "ring_wind", "ring_frost": "ring_frost", "ring_time": "ring_time", "ring_lamp": "ring_lamp", "rune_guard": "rune_guard", "rune_life": "rune_life", "rune_fortune": "rune_fortune", "gem_ruby": "gem_ruby", "gold_cup": "gold_cup", "gem_sapphire": "gem_sapphire", "gold_bar": "gold_bar", "gold_crown": "gold_crown", "junk_nail": "junk_nail", "junk_bone": "junk_bone", "junk_cloth": "junk_cloth", "junk_shard": "junk_shard"}
 
 ## 따로 그린 혼 그림이 있는지 (assets/icons/○○_soul.png)
 static func has_soul_icon(base_icon: String) -> bool:
@@ -614,6 +628,8 @@ static func stat_text(it: Dictionary) -> String:
 			if not sp.begins_with("크기") and not sp.begins_with("같은 룬"):
 				parts.append(sp)
 		return "능력 꺼짐  ·  모르칸의 「혼 되살리기」로 되돌리면 돌아옴: %s  (%d골드)" % ["  ".join(parts), soul_cost(it)]
+	if is_gold(it):
+		return "금화 %d개 (한 칸에 %d개까지) · 상인·모르칸에게 쓰는 돈. 쓰러지면 가방 속 금화는 잃습니다" % [count(it), stack_max(it)]
 	if is_orb(it):
 		return "희귀 재료 · 소울 랜턴 7단계부터 필요  (가방·창고에 있으면 모르칸이 씀)"
 	if MATERIALS.has(String(it.get("base", ""))):
@@ -663,6 +679,8 @@ static func stat_text(it: Dictionary) -> String:
 static func title(it: Dictionary) -> String:
 	if is_soul(it):
 		return "[혼] %s" % it["name"]
+	if is_gold(it):
+		return "금화 %d" % count(it)
 	if is_material(it):
 		return "[재료] %s" % it["name"]
 	if is_junk(it):
@@ -692,6 +710,8 @@ static func sell_price(it: Dictionary) -> int:
 	var ml := Engine.get_main_loop() as SceneTree
 	var g: Node = ml.root.get_node_or_null("Game") if ml else null
 	var k: float = g.call("sell_mult") if g else 1.0
+	if is_gold(it):
+		return 0   # 금화는 팔 수 없다
 	if is_starter(it) or is_soul(it):
 		return 1
 	return int(roundf(float(base_price(it)) * k))

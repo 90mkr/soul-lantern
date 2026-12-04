@@ -71,6 +71,8 @@ func _ready() -> void:
 		_lighttest()
 	elif OS.get_cmdline_user_args().has("--dusktest"):
 		_dusktest()
+	elif OS.get_cmdline_user_args().has("--potiontest"):
+		_potiontest()
 	elif OS.get_cmdline_user_args().has("--discardtest"):
 		_discardtest()
 	elif OS.get_cmdline_user_args().has("--perftest"):
@@ -1074,10 +1076,16 @@ func roll_chest(pos: Vector3, tier: int) -> Array:
 			Game.fill_loot(items0, ItemDB.random_junk(Game.next_uid()))
 		Game.message.emit("텅 빈 상자… 쓸 만한 건 없었습니다.", Color(0.75, 0.72, 0.68))
 		return items0
-	if randf() < [0.08, 0.15, 0.35][tier]:
-		Game.p["potions"] = int(Game.p["potions"]) + 1
-		Game.message.emit("상자에서 생명 물약을 챙겼습니다.", Color(1.0, 0.6, 0.6))
 	var items: Array = []
+	# (12-04 이슈 #36) 완제품 물약 대신 물약 재료: 혈빛 약초 30%(1~2개) · 생명의 이끼 18% · 마물의 정수 고급 15% / 희귀 30%
+	if randf() < 0.3:
+		var hb := ItemDB.make_mat("blood_herb", Game.next_uid())
+		hb["n"] = randi_range(1, 2)
+		Game.fill_loot(items, hb)
+	if randf() < 0.18:
+		Game.fill_loot(items, ItemDB.make_mat("life_moss", Game.next_uid()))
+	if randf() < [0.0, 0.15, 0.3][tier]:
+		Game.fill_loot(items, ItemDB.make_mat("beast_essence", Game.next_uid()))
 	# 장비: 일반 상자 1개 · 고급 1~2개 · 희귀 2~3개
 	var cnt: int = [1, randi_range(1, 2), randi_range(2, 3)][tier]
 	# 잡동사니: 일반 40% · 고급 30% · 희귀 20% (12-01 하향)
@@ -1539,8 +1547,8 @@ func on_monster_dead(m: Monster) -> void:
 		spawn_drop("item", m.position, 0, ItemDB.make_mat("elite_core", Game.next_uid()))
 		if randf() < minf(0.6, 0.12 * Game.depth_mult()):
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.6, Game.next_uid(), clampf(0.02 * Game.depth_mult(), 0.0, 0.1)))
-		if randf() < 0.3:
-			spawn_drop("potion", m.position, 1)
+		if randf() < 0.3:   # (12-04) 물약 30% → 마물의 정수 30%
+			spawn_drop("item", m.position, 0, ItemDB.make_mat("beast_essence", Game.next_uid()))
 		add_shake(0.35)
 		Game.message.emit("강철 거미가 멈춰 섰습니다.", Color(1.0, 0.8, 0.5))
 		return
@@ -1558,8 +1566,8 @@ func on_monster_dead(m: Monster) -> void:
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(maxi(m.level, zone.floor_no) + 1, 0.3, Game.next_uid(), clampf(0.01 * Game.depth_mult(), 0.0, 0.05)))
 		if randf() < 0.15:
 			spawn_drop("item", m.position, 0, ItemDB.random_junk(Game.next_uid()))
-		if randf() < 0.15:
-			spawn_drop("potion", m.position, 1)
+		if not m.no_soul and not m.respawn and randf() < 0.25:   # (12-04) 물약 15% → 마물의 정수 25%
+			spawn_drop("item", m.position, 0, ItemDB.make_mat("beast_essence", Game.next_uid()))
 		if randf() < minf(0.15, 0.04 * sqrt(Game.depth_mult()) * (1.0 + 0.01 * Game.perk_val("gold"))) * fk:
 			spawn_drop("item", m.position, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult()))
 		if not m.no_soul and not m.respawn and randf() < minf(0.2, 0.08 * sqrt(Game.depth_mult())):
@@ -1574,7 +1582,7 @@ func on_monster_dead(m: Monster) -> void:
 		# (12-01 하향) 장비 1/2개(고급 40%, 희귀 5/15% ×배율) · 물약 1 · 영혼 구슬 25% / 1개 · 정예의 핵 1/2 · 귀중품 50% / 1개
 		for i in (2 if m.mega else 1):
 			spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl + 1, 0.4, Game.next_uid(), clampf((0.15 if m.mega else 0.05) * Game.depth_mult(), 0.0, 0.5)))
-		spawn_drop("potion", m.position, 1)
+		spawn_drop("item", m.position, 0, ItemDB.make_mat("beast_essence", Game.next_uid()))   # (12-04) 물약 1 → 마물의 정수 1
 		if m.mega or randf() < minf(0.5, 0.25 * sqrt(Game.depth_mult())):
 			spawn_drop("item", m.position, 0, ItemDB.make_orb(Game.next_uid()))
 		for i in (2 if m.mega else 1):
@@ -1602,8 +1610,12 @@ func on_monster_dead(m: Monster) -> void:
 	var item_chance := minf(0.03, 0.004 * Game.depth_mult()) * fk   # 장비는 주로 상자에서
 	if randf() < item_chance:
 		spawn_drop("item", m.position, 0, ItemDB.random_drop(ilvl, clampf((0.1 if zone.is_dark else 0.05) * Game.depth_mult(), 0.0, 0.4), Game.next_uid()))
-	if randf() < 0.015:
-		spawn_drop("potion", m.position, 1)
+	# (12-04 이슈 #36) 물약 1.5% → 혈빛 약초 4% · 생명의 이끼 2.5%
+	if not m.no_soul and not m.respawn:
+		if randf() < 0.04:
+			spawn_drop("item", m.position, 0, ItemDB.make_mat("blood_herb", Game.next_uid()))
+		if randf() < 0.025:
+			spawn_drop("item", m.position, 0, ItemDB.make_mat("life_moss", Game.next_uid()))
 	if m.respawn:
 		respawns.append({"t": 40.0, "type": m.type_id, "level": m.level, "pos": m.home})
 
@@ -1615,8 +1627,9 @@ func open_rift(pos: Vector3) -> void:
 		spawn_drop("item", pos, 0, ItemDB.random_drop(zone.floor_no + 1, 0.3, Game.next_uid()))
 	if randf() < 0.5:
 		spawn_drop("item", pos, 0, ItemDB.random_junk(Game.next_uid()))
-	if randf() < 0.5:
-		spawn_drop("potion", pos, 1)
+	var hb := ItemDB.make_mat("blood_herb", Game.next_uid())   # (12-04) 물약 50% → 혈빛 약초 1~2개
+	hb["n"] = randi_range(1, 2)
+	spawn_drop("item", pos, 0, hb)
 	if randf() < 0.3:
 		spawn_drop("item", pos, 0, ItemDB.random_valuable(Game.next_uid(), Game.depth_mult() * 1.5))
 
@@ -1798,7 +1811,7 @@ func give_up() -> void:
 	goto_zone("village")
 	player.rebuild_visual()
 	Game.changed.emit()
-	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n" + _souls_kept_text(r.get("souls_kept", [])) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고 · 금고 골드" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
+	hud.show_dialog("출격 포기", "랜턴을 끄고 은신처로 돌아왔습니다.\n\n" + _souls_kept_text(r.get("souls_kept", [])) + "잃은 것\n· 장비와 가방 속 물건(금화 포함) %d개\n· 물약 %d개\n· 이번 판 영혼 %d\n· 이번 출격 경험치 전부 (포기라서 메인 경험치는 깎이지 않음)\n\n지킨 것: 창고(창고 금화 포함)" % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0))], [["확인", Callable()]])
 
 ## 죽거나 포기했을 때 랜턴에 남은 혼 안내 (없으면 빈 글)
 func _souls_kept_text(kept: Array) -> String:
@@ -1819,7 +1832,7 @@ func _revive() -> void:
 		var kept: Array = r.get("souls_kept", [])
 		for kn: String in kept:
 			Game.message.emit("%s이 랜턴에 남았습니다." % kn, ItemDB.SOUL_COLOR.lightened(0.2))
-		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n" + _souls_kept_text(kept) + "잃은 것\n· 장비와 가방 속 물건 %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고 · 금고 골드 · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
+		hud.show_dialog("출격 실패", "등불 신전에서 다시 눈을 떴습니다.\n\n" + _souls_kept_text(kept) + "잃은 것\n· 장비와 가방 속 물건(금화 포함) %d개\n· 물약 %d개\n· 이번 판 영혼 %d (새긴 각인과 확정된 영혼은 그대로)\n· 이번 출격 경험치 전부 + 메인 경험치 %d\n\n지킨 것: 창고(창고 금화 포함) · 부위 영혼\n잡화점에서 초심자 장비를 사 입고 다시 나가세요." % [int(r.get("lost_items", 0)), int(r.get("lost_potions", 0)), int(r.get("lost_souls", 0)), int(r.get("lost_exp", 0))], [["확인", Callable()]])
 
 func _on_run_level_up(lv: int) -> void:
 	if player:
@@ -2111,17 +2124,22 @@ func _process(delta: float) -> void:
 func _pickup(d: Drop) -> void:
 	match d.kind:
 		"gold":
-			if Game.in_raid():
-				Game.raid_gold(d.amount)
-			else:
-				Game.add_gold(d.amount)
+			# (12-04) 금화는 가방에 들어간다. 자리가 없으면 남은 만큼 바닥에 둔다
+			var g := Game.raid_gold(d.amount) if Game.in_raid() and not d.hold_scaled else d.amount
+			var left := Game.give_gold(g, ["bag"])
+			if left >= g:
+				if Time.get_ticks_msec() - full_msg_ms > 2500:
+					full_msg_ms = Time.get_ticks_msec()
+					Game.message.emit("가방에 금화를 넣을 자리가 없습니다.", Color(1, 0.6, 0.5))
+				d.amount = left
+				d.hold_scaled = true
+				return
 			sfx.play("coin", -5.0)
-			add_floater(d.position + Vector3(0, 0.8, 0), "+%d 골드" % d.amount, Color(1.0, 0.85, 0.35), false)
-		"potion":
-			Game.p["potions"] = int(Game.p["potions"]) + 1
-			sfx.play("pickup_potion", -3.0)
-			Game.changed.emit()
-			add_floater(d.position + Vector3(0, 0.8, 0), "생명 물약", Color(1.0, 0.5, 0.5), false)
+			add_floater(d.position + Vector3(0, 0.8, 0), "+%d 금화" % (g - left), Color(1.0, 0.85, 0.35), false)
+			if left > 0:
+				d.amount = left
+				d.hold_scaled = true
+				return
 		"item":
 			var it: Dictionary = d.item
 			var eq: Dictionary = Game.p["equip"]
@@ -2421,6 +2439,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_D: player.intent["awaken"] = true
 		KEY_1: player.intent["potion"] = true
 		KEY_SPACE: player.intent["roll"] = true   # (12-04 팀장님) 구르기
+		KEY_2: Game.cycle_potion_sel()   # (12-04) 하급·중급 바꾸기
 		KEY_F: hud.do_interact()
 		KEY_S:
 			move_path.clear()
@@ -2509,7 +2528,7 @@ func _updtest() -> void:
 					vv += ItemDB.sell_price(it)
 		print("T risk ", Game.raid["risk_name"], " x", Game.risk(), " power=", snappedf(Game.depth_power(), 0.01), " ", _mon_stats(), " tier ", _tier_stats(dz), " chest_valuables=", vc, "/300 avg_value=", vv / maxi(1, vc), " lurkers=", dz.lurker_count)
 		Game.raid["gold"] = 0
-		Game.p["potions"] = 3
+		Game.p["pot_lo"] = 3
 		extract()
 		hud.close_modal()
 	Game.p["risk_i"] = 0
@@ -2528,7 +2547,7 @@ func _updtest() -> void:
 		await _wait(0.2)
 	await _shot("u3_bag_valuables")
 	hud.close_modal()
-	var g0 := int(Game.p["gold"])
+	var g0 := Game.gold()
 	var expect := 0
 	hud._shop_sell_open()
 	for vb2: Dictionary in (Game.p["bag"] as Array).duplicate():
@@ -2537,7 +2556,7 @@ func _updtest() -> void:
 	await _wait(0.2)
 	await _shot("u4_sell_valuables")
 	hud._sell_all()
-	print("T valuables cannot_equip=", eqok, " sold +", int(Game.p["gold"]) - g0, " expect=", expect, " bag=", (Game.p["bag"] as Array).size())
+	print("T valuables cannot_equip=", eqok, " sold +", Game.gold() - g0, " expect=", expect, " bag=", (Game.p["bag"] as Array).size())
 	hud.close_modal()
 	# ── 출격: 시야·잠복꾼·추적자·능력 선택창
 	start_raid("dungeon")
@@ -2894,10 +2913,10 @@ func _depthtest() -> void:
 		print("T special ", kind, " title=", zone.title, " calm=", zone.calm, " depth=", Game.depth(), " interact=", zone.interactables.size())
 		match kind:
 			"shop":
-				var gsave := int(Game.p["gold"])
-				Game.p["gold"] = 2000
+				var gsave := Game.gold()
+				Game.debug_set_gold(2000)
 				var oilb := float(Game.raid["oil"])
-				var pot := int(Game.p["potions"])
+				var pot := Game.potions_total()
 				var bagn := (Game.p["bag"] as Array).size()
 				hud.show_deep_shop(sz)
 				await _wait(0.3)
@@ -2910,8 +2929,8 @@ func _depthtest() -> void:
 				await _wait(0.3)
 				await _shot("d4_shop_bought")
 				hud.close_modal()
-				print("T shop results=", res, " oil+", float(Game.raid["oil"]) - oilb, " potions+", int(Game.p["potions"]) - pot, " bag+", (Game.p["bag"] as Array).size() - bagn, " gold_left=", Game.p["gold"], " reroll=", Game.raid["reroll"])
-				Game.p["gold"] = 0
+				print("T shop results=", res, " oil+", float(Game.raid["oil"]) - oilb, " potions+", Game.potions_total() - pot, " bag+", (Game.p["bag"] as Array).size() - bagn, " gold_left=", Game.gold(), " reroll=", Game.raid["reroll"])
+				Game.debug_set_gold(0)
 				print("T shop no-gold -> ", sz.buy(1))
 				# 떠돌이 상인에게 팔기: 가방만, 판 돈은 금고로 (죽어도 남음)
 				Game.p["bag"].append(ItemDB.random_valuable(Game.next_uid(), 1.0))
@@ -2923,12 +2942,12 @@ func _depthtest() -> void:
 				var sold := Game.sell_total()
 				hud._sell_all()
 				hud.close_modal()
-				var g_after := int(Game.p["gold"])
+				var g_after := Game.gold()
 				var rsave := Game.raid.duplicate(true)
 				Game.die_in_raid()
 				Game.raid = rsave
-				print("T deep sell sold=", sold, " gold=", g_after, " gold_after_death=", int(Game.p["gold"]), " kept=", int(Game.p["gold"]) == g_after and sold > 0)
-				Game.p["gold"] = gsave
+				print("T deep sell sold=", sold, " gold=", g_after, " gold_after_death=", Game.gold(), " kept=", Game.gold() == g_after and sold > 0)
+				Game.debug_set_gold(gsave)
 				for sb: Dictionary in (Game.p["bag"] as Array).duplicate():
 					if (Game.p["bag"] as Array).size() > st0["bag"]:
 						Game.discard(int(sb["uid"]))
@@ -2987,7 +3006,7 @@ func _depthtest() -> void:
 	var k0 := int(Game.raid["kills"])
 	var hp_a := float(Game.p["hp"])
 	await _wait(8.0)
-	print("T d2 fight kills+", int(Game.raid["kills"]) - k0, " hp ", hp_a, "->", Game.p["hp"], " dead=", player.dead, " pots=", Game.p["potions"])
+	print("T d2 fight kills+", int(Game.raid["kills"]) - k0, " hp ", hp_a, "->", Game.p["hp"], " dead=", player.dead, " pots=", Game.potions_total())
 	await _shot("d5b_floor2_fight")
 	test_auto = false
 	player.invuln = 99.0
@@ -3057,7 +3076,7 @@ func _autotest() -> void:
 	Game.add_item(ItemDB.make_rune("rune_deung", 0, Game.next_uid()))
 	Game.add_item(ItemDB.make_gear("helm", 1, 1, Game.next_uid()))
 	hud._shop_sell_open()
-	var g0 := int(Game.p["gold"])
+	var g0 := Game.gold()
 	for sb: Dictionary in (Game.p["bag"] as Array).duplicate():
 		hud._quick(int(sb["uid"]), "bag")
 	await _wait(0.3)
@@ -3066,13 +3085,13 @@ func _autotest() -> void:
 	hud._quick(keep, "sell")
 	var tot := Game.sell_total()
 	hud._sell_all()
-	print("T sell-all gold+", int(Game.p["gold"]) - g0, " expect=", tot, " sell_left=", Game.sell_items.size(), " bag=", (Game.p["bag"] as Array).size())
+	print("T sell-all gold+", Game.gold() - g0, " expect=", tot, " sell_left=", Game.sell_items.size(), " bag=", (Game.p["bag"] as Array).size())
 	Game.to_sell(keep, "bag")
 	hud.close_modal()
 	print("T sell-close returns sell_left=", Game.sell_items.size(), " bag=", (Game.p["bag"] as Array).size())
 	for sb2: Dictionary in (Game.p["bag"] as Array).duplicate():
 		Game.discard(int(sb2["uid"]))
-	Game.p["gold"] = 400
+	Game.debug_set_gold(400)
 	Game.buy_bag()
 	hud.show_inventory()
 	await _wait(0.3)
@@ -3279,7 +3298,7 @@ func _autotest() -> void:
 	player.take_damage(99999.0, null, false)
 	await _wait(3.5)
 	await _shot("12_dead")
-	print("AUTOTEST DONE lv=", Game.level(), " gold=", Game.p["gold"], " bag=", (Game.p["bag"] as Array).size())
+	print("AUTOTEST DONE lv=", Game.level(), " gold=", Game.gold(), " bag=", (Game.p["bag"] as Array).size())
 	get_tree().quit()
 
 
@@ -3370,7 +3389,7 @@ func _scene_census() -> void:
 	print("P player_light shadow=", player.light.shadow_enabled if player.light else null, " msaa=", sv.msaa_3d)
 
 
-# ───────── 점검: 물약 대기·중독, 벽 너머 공격, 황혼의 안개 ─────────
+# ───────── 점검: 벽 너머 공격, 황혼의 안개 (물약은 --potiontest) ─────────
 func _dusktest() -> void:
 	await _wait(0.5)
 	if not Game.has_character:
@@ -3382,24 +3401,6 @@ func _dusktest() -> void:
 	start_raid("dungeon")
 	hud.close_modal()
 	await _wait(0.5)
-	# ── 물약
-	Game.p["potions"] = 6
-	var mh0 := Game.max_hp()
-	var heals: Array = []
-	for i in 4:
-		Game.p["hp"] = 10.0
-		player.potion_cd = 0.0
-		player.intent["potion"] = true
-		await _wait(0.1)
-		heals.append(int(float(Game.p["hp"]) - 10.0))
-	print("T potion cd=", player.potion_cd, " tox=", Game.tox(), " maxhp ", mh0, "->", Game.max_hp(), " heals=", heals, " heal_mult=%.3f" % Game.tox_heal_mult())
-	player.intent["potion"] = true
-	var before := int(Game.p["potions"])
-	await _wait(0.1)
-	print("T potion blocked-by-cd=", int(Game.p["potions"]) == before)
-	await _shot("x1_tox")
-	Game.go_deeper()
-	print("T potion after-descend tox=", Game.tox(), " maxhp=", Game.max_hp())
 	# ── 벽 너머 공격: 벽 바로 뒤에 해골을 세워 둔다
 	Game.raid["mods"] = ["dusk"]
 	goto_zone("dungeon", floor_level())
@@ -3761,7 +3762,7 @@ func _lanterntest() -> void:
 	await _wait(0.4)
 	await _shot("k1_morkan")
 	Game.p["souls"] = 500
-	Game.p["gold"] = 20000
+	Game.debug_set_gold(20000)
 	hud.show_lantern()
 	await _wait(0.5)
 	await _shot("k2_lantern")
@@ -3780,9 +3781,9 @@ func _lanterntest() -> void:
 	var c_fail := Game.craft("mid")
 	for k in 3:
 		Game._place("stash", ItemDB.make_mat("spirit_ash", Game.next_uid()))
-	var g0 := int(Game.p["gold"])
+	var g0 := Game.gold()
 	var c_ok := Game.craft("mid")
-	print("T craft mid no-ash=", c_fail, " ok=", c_ok, " mid=", Game.soul_mid(), " souls=", Game.souls(), " gold-", g0 - int(Game.p["gold"]), " ash_left=", Game.count_base("spirit_ash"))
+	print("T craft mid no-ash=", c_fail, " ok=", c_ok, " mid=", Game.soul_mid(), " souls=", Game.souls(), " gold-", g0 - Game.gold(), " ash_left=", Game.count_base("spirit_ash"))
 	var up4 := Game.lantern_up("gloves")
 	print("T lv4 without mid=", no_mid, " with mid=", up4, " lv=", Game.lantern("gloves"), " mid=", Game.soul_mid())
 	Game.p["lantern"]["gloves"] = 6
@@ -3879,9 +3880,9 @@ func _lanterntest() -> void:
 	await _wait(0.3)
 	await _shot("k7_sell")
 	var vt := Game.valuables_total()
-	var gs0 := int(Game.p["gold"])
+	var gs0 := Game.gold()
 	hud._sell_valuables()
-	print("T sell valuables total=", vt, " gold+", int(Game.p["gold"]) - gs0, " left=", Game.valuables_total())
+	print("T sell valuables total=", vt, " gold+", Game.gold() - gs0, " left=", Game.valuables_total())
 	# 잡동사니 일괄 판매: 귀중품과 따로
 	for i in 13:
 		Game.fill_loot(Game.p["stash"], ItemDB.random_junk(Game.next_uid()))
@@ -3891,9 +3892,9 @@ func _lanterntest() -> void:
 	hud._shop_sell_open()
 	await _wait(0.3)
 	await _shot("u_sell_junk")
-	var gj0 := int(Game.p["gold"])
+	var gj0 := Game.gold()
 	hud._sell_junk()
-	print("T sell junk total=", jt, " gold+", int(Game.p["gold"]) - gj0, " junk_left=", Game.valuables_total(true), " valuables_kept=", Game.valuables_total() == vt2 and vt2 > 0)
+	print("T sell junk total=", jt, " gold+", Game.gold() - gj0, " junk_left=", Game.valuables_total(true), " valuables_kept=", Game.valuables_total() == vt2 and vt2 > 0)
 	hud.close_modal()
 	# 머리 위 생명바
 	Game.p["hp"] = Game.max_hp() * 0.6
@@ -4228,11 +4229,11 @@ func _geartest() -> void:
 		names.append("%s(%d)%s" % [String(it["name"]), int(it["rarity"]), str(ItemDB.size(it))])
 	print("T migrate safe_keys=", Game.p.has("safe"), Game.p.has("safe2"), " helm=", Game.p["equip"]["helm"]["name"], " lantern=", Game.p["lantern"], " skills=", Game.p["skills"], " pts=", Game.skill_points(), " items=", names)
 	# 초심자 장비 사기
-	Game.p["gold"] = 200
+	Game.debug_set_gold(200)
 	var bought := []
 	for sb: String in ItemDB.STARTER_ORDER:
 		bought.append(Game.buy_starter(sb))
-	print("T buy starter=", bought, " gold=", Game.p["gold"], " sell=", ItemDB.sell_price(ItemDB.make_starter("starter_armor", 1)))
+	print("T buy starter=", bought, " gold=", Game.gold(), " sell=", ItemDB.sell_price(ItemDB.make_starter("starter_armor", 1)))
 	# 다 껴 보기
 	Game.p["equip"] = {}
 	for sl2: String in ItemDB.GEAR_SLOTS:
@@ -4471,7 +4472,7 @@ func _soultest() -> void:
 	var r3 := Game.die_in_raid()
 	print("T died again: kept new=", (r3["souls_kept"] as Array).size(), " souls still=", Game.soul_items().size(), " lost_items=", r3["lost_items"])
 	# 새 장갑을 끼면 혼은 가방으로
-	Game.p["gold"] = 50
+	Game.debug_set_gold(50)
 	var g2 := ItemDB.make_gear("gloves", 0, 1, Game.next_uid())
 	Game._place("bag", g2)
 	Game.equip(int(g2["uid"]))
@@ -4499,14 +4500,14 @@ func _soultest() -> void:
 	var hs: Dictionary = eqd["helm"]
 	var want: Dictionary = ItemDB.soul_of(hs)
 	var poor := Game.soul_restore(int(hs["uid"]))
-	Game.p["gold"] = 1000
+	Game.debug_set_gold(1000)
 	var ok := Game.soul_restore(int(hs["uid"]))
 	var now: Dictionary = Game.p["equip"]["helm"]
-	print("T restore poor=", poor, " ok=", ok, " helm=", now["name"], " ", now["def"], "/", now["hp"], " == ", want["def"], "/", want["hp"], " gold=", Game.p["gold"], " souls left=", Game.soul_items().size())
+	print("T restore poor=", poor, " ok=", ok, " helm=", now["name"], " ", now["def"], "/", now["hp"], " == ", want["def"], "/", want["hp"], " gold=", Game.gold(), " souls left=", Game.soul_items().size())
 	var rs: Dictionary = rn[1]
 	var ok2 := Game.soul_restore(int(rs["uid"]))
 	var rb: Dictionary = (Game.p["runes"] as Array)[1]
-	print("T rune restore ok=", ok2, " name=", rb["name"], " opts=", rb.get("opts"), " == ", ItemDB.soul_of(rs).get("opts"), " pos=", [int(rb["gx"]), int(rb["gy"])], " gold=", Game.p["gold"])
+	print("T rune restore ok=", ok2, " name=", rb["name"], " opts=", rb.get("opts"), " == ", ItemDB.soul_of(rs).get("opts"), " pos=", [int(rb["gx"]), int(rb["gy"])], " gold=", Game.gold())
 	var bs: Dictionary = {}
 	for x: Dictionary in Game.p["bag"]:
 		if ItemDB.is_soul(x): bs = x
@@ -4619,7 +4620,7 @@ func _lantern2test() -> void:
 	Game.p["souls"] = 20000
 	Game.p["soul_mid"] = 40
 	Game.p["soul_big"] = 60
-	Game.p["gold"] = 5000
+	Game.debug_set_gold(5000)
 	for k in 30:
 		Game._place("stash", ItemDB.make_orb(Game.next_uid()))
 	var a0 := Game.atk()
@@ -4635,10 +4636,10 @@ func _lantern2test() -> void:
 	print("T core lv=", Game.core_lv(), " text=", Game.core_text(Game.core_lv()), " orbs_left=", Game.orbs(), " big_left=", Game.soul_big())
 	var ok1 := Game.inscribe("gloves", 5, 1)
 	var ok2 := Game.inscribe("gloves", 10, 0)
-	var g0 := int(Game.p["gold"])
+	var g0 := Game.gold()
 	var ok3 := Game.inscribe("gloves", 5, 0)
 	var nok := Game.inscribe("helm", 5, 0)
-	print("T inscribe ", ok1, ok2, ok3, " helm(no)=", nok, " swap gold -", g0 - int(Game.p["gold"]), " rapid=", Game.ins_on("rapid"), " prey=", Game.ins_on("prey"), " execute=", Game.ins_on("execute"), " pending armor=", Game.ins_pending("armor"))
+	print("T inscribe ", ok1, ok2, ok3, " helm(no)=", nok, " swap gold -", g0 - Game.gold(), " rapid=", Game.ins_on("rapid"), " prey=", Game.ins_on("prey"), " execute=", Game.ins_on("execute"), " pending armor=", Game.ins_pending("armor"))
 	# 실패: 구슬은 돌려받는다
 	Game.lantern_sure = false
 	var fails := 0
@@ -4714,7 +4715,7 @@ func _lanternuitest() -> void:
 	Game.p["souls"] = 460
 	Game.p["soul_mid"] = 2
 	Game.p["soul_big"] = 1
-	Game.p["gold"] = 1280
+	Game.debug_set_gold(1280)
 	Game._place("stash", ItemDB.make_orb(Game.next_uid()))
 	for k in 4:
 		Game._place("stash", ItemDB.make_mat("spirit_ash", Game.next_uid()))
@@ -4775,11 +4776,11 @@ func _lanternuitest() -> void:
 	await _shot("u6_helm_up")
 	# 6) 제련 단추 (중형 영혼: 영혼 100 + 혼령의 재 3 + 50골드)
 	var cb := _find_btn(hud.modal, "중형 영혼 제련")
-	var g0 := int(Game.p["gold"])
+	var g0 := Game.gold()
 	if cb != null:
 		print("T craft mid enabled=", not cb.disabled)
 		await _stash_click(cb.get_global_rect().get_center())
-	print("T craft mid ", mid0 - 1, "->", Game.soul_mid(), " gold -", g0 - int(Game.p["gold"]), " ash left=", Game.count_base("spirit_ash"))
+	print("T craft mid ", mid0 - 1, "->", Game.soul_mid(), " gold -", g0 - Game.gold(), " ash left=", Game.count_base("spirit_ash"))
 	# 7) 혼 되살리기: 갑옷·반지를 혼으로 만들어 놓고 목록 → 하나 되살리기
 	Game.p["equip"]["armor"] = ItemDB.make_soul(Game.p["equip"]["armor"], Game.next_uid())
 	Game.p["equip"]["ring"] = ItemDB.make_soul(Game.p["equip"]["ring"], Game.next_uid())
@@ -5176,7 +5177,7 @@ func _invbtest() -> void:
 	Game._place("bag", ItemDB.make_gear("boots", 1, 4, Game.next_uid()))
 	Game._place("bag", sel_it)
 	Game._place("bag", ItemDB.make_gear("gloves", 2, 5, Game.next_uid()))
-	Game.p["gold"] = 1280
+	Game.debug_set_gold(1280)
 	hud.show_inventory()
 	await _wait(0.4)
 	await _shot("v0_bag_only")
@@ -5282,44 +5283,44 @@ func _selltest() -> void:
 		Game.add_item(it)
 	hud._shop_sell_open()
 	await _wait(0.4)
-	var g0 := int(Game.p["gold"])
+	var g0 := Game.gold()
 	print("T needs_ask common=", hud._sell_needs_ask(common), " rare=", hud._sell_needs_ask(rare), " good=", hud._sell_needs_ask(good), " junk=", hud._sell_needs_ask(junk))
 	# 일반: 바로 팔림
 	hud._select_item(int(common["uid"]), "bag")
 	hud._sell_one(hud._sell_sel)
 	await _wait(0.2)
-	print("T common sold_now=", int(Game.p["gold"]) > g0, " box=", is_instance_valid(hud._discard_box))
+	print("T common sold_now=", Game.gold() > g0, " box=", is_instance_valid(hud._discard_box))
 	# 희귀: 묻고 → 그만둔다 → 그대로
-	g0 = int(Game.p["gold"])
+	g0 = Game.gold()
 	hud._select_item(int(rare["uid"]), "bag")
 	hud._sell_one(hud._sell_sel)
 	await _wait(0.3)
-	print("T rare ask box=", is_instance_valid(hud._discard_box), " gold_same=", int(Game.p["gold"]) == g0)
+	print("T rare ask box=", is_instance_valid(hud._discard_box), " gold_same=", Game.gold() == g0)
 	await _shot("sell_ask")
 	await _click_box_btn(1)
-	print("T rare cancel box_gone=", not is_instance_valid(hud._discard_box), " gold_same=", int(Game.p["gold"]) == g0, " bag=", (Game.p["bag"] as Array).size())
+	print("T rare cancel box_gone=", not is_instance_valid(hud._discard_box), " gold_same=", Game.gold() == g0, " bag=", (Game.p["bag"] as Array).size())
 	# 희귀: 묻고 → 판매한다
 	hud._select_item(int(rare["uid"]), "bag")
 	hud._sell_one(hud._sell_sel)
 	await _wait(0.3)
 	await _click_box_btn(0)
-	print("T rare confirm box_gone=", not is_instance_valid(hud._discard_box), " gold_up=", int(Game.p["gold"]) > g0, " bag=", (Game.p["bag"] as Array).size())
+	print("T rare confirm box_gone=", not is_instance_valid(hud._discard_box), " gold_up=", Game.gold() > g0, " bag=", (Game.p["bag"] as Array).size())
 	# 모두 판매: 고급이 섞이면 한 번 묻는다 / 잡동사니만이면 바로
-	g0 = int(Game.p["gold"])
+	g0 = Game.gold()
 	Game.to_sell(int(junk["uid"]), "bag")
 	hud._sell_all()
 	await _wait(0.2)
-	print("T sell_all junk only now=", int(Game.p["gold"]) > g0, " box=", is_instance_valid(hud._discard_box))
-	g0 = int(Game.p["gold"])
+	print("T sell_all junk only now=", Game.gold() > g0, " box=", is_instance_valid(hud._discard_box))
+	g0 = Game.gold()
 	Game.to_sell(int(good["uid"]), "bag")
 	hud._show_inv()
 	await _wait(0.2)
 	hud._sell_all()
 	await _wait(0.3)
-	print("T sell_all good ask box=", is_instance_valid(hud._discard_box), " gold_same=", int(Game.p["gold"]) == g0)
+	print("T sell_all good ask box=", is_instance_valid(hud._discard_box), " gold_same=", Game.gold() == g0)
 	await _shot("sell_all_ask")
 	await _click_box_btn(0)
-	print("T sell_all confirm gold_up=", int(Game.p["gold"]) > g0, " left=", Game.sell_items.size())
+	print("T sell_all confirm gold_up=", Game.gold() > g0, " left=", Game.sell_items.size())
 	get_tree().quit()
 
 
@@ -5361,7 +5362,7 @@ func _dbg2test() -> void:
 			dis += 1
 	print("T home disabled=", dis)
 	# 시험방 들어가기: 들어가기 전 상태 기억
-	var g0 := int(Game.p["gold"])
+	var g0 := Game.gold()
 	var lv0: int = Game.level()
 	var bag0 := (Game.p["bag"] as Array).size()
 	print("T enter=", _panel_press("시험방 들어가기"))
@@ -5446,7 +5447,7 @@ func _dbg2test() -> void:
 	await _wait(0.5)
 	dbg_exit_test()
 	await _wait(0.5)
-	print("T exit zone=", zone.zone_id, " raid=", Game.in_raid(), " test=", Game.debug_test, " gold_same=", int(Game.p["gold"]) == g0, " lv_same=", Game.level() == lv0, " bag_same=", (Game.p["bag"] as Array).size() == bag0)
+	print("T exit zone=", zone.zone_id, " raid=", Game.in_raid(), " test=", Game.debug_test, " gold_same=", Game.gold() == g0, " lv_same=", Game.level() == lv0, " bag_same=", (Game.p["bag"] as Array).size() == bag0)
 	await _shot("p3_back")
 	# 진짜 미궁에서도 패널이 돈다
 	start_raid("dungeon")
@@ -5877,7 +5878,7 @@ func _shopchesttest() -> void:
 	Game._place("bag", ItemDB.make_gear("boots", 1, 4, Game.next_uid()))
 	Game._place("bag", ItemDB.make_rune("rune_yeong", 2, Game.next_uid()))
 	Game._place("bag", ItemDB.random_junk(Game.next_uid()))
-	Game.p["gold"] = 1280
+	Game.debug_set_gold(1280)
 	hud.show_shop()
 	await _wait(0.5)
 	await _shot("s1_shop")
@@ -5953,10 +5954,10 @@ func _bagcelltest() -> void:
 	(Game.p["bag"] as Array).clear()
 	print("T none total=", Game.cells_total("bag"), " rows=", Game.bag_rows(), " blocked=", Game.bag_blocked(), " open=", _open_cells("bag"))
 	# ④ 잡화점: 초심자의 허리 주머니 50골드 · 2칸 · 되팔면 1골드
-	Game.p["gold"] = 500
+	Game.debug_set_gold(500)
 	var ok := Game.buy_bag()
 	var sb: Dictionary = (Game.p["bag"] as Array)[0]
-	print("T buy ok=", ok, " name=", sb["name"], " cells=", ItemDB.bag_cells(sb), " gold_left=", Game.p["gold"], " sell=", ItemDB.sell_price(sb), " stat=", ItemDB.stat_text(sb))
+	print("T buy ok=", ok, " name=", sb["name"], " cells=", ItemDB.bag_cells(sb), " gold_left=", Game.gold(), " sell=", ItemDB.sell_price(sb), " stat=", ItemDB.stat_text(sb))
 	hud.show_shop()
 	await _wait(0.5)
 	await _shot("b1_shop")
@@ -6457,12 +6458,12 @@ func _gatetest() -> void:
 	var eq: Dictionary = Game.p["equip"]
 	print("T start equip=", eq.keys(), " runes=", (Game.p["runes"] as Array).size(), " bag_item=", eq.has("bag"))
 	print("T stash cells=", Game.stash_cells(), " rows=", Game.stash_rows(), " total=", Game.cells_total("stash"), " price=", Game.stash_cell_price())
-	Game.p["gold"] = 1000
+	Game.debug_set_gold(1000)
 	var prices: Array = []
 	for i in 3:
 		prices.append(Game.stash_cell_price())
 		Game.buy_stash_cell()
-	print("T bought 3 prices=", prices, " cells=", Game.stash_cells(), " gold=", Game.p["gold"], " rows=", Game.stash_rows())
+	print("T bought 3 prices=", prices, " cells=", Game.stash_cells(), " gold=", Game.gold(), " rows=", Game.stash_rows())
 	hud.show_inventory(true)
 	await _wait(0.5)
 	await _shot("gate_1_stash")
@@ -6932,4 +6933,110 @@ func _hideouttest() -> void:
 	await _shot("h0_wide")
 	cam.size = keep
 	print("T hideout ok")
+	get_tree().quit()
+
+
+# ───────── 점검: 치유 물약 개편 · 연금술사 제작 · 금화 (12-04 이슈 #36) ─────────
+func _potiontest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	hud.close_modal()
+	await _wait(0.5)
+	print("T new char pot_lo=", Game.potions("lo"), " pot_hi=", Game.potions("hi"), " gold=", Game.gold(), " stash_gold=", Game.count_in("stash", ItemDB.GOLD_BASE), " has_vault=", Game.p.has("gold"))
+	# ── 금화: 은신처 내기·받기
+	Game.debug_set_gold(500)
+	var paid := Game.pay(120)
+	var over := Game.pay(100000)
+	print("T pay ok=", paid, " over_blocked=", not over, " left=", Game.gold())
+	Game.give_gold(25000, ["stash"])
+	var stacks: Array = (Game.p["stash"] as Array).filter(func(o: Dictionary) -> bool: return ItemDB.is_gold(o)).map(func(o: Dictionary) -> int: return ItemDB.count(o))
+	print("T gold stacks=", stacks, " total=", Game.gold(), " sell_price=", ItemDB.sell_price({"base": ItemDB.GOLD_BASE, "n": 10}))
+	# ── 제작
+	Game.debug_set_gold(0)
+	var fail0 := Game.brew("lo")
+	for b: String in ["blood_herb", "life_moss", "beast_essence"]:
+		var m := ItemDB.make_mat(b, Game.next_uid())
+		m["n"] = 10
+		Game._place("stash", m)
+	var mx_lo := Game.brew_max("lo")
+	var mx_hi := Game.brew_max("hi")
+	var ok_lo := Game.brew("lo", 2)
+	var ok_hi := Game.brew("hi", 1)
+	print("T brew no-mat=", not fail0, " max lo/hi=", mx_lo, "/", mx_hi, " ok=", ok_lo, ok_hi, " pots lo/hi=", Game.potions("lo"), "/", Game.potions("hi"),
+		" left herb/moss/ess=", Game.count_base("blood_herb"), "/", Game.count_base("life_moss"), "/", Game.count_base("beast_essence"), " (expect 3/4/9)")
+	# ── 미궁: 지속 회복
+	start_raid("dungeon")
+	hud.close_modal()
+	await _wait(0.6)
+	Game.debug_god = true
+	var mh := Game.max_hp()
+	Game.p["hp"] = 1.0
+	player.potion_cd = 0.0
+	Game.p["pot_sel"] = "lo"
+	player.intent["potion"] = true
+	await _wait(0.1)
+	var hp_1s := float(Game.p["hp"])
+	player.hurt_ms = Time.get_ticks_msec()   # 맞아도 안 끊긴다
+	await _wait(10.5)
+	var got_lo := float(Game.p["hp"]) - 1.0
+	print("T hot lo after0.1s=%.1f total=%.1f expect=%.1f maxhp_same=%s" % [hp_1s - 1.0, got_lo, mh * 0.15, str(is_equal_approx(mh, Game.max_hp()))])
+	var c_before := Game.potions_total()
+	player.intent["potion"] = true
+	await _wait(0.1)
+	print("T shared cd blocked=", Game.potions_total() == c_before, " cd=", int(player.potion_cd))
+	Game.p["hp"] = 1.0
+	player.potion_cd = 0.0
+	Game.cycle_potion_sel()
+	player.intent["potion"] = true
+	await _wait(10.5)
+	print("T hot hi total=%.1f expect=%.1f sel=%s" % [float(Game.p["hp"]) - 1.0, mh * 0.25, Game.potion_sel()])
+	await _shot("p1_potion_btn")
+	# ── 미궁 금화: 가방만 쓴다
+	Game.give_gold(300, ["bag"])
+	print("T raid gold(bag only)=", Game.gold(), " pay_bag=", Game.pay(100), " bag_left=", Game.count_in("bag", ItemDB.GOLD_BASE), " stash_gold_same=", Game.count_in("stash", ItemDB.GOLD_BASE))
+	Game.debug_god = false
+	var r := Game.die_in_raid()
+	print("T died lost_pots=", r.get("lost_potions"), " bag_gold=", Game.count_in("bag", ItemDB.GOLD_BASE), " stash_gold=", Game.count_in("stash", ItemDB.GOLD_BASE), " pots=", Game.potions_total())
+	goto_zone("village")
+	await _wait(0.5)
+	# ── 옛 저장 전환
+	Game.p["gold"] = 777
+	Game.p["potions"] = 4
+	Game._migrate()
+	print("T migrate gold->stash=", Game.count_in("stash", ItemDB.GOLD_BASE), " pot_lo=", Game.potions("lo"), " vault_gone=", not Game.p.has("gold"))
+	# ── 화면: 연금술 작업대 · 창고(금화) · 가방 · 잡화점 · 은신처 작업대 자리
+	for b2: String in ["blood_herb", "life_moss", "beast_essence"]:
+		var m2 := ItemDB.make_mat(b2, Game.next_uid())
+		m2["n"] = 7 if b2 != "beast_essence" else 1
+		Game._place("stash", m2)
+	Game.give_gold(30, ["bag"])
+	hud.close_modal()
+	hud.show_alchemy()
+	await _wait(0.4)
+	await _shot("p2_alchemy")
+	hud._alc_n["lo"] = 3
+	hud.show_alchemy()
+	await _wait(0.3)
+	await _shot("p3_alchemy_n3")
+	hud._alc_brew("lo", 3)
+	await _wait(0.3)
+	print("T ui brew pots lo=", Game.potions("lo"), " herb=", Game.count_base("blood_herb"))
+	await _shot("p4_alchemy_after")
+	hud.close_modal()
+	hud.show_inventory(true)
+	await _wait(0.5)
+	await _shot("p5_stash")
+	hud.close_modal()
+	hud.show_shop()
+	await _wait(0.4)
+	await _shot("p6_shop")
+	hud.close_modal()
+	var hz := zone as HomeZone
+	player.position = hz.L(Vector3(-6.6, 0, -0.6))
+	cam_target = player.position
+	await _wait(1.0)
+	await _shot("p7_bench")
+	print("POTIONTEST DONE")
 	get_tree().quit()

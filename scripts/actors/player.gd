@@ -167,6 +167,8 @@ func _proc_body(delta: float) -> void:
 	hunt_t -= delta
 	bog = zone.bog_step(position, bog, delta)
 	_regen_tick(delta)
+	if not dead:
+		Game.hot_tick(delta)   # (12-04) 치유 물약: 10초 동안 나눠 회복, 맞아도 안 끊김
 	invuln -= delta
 	for i in 4:
 		skill_cd[i] = maxf(0.0, skill_cd[i] - delta)
@@ -196,10 +198,12 @@ func _proc_body(delta: float) -> void:
 		intent["potion"] = false
 		if potion_cd > 0.0:
 			main.add_floater(position + Vector3(0, 2.2, 0), "물약 대기 %d초" % int(ceilf(potion_cd)), Color(0.85, 0.85, 0.9), false)
-		elif Game.use_potion():
-			potion_cd = Game.potion_cd()
-			main.sfx.play("potion")
-			main.add_floater(position + Vector3(0, 1.8, 0), "회복", Color(0.5, 1.0, 0.6), false)
+		else:
+			var pk := Game.potion_sel()
+			if Game.use_potion(pk):
+				potion_cd = Game.potion_cd()
+				main.sfx.play("potion")
+				main.add_floater(position + Vector3(0, 1.8, 0), "%s · 10초 회복" % String(Game.POTIONS[pk]["name"]), Color(0.5, 1.0, 0.6), false)
 	if bool(intent["awaken"]):
 		intent["awaken"] = false
 		_try_awaken()

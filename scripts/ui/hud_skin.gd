@@ -101,9 +101,7 @@ static func draw_status(h: Hud, hpk: float) -> void:
 		h._txt(Vector2(46, 122), st, 17, Color(0.86, 0.76, 1.0), 0, true, 4)
 		var sw := h.font_b.get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 		h._txt(Vector2(46 + sw + 14, 121), "잡은 수 %d" % int(Game.raid.get("kills", 0)), 13, TXT_DIM, 0, false, 3)
-	else:
-		_icon(h, "ui/hud_ic_gold", Vector2(20, 104), 22)
-		h._txt(Vector2(46, 122), h._comma(int(Game.p["gold"])), 17, Color(1.0, 0.85, 0.4), 0, true, 4)
+	# (12-04 팀장님) 은신처 골드 표시 없음 — 돈은 가방·창고의 금화 물건
 
 ## 위 가운데: 미궁 시간 (= 랜턴 기름). (12-02 19:44 팀장님 아이디어 → 19:54 가안 2로 결정)
 ## 원래의 푸른빛 + 혼 아이콘이 점점 떨어지는 식: 혼 하나 = 2분, 오른쪽부터 하나씩 작아지고 흐려지다 떨어진다.

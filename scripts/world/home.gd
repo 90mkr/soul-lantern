@@ -85,6 +85,18 @@ func build() -> void:
 	_light(mk + R(Vector3(-0.8, 1.6, 0)), Color(0.68, 0.48, 1.0), 1.4, 5.5)
 	npc(mk + R(Vector3(-1.4, 0, 0)), "영혼 제련사 모르칸", {}, -1.0)
 	add_interact(mk + R(Vector3(-1.4, 0, 0)), 1.9, "모르칸: 소울 랜턴 강화", _talk_morkan)
+	# ── 연금술 작업대 (왼쪽, 모르칸 맞은편) — 12-04 이슈 #36: 재료로 치유 물약을 만든다 ──
+	var al := L(Vector3(-8.6, 0, -0.6))
+	model("village/crate_A_big", al, 3.2, 20.0 + YAW)
+	set_block(int(al.x), int(al.z), true)
+	model("village/bucket_water", al + R(Vector3(0.1, 0.62, 0)), 3.0)
+	model("grave/candle_triple", al + R(Vector3(-0.3, 0.62, 0.45)), 0.9)
+	model("dungeon/barrel_small", al + R(Vector3(-0.5, 0, -1.4)), 0.8)
+	model("village/sack", al + R(Vector3(-0.4, 0, 1.4)), 4.0, -30.0 + YAW)
+	_light(al + R(Vector3(0.9, 1.5, 0)), Color(0.55, 1.0, 0.6), 1.1, 5.0)
+	npc(al + R(Vector3(1.3, 0, 0)), "연금술사", {}, 1.0)
+	add_label(al + R(Vector3(0, 1.9, 0)), "연금술 작업대", Color(0.7, 1.0, 0.7))
+	add_interact(al + R(Vector3(1.3, 0, 0)), 1.9, "연금술사: 치유 물약 만들기", _talk_alchemist)
 	# ── 훈련 자리 (왼쪽 아래) ──
 	var tr := L(Vector3(-7, 0, 4))
 	model("village/weaponrack", tr + R(Vector3(-0.6, 0, -1.6)), 4.6, 60.0 + YAW)
@@ -242,6 +254,14 @@ func _talk_merchant() -> void:
 
 func _talk_keeper() -> void:
 	main.hud.show_keeper()
+
+func _talk_alchemist() -> void:
+	if not bool(Game.p.get("met_alchemist", false)):
+		Game.p["met_alchemist"] = true
+		Game.save()
+		main.hud.show_dialog("연금술사", "상인한테서 물약을 사던 시절은 끝났네. 이제 물약은 내가 달이지.\n미궁에서 혈빛 약초와 생명의 이끼를 모아 오게. 정예 놈들이 지닌 마물의 정수가 있으면 더 진한 것도 만들 수 있네.\n\n· 하급 치유 물약: 혈빛 약초 2 · 생명의 이끼 1 → 10초 동안 최대 생명 15%\n· 중급 치유 물약: 혈빛 약초 3 · 생명의 이끼 2 · 마물의 정수 1 → 10초 동안 25%\n· 재료는 창고와 가방에서 알아서 꺼내 쓴다. 미궁 안에서는 못 만든다.\n· 마시면 10초 동안 나눠 회복되고, 맞아도 끊기지 않는다. 다음 물약까지 60초.", [["물약 만들기", Callable(main.hud, "show_alchemy")], ["나중에", Callable()]])
+		return
+	main.hud.show_alchemy()
 
 func _talk_morkan() -> void:
 	if not bool(Game.p.get("met_morkan", false)):

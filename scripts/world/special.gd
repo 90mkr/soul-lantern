@@ -1,7 +1,7 @@
 class_name SpecialZone
 extends DungeonZone
 ## 갈림길의 「?」 끝에 나오는 특별한 방. 들어오기 전에는 무엇인지 모른다.
-##   shop   떠돌이 상인의 방 : 금고 골드로 기름·물약·좋은 장비를 사고, 가방 물건을 판다 (판 돈은 죽어도 남음)
+##   shop   떠돌이 상인의 방 : 가방 금화로 기름·좋은 장비를 사고, 가방 물건을 판다 (판 돈도 가방 금화)
 ##   boss   성난 무덤지기의 방 : 엄청 센 보스. 잡으면 희귀 상자·탈출구·내려가는 길이 열린다
 ##   vault  잊힌 보물 창고 : 지키는 몬스터 없이 좋은 상자 3개
 ##   spring 등불 샘 : 생명을 다 채우고 랜턴 기름을 채운다 (한 번)
@@ -146,7 +146,6 @@ func _make_shop(mid: Vector3) -> void:
 	var d: float = Game.depth_mult()
 	stock = [
 		{"id": "oil", "name": "랜턴 기름 한 통  (+1분 30초)", "price": 45, "left": 3},
-		{"id": "potion", "name": "생명 물약", "price": 30, "left": 3},
 		{"id": "reroll", "name": "능력 다시 뽑기 +1번", "price": 40, "left": 1},
 	]
 	# 좋은 장비 3점: 고급 이상, 깊은 층일수록 희귀가 잘 섞인다
@@ -173,18 +172,16 @@ func buy(i: int) -> String:
 	if int(s["left"]) <= 0:
 		return "다 팔렸습니다."
 	var price := int(s["price"])
-	if int(Game.p["gold"]) < price:
-		return "골드가 부족합니다."
+	if Game.gold() < price:
+		return "가방 속 금화가 모자랍니다."
 	if String(s["id"]) == "item" and Game.find_spot_rot(Game.p["bag"], s["item"], Game._dims("bag")).x < 0:
 		return "가방에 자리가 없습니다."
-	Game.p["gold"] = int(Game.p["gold"]) - price   # 금고 골드로 치른다 (12-01)
+	Game.pay(price)   # (12-04) 가방 속 금화로 치른다 (금고 없음)
 	s["left"] = int(s["left"]) - 1
 	match String(s["id"]):
 		"oil":
 			Game.add_oil(90.0)
 			s["price"] = price + 15   # 살수록 조금씩 비싸진다
-		"potion":
-			Game.p["potions"] = int(Game.p["potions"]) + 1
 		"reroll":
 			Game.raid["reroll"] = int(Game.raid.get("reroll", 0)) + 1
 		"item":
