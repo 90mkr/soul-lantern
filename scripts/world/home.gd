@@ -74,7 +74,10 @@ func build() -> void:
 	_light(gate2 + R(Vector3(0, 1.6, 1.0)), Color(0.7, 1.0, 0.5), 1.0, 4.5)
 	# ── 창고 (왼쪽 위) ──
 	var st := L(Vector3(-6.5, 0, -6))
-	model("dungeon/chest_gold", st, 0.75, 45.0 + YAW)
+	if v4():
+		model_h("hideout/chest", st, CHEST_H, face_c(Vector3(-6.5, 0, -6)))
+	else:
+		model("dungeon/chest_gold", st, 0.75, 45.0 + YAW)
 	set_block(int(st.x), int(st.z), true)
 	model("dungeon/crates_stacked", st + R(Vector3(-0.6, 0, -1.3)), 0.55, 30.0 + YAW)
 	model("dungeon/barrel_small", st + R(Vector3(-1.7, 0, 0.2)), 0.8)
@@ -83,26 +86,38 @@ func build() -> void:
 	add_interact(st, 2.0, "창고 열기", _open_stash)
 	# ── 상인 (오른쪽 위) ──
 	var mc := L(Vector3(6.5, 0, -6))
-	model("village/tent", mc + R(Vector3(0.6, 0, -0.6)), 3.0, -135.0 + YAW)
-	model("village/crate_open", mc + R(Vector3(-0.9, 0, -0.9)), 3.6, 10.0 + YAW)
-	model("village/sack", mc + R(Vector3(1.4, 0, 0.6)), 4.4, 40.0 + YAW)
+	if v4():
+		var sp := mc + R(Vector3(0.5, 0, -0.6))
+		model_h("hideout/stall", sp, STALL_H, face_c(Vector3(7.0, 0, -6.6)))
+		set_block(int(sp.x), int(sp.z), true)
+	else:
+		model("village/tent", mc + R(Vector3(0.6, 0, -0.6)), 3.0, -135.0 + YAW)
+		model("village/crate_open", mc + R(Vector3(-0.9, 0, -0.9)), 3.6, 10.0 + YAW)
+		model("village/sack", mc + R(Vector3(1.4, 0, 0.6)), 4.4, 40.0 + YAW)
 	npc(mc + R(Vector3(-0.5, 0, 0.6)), "상인", {}, -0.5)
 	add_interact(mc + R(Vector3(-0.5, 0, 0.6)), 1.9, "상인과 거래", _talk_merchant)
 	# ── 영혼 제련소 (오른쪽): 영혼 제련사 모르칸 ──
 	var mk := L(Vector3(8.5, 0, 1))
-	model("grave/shrine_candles", mk, 0.75, -90.0 + YAW)
+	if v4():
+		model_h("hideout/forge", mk + R(Vector3(0.3, 0, 0)), FORGE_H, face_c(Vector3(8.5, 0, 1)))
+		_light(mk + R(Vector3(-0.8, 1.4, 0)), Color(0.45, 0.7, 1.0), 1.6, 5.5)
+	else:
+		model("grave/shrine_candles", mk, 0.75, -90.0 + YAW)
+		model("grave/lantern_standing", mk + R(Vector3(-0.2, 0, -1.5)), 0.9)
+		model("grave/lantern_standing", mk + R(Vector3(-0.2, 0, 1.5)), 0.9)
+		_light(mk + R(Vector3(-0.8, 1.6, 0)), Color(0.68, 0.48, 1.0), 1.4, 5.5)
 	set_block(int(mk.x), int(mk.z), true)
-	model("grave/lantern_standing", mk + R(Vector3(-0.2, 0, -1.5)), 0.9)
-	model("grave/lantern_standing", mk + R(Vector3(-0.2, 0, 1.5)), 0.9)
-	_light(mk + R(Vector3(-0.8, 1.6, 0)), Color(0.68, 0.48, 1.0), 1.4, 5.5)
 	npc(mk + R(Vector3(-1.4, 0, 0)), "영혼 제련사 모르칸", {}, -1.0)
 	add_interact(mk + R(Vector3(-1.4, 0, 0)), 1.9, "모르칸: 소울 랜턴 강화", _talk_morkan)
 	# ── 연금술 작업대 (왼쪽, 모르칸 맞은편) — 12-04 이슈 #36: 재료로 치유 물약을 만든다 ──
 	var al := L(Vector3(-8.6, 0, -0.6))
-	model("village/crate_A_big", al, 3.2, 20.0 + YAW)
+	if v4():
+		model_h("hideout/alchemy", al, ALCH_H, face_c(Vector3(-8.6, 0, -0.6)))
+	else:
+		model("village/crate_A_big", al, 3.2, 20.0 + YAW)
+		model("village/bucket_water", al + R(Vector3(0.1, 0.62, 0)), 3.0)
+		model("grave/candle_triple", al + R(Vector3(-0.3, 0.62, 0.45)), 0.9)
 	set_block(int(al.x), int(al.z), true)
-	model("village/bucket_water", al + R(Vector3(0.1, 0.62, 0)), 3.0)
-	model("grave/candle_triple", al + R(Vector3(-0.3, 0.62, 0.45)), 0.9)
 	model("dungeon/barrel_small", al + R(Vector3(-0.5, 0, -1.4)), 0.8)
 	model("village/sack", al + R(Vector3(-0.4, 0, 1.4)), 4.0, -30.0 + YAW)
 	_light(al + R(Vector3(0.9, 1.5, 0)), Color(0.55, 1.0, 0.6), 1.1, 5.0)
@@ -148,6 +163,18 @@ const BRAZIER_H := 1.6       # 영혼 화로 높이 (m)
 const CURB_H := 0.45         # 둘레 낮은 돌턱 높이 (m)
 const BACK_R := 15.0         # 바깥 암벽 그림 반지름
 const BACK_H := 9.0          # 바깥 암벽 그림 높이
+
+const CHEST_H := 1.0         # 2단계 소품 높이 (m)
+const STALL_H := 2.7
+const ALCH_H := 1.7
+const FORGE_H := 2.3
+
+func v4() -> bool:
+	return v3() and ResourceLoader.exists("res://assets/models/hideout/chest.glb")
+
+## 배치 좌표 v에 놓인 소품이 홀 가운데를 보게 하는 회전(도)
+func face_c(v: Vector3) -> float:
+	return rad_to_deg(atan2(-v.x, -v.z)) + YAW
 
 func v3() -> bool:
 	return ResourceLoader.exists("res://assets/models/hideout/pillar.glb") and Art.tex("tex/hideout_hall_floor") != null
