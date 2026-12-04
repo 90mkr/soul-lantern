@@ -1009,7 +1009,7 @@ func _draw_joystick(h: float) -> void:
 	draw_arc(jo, 78, 0, TAU, 48, Color(0.6, 0.7, 0.85, 0.5), 2.0, true)
 	draw_circle(jp, 32, Color(0.55, 0.75, 1.0, 0.55 if joy_id != -1 else 0.3))
 
-const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · 스페이스"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방 · 장비", "I · U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
+const GUIDE := [["이동", "땅을 클릭 (누르고 있기)"], ["공격", "몬스터 클릭 · A"], ["구르기", "스페이스"], ["기술", "Q  W  E  R (마우스 방향)"], ["각성·강화", "D"], ["물약", "1"], ["말 걸기", "클릭 · F"], ["멈춤", "S"], ["가방 · 장비", "I · U"], ["기술 설명", "K"], ["소울 랜턴", "L"], ["능력 고르기", "C"], ["지도", "M"]]
 
 func _draw_guide(h: float) -> void:
 	HudSkin.draw_guide(self, h)   # (12-02 화면 개편 1단계) 남색 상자 → 가죽 쪽지 폭 260 · 글자 13
@@ -1062,7 +1062,7 @@ func _draw_buttons(p: Player) -> void:
 			draw_circle(oc, 9.0 * sqrt(fill), Color(0.67, 0.46, 1.0, 0.55 + 0.45 * fill) if p.is_mage() else Color(0.5, 0.82, 1.0, 0.55 + 0.45 * fill))
 		draw_arc(oc, 10, 0, TAU, 20, Color(0.78, 0.66, 1.0, 0.9) if p.is_mage() else Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
 	if pc_mode:
-		var keys := {"attack": "Space", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "awaken": "D", "potion": "1"}
+		var keys := {"attack": "A", "s0": "Q", "s1": "W", "s2": "E", "s3": "R", "awaken": "D", "potion": "1"}
 		for bn: String in keys:
 			var bt: Array = bs[bn]
 			_key_badge(Vector2(bt[0]) + Vector2(float(bt[1]) * 0.72, float(bt[1]) * 0.72), keys[bn])

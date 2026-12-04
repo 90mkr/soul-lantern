@@ -1324,7 +1324,7 @@ func fighting_now() -> bool:
 func in_combat() -> bool:
 	if Time.get_ticks_msec() - last_fight_ms < 1800:
 		return true
-	if hud.attack_held or Input.is_physical_key_pressed(KEY_SPACE):
+	if hud.attack_held or Input.is_physical_key_pressed(KEY_A):
 		return true
 	# (12-03 팀장님) 마우스를 누르고 걷는 중은 싸움이 아니다 — 몬스터를 찍어 치러 가는 중일 때만 싸움으로 본다
 	if (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and _valid_target():
@@ -2317,19 +2317,13 @@ func _update_intent() -> void:
 		elif world_hold and now - last_hold_ms > 120:
 			last_hold_ms = now
 			_world_click(get_viewport().get_mouse_position(), false)
-		if Input.is_physical_key_pressed(KEY_SPACE):
-			# (12-02 23:41 팀장님) 스페이스 = 기본 공격: 가까운 적을 알아서 노린다. 손을 떼고 땅을 찍어 물러나면 카이팅
-			var sm := _space_target()
+		if Input.is_physical_key_pressed(KEY_A):
+			# (12-04 팀장님) 기본 공격을 다시 A로 (12-02 전 방식): 마우스 쪽으로 친다. 스페이스는 구르기
+			attack = true
+			move_path.clear()
+			attack_target = null
+			it["aim_atk"] = aim
 			manual = true
-			if sm != null:
-				# (12-03 팀장님) 사거리 안에 적이 있을 때만 친다 · 정한 적은 반드시 맞는다. 없으면 아무 동작 안 함 (카이팅)
-				var sd := sm.position - player.position
-				sd.y = 0
-				attack = true
-				move_path.clear()
-				attack_target = null
-				player.basic_target = sm
-				it["aim_atk"] = sd.normalized() if sd.length() > 0.05 else aim
 		if block:
 			move_path.clear()
 			manual = true
@@ -2426,6 +2420,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_R: _skill_key(3)
 		KEY_D: player.intent["awaken"] = true
 		KEY_1: player.intent["potion"] = true
+		KEY_SPACE: player.intent["roll"] = true   # (12-04 팀장님) 구르기
 		KEY_F: hud.do_interact()
 		KEY_S:
 			move_path.clear()
@@ -6228,6 +6223,29 @@ func _arkentest() -> void:
 	await _shot("a3_cast")
 	hud.attack_held = false
 	await _wait(0.8)
+	# (12-04) 스페이스 구르기: 4m · 무적 · 재사용 3초
+	var r0 := player.position
+	player.intent["roll"] = true
+	await _wait(0.2)
+	print("T roll cur=", ma.cur, " invuln_ok=", player.invuln > 0.0)
+	await _shot("a4_roll")
+	await _wait(0.4)
+	print("T roll dist=", snappedf(player.position.distance_to(r0), 0.01), " cd=", snappedf(player.roll_cd, 0.1))
+	player.intent["roll"] = true
+	await _wait(0.1)
+	print("T roll again blocked=", player.roll_t <= 0.0)
+	# (12-04) 가만히 4초 → 두리번 한 번
+	await _wait(1.0)
+	print("T stand cur=", ma.cur)
+	await _shot("a5_stand")
+	await _wait(3.6)
+	print("T fidget cur=", ma.cur, " fidget=", ma.fidget)
+	await _shot("a6_fidget")
+	hud.touch_move = Vector2(1, 0)
+	await _wait(0.2)
+	print("T fidget cut by move cur=", ma.cur, " fidget=", ma.fidget)
+	hud.touch_move = Vector2.ZERO
+	await _wait(0.4)
 	get_tree().quit()
 
 ## 마법사 전용 기술(황혼의 룬 술사, 이슈 #30) 점검: 평타·Q·W(낙인 번짐)·E(순간이동·벽)·R(마법진)·D(룬 공전·해방)·기사는 그대로

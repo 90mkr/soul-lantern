@@ -14,8 +14,9 @@ const SETS := {
 	"barbarian": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.85},
 	"rogue": {"file": "Rogue_Hooded", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"], "combo": ["Dualwield_Melee_Attack_Stab", "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop"]},
 	"mage": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "attacks": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Stab"], "combo": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "2H_Melee_Attack_Chop"]},
-	# (시험, 이슈 #33) 아르켄 새 3D — 주소에 ?arken=1 일 때만 마법사 대신 씀. 동작: Idle·Running_A·Cast 3개만
-	"arken": {"file": "Arken", "keep": [], "h": 1.8, "skin_aabb": true, "hd": true, "attacks": ["Cast"], "combo": ["Cast", "Cast", "Cast"]},
+	# (시험, 이슈 #33) 아르켄 새 3D — 주소에 ?arken=1 일 때만 마법사 대신 씀
+	# 동작: Stand(가만히) · Idle(두리번, 4초 서 있으면 한 번) · Running_A · Cast · Roll(구르기)
+	"arken": {"file": "Arken", "keep": [], "h": 1.8, "skin_aabb": true, "hd": true, "attacks": ["Cast"], "combo": ["Cast", "Cast", "Cast"], "idle": "Stand", "idle_alt": "Idle", "roll": "Roll"},
 	# 마을 사람
 	"npc_priest": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "tint": Color(0.92, 0.92, 1.0)},
 	"npc_smith": {"file": "Barbarian", "keep": ["2H_Axe"], "h": 1.85, "tint": Color(1.0, 0.9, 0.8)},
@@ -95,11 +96,11 @@ static func arken_test() -> bool:
 			_arken = 0
 	return _arken == 1
 
-## (시험, 이슈 #33) 아르켄 도트판 점 수: 웹 주소 ?arkendot=48 / 64 또는 실행 인자 --arkendot=48. 0이면 매끈한 고해상도판
+## (시험, 이슈 #33) 아르켄 도트판 점 수(키 1m당): 기본 64 · 웹 주소 &arkendot=48 또는 --arkendot=48. 0이면 매끈한 고해상도판
 static var _arken_dot := -1
 static func arken_dot() -> int:
 	if _arken_dot < 0:
-		_arken_dot = 0
+		_arken_dot = 64   # (12-04 팀장님) 기본 64. 매끈판은 &arkendot=0
 		for arg: String in OS.get_cmdline_user_args():
 			if arg.begins_with("--arkendot="):
 				_arken_dot = int(arg.substr(11))
@@ -112,18 +113,18 @@ static func arken_dot() -> int:
 		_arken_dot = clampi(_arken_dot, 0, 200)
 	return _arken_dot
 
-## (시험, 이슈 #33) 색 다듬기 전 원본 아르켄 보기: 웹 주소 &arkenskin=orig 또는 실행 인자 --arkenskin=orig
+## (시험, 이슈 #33) 아르켄 색: 기본 원본(색 다듬기 전) · 무광판은 웹 주소 &arkenskin=matte 또는 --arkenskin=matte
 static var _arken_orig := -1
 static func arken_orig() -> bool:
 	if _arken_orig < 0:
-		_arken_orig = 0
+		_arken_orig = 1   # (12-04 팀장님) 기본은 원본 색. 무광판은 &arkenskin=matte
 		for arg: String in OS.get_cmdline_user_args():
-			if arg == "--arkenskin=orig":
-				_arken_orig = 1
+			if arg == "--arkenskin=matte":
+				_arken_orig = 0
 		if OS.has_feature("web"):
 			var q = JavaScriptBridge.eval("window.location.search", true)
-			if typeof(q) == TYPE_STRING and String(q).contains("arkenskin=orig"):
-				_arken_orig = 1
+			if typeof(q) == TYPE_STRING and String(q).contains("arkenskin=matte"):
+				_arken_orig = 0
 	return _arken_orig == 1
 
 func setup_model(n: String) -> void:
@@ -184,6 +185,9 @@ func setup_model(n: String) -> void:
 	for an: String in [_idle(), _run(), "Blocking"]:
 		if anim and anim.has_animation(an):
 			anim.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+	for an2: String in [String(conf.get("idle_alt", "")), String(conf.get("roll", "Dodge_Forward"))]:
+		if anim and an2 != "" and an2 != _idle() and anim.has_animation(an2):
+			anim.get_animation(an2).loop_mode = Animation.LOOP_NONE
 	# 조명 (손그림풍 배경과 어울리게: 따뜻한 주광 + 푸른 보조광)
 	key_light = DirectionalLight3D.new()
 	key_light.light_color = Color(1.0, 0.94, 0.84)
@@ -246,7 +250,10 @@ func _attach(sk: Skeleton3D, bone: String, file: String) -> void:
 	ba.add_child(ps.instantiate())
 
 func _idle() -> String:
-	return String(conf.get("idle", "Idle"))
+	var n := String(conf.get("idle", "Idle"))
+	if anim and not anim.has_animation(n):
+		return "Idle"   # 새 동작이 아직 없는 옛 모형
+	return n
 
 func _run() -> String:
 	return String(conf.get("run", "Running_A"))
@@ -265,6 +272,7 @@ func _one_shot(n: String, dur: float, speed: float) -> void:
 	if anim == null or not anim.has_animation(n):
 		return
 	recovering = false
+	fidget = false
 	cur = n
 	anim.play(n, 0.05)
 	anim.seek(0.0, true)
@@ -301,6 +309,10 @@ const SWING := {
 	"2H_Melee_Attack_Chop": [0.73, 0.86],
 }
 var recovering := false   # 휘두른 뒤 자연스럽게 제자리로 돌아오는 중
+## (12-04 팀장님) 롤처럼: 4초 가만히 서 있으면 다른 대기 동작(idle_alt)을 한 번 보여 준다
+const FIDGET_AFTER := 4.0
+var idle_still := 0.0
+var fidget := false
 
 ## step: 0 1 2 (3타째가 마무리) / t_hit: 칼이 닿을 때까지 걸릴 시간 / chain: 앞 타에서 바로 이어지는가
 func play_combo(step: int, t_hit: float, chain: bool) -> void:
@@ -313,6 +325,7 @@ func play_combo(step: int, t_hit: float, chain: bool) -> void:
 	var hit := float(sw[0])
 	var settle := float(sw[1])
 	# 이어 치면 준비 동작을 많이 건너뛴다: 앞 타의 휘두른 자세가 그대로 다음 타의 준비 자세가 된다
+	fidget = false
 	var t0 := hit * (0.5 if chain else 0.18)
 	var spd := clampf((hit - t0) / maxf(0.05, t_hit), 0.8, 4.0)
 	cur = n
@@ -321,6 +334,16 @@ func play_combo(step: int, t_hit: float, chain: bool) -> void:
 	anim.speed_scale = spd
 	lock_t = (settle - t0) / spd   # 휘두르기가 끝날 때까지는 다른 동작으로 안 바꾼다
 	recovering = true
+
+## (12-04) 구르기: dur 초 동안 동작 하나를 끝까지
+func play_roll(dur: float) -> void:
+	var n := String(conf.get("roll", "Dodge_Forward"))
+	if anim == null or not anim.has_animation(n):
+		return
+	fidget = false
+	idle_still = 0.0
+	var len := anim.get_animation(n).length
+	_one_shot(n, dur, len / maxf(0.05, dur))
 
 func play_spin() -> void:
 	_one_shot("2H_Melee_Attack_Spin", 0.5, 2.4 / 0.5)
@@ -415,6 +438,12 @@ func _proc_body(delta: float) -> void:
 		qmat.set_shader_parameter("dim", minf(1.0, maxf(0.0, dead_t - 0.5) / 0.6))
 		shadow.scale = Vector3(1.0, 1.0, 0.6) * maxf(0.4, 1.0 - dead_t)
 		return
+	if fidget:
+		if moving or blocking or lock_t <= 0.0:
+			fidget = false
+			lock_t = 0.0
+			idle_still = 0.0
+			cur = ""
 	if lock_t > 0.0:
 		lock_t -= delta
 		if lock_t > 0.0:
@@ -434,11 +463,24 @@ func _proc_body(delta: float) -> void:
 				_play(_idle(), 1.0, 0.25)
 		return
 	if blocking:
+		idle_still = 0.0
 		_play("Blocking", 1.0, 0.08)
 	elif moving:
+		idle_still = 0.0
 		_play(_run(), 1.15)
 	else:
 		_play(_idle())
+		var alt := String(conf.get("idle_alt", ""))
+		if alt != "" and alt != _idle() and anim.has_animation(alt):
+			idle_still += delta
+			if idle_still >= FIDGET_AFTER:
+				idle_still = 0.0
+				cur = alt
+				anim.play(alt, 0.3)
+				anim.seek(0.0, true)
+				anim.speed_scale = 1.0
+				lock_t = anim.get_animation(alt).length - 0.3
+				fidget = true
 
 var _bh := -1.0
 func _base_h() -> float:

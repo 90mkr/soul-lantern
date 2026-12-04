@@ -17,7 +17,7 @@ var zone: Zone
 var vis: Humanoid
 var light: OmniLight3D
 
-var intent := {"move": Vector2.ZERO, "attack": false, "block": false, "skill": -1, "awaken": false, "potion": false, "aim": Vector3.ZERO, "aim_atk": Vector3.ZERO, "aim_pt": Vector3.ZERO, "aim_pt_ok": false}
+var intent := {"move": Vector2.ZERO, "attack": false, "block": false, "skill": -1, "awaken": false, "potion": false, "aim": Vector3.ZERO, "aim_atk": Vector3.ZERO, "aim_pt": Vector3.ZERO, "aim_pt_ok": false, "roll": false}
 var facing := Vector3(0, 0, 1)
 var atk_cd := 0.0
 var lock_t := 0.0
@@ -33,6 +33,14 @@ var dash_t := 0.0
 var dash_dir := Vector3.ZERO
 var dash_hit: Array = []
 var invuln := 0.0
+## (12-04 팀장님) 스페이스 구르기: 4m를 0.4초에 · 처음 0.3초 무적 · 재사용 3초
+const ROLL_DIST := 4.0
+const ROLL_TIME := 0.4
+const ROLL_INVULN := 0.3
+const ROLL_CD := 3.0
+var roll_t := 0.0
+var roll_cd := 0.0
+var roll_dir := Vector3.ZERO
 var dead := false
 var combo_i := 0
 var combo_t := 0.0
@@ -154,6 +162,7 @@ func _proc_body(delta: float) -> void:
 		position = zone.slide(position, lunge * delta, RADIUS)
 		lunge = lunge.lerp(Vector3.ZERO, minf(1.0, delta * 14.0))
 	potion_cd -= delta
+	roll_cd -= delta
 	slow_t -= delta * (1.0 / 0.6 if Game.ins_on("steady") else 1.0)   # 불굴 각인: 느려짐 40% 짧게
 	hunt_t -= delta
 	bog = zone.bog_step(position, bog, delta)
@@ -194,6 +203,18 @@ func _proc_body(delta: float) -> void:
 	if bool(intent["awaken"]):
 		intent["awaken"] = false
 		_try_awaken()
+
+	# 구르기
+	if bool(intent["roll"]):
+		intent["roll"] = false
+		_try_roll()
+	if roll_t > 0.0:
+		roll_t -= delta
+		position = zone.slide(position, roll_dir * (ROLL_DIST / ROLL_TIME) * delta, RADIUS)
+		vis.moving = false
+		_face(delta)
+		position.y = 0.0
+		return
 
 	# 돌진 중
 	if dash_t > 0.0:
@@ -257,6 +278,31 @@ func _proc_body(delta: float) -> void:
 	atk_buffer = maxf(0.0, atk_buffer - delta)
 	_face(delta)
 	position.y = 0.0
+
+func _try_roll() -> void:
+	if roll_t > 0.0 or dash_t > 0.0 or lock_t > 0.0:
+		return
+	if roll_cd > 0.0:
+		main.add_floater(position + Vector3(0, 2.2, 0), "구르기 대기 %d초" % int(ceilf(roll_cd)), Color(0.85, 0.85, 0.9), false)
+		return
+	# 방향: 이동 키(누르는 중) → 마우스 쪽 → 보고 있는 쪽
+	var mv: Vector2 = intent["move"]
+	var d := Vector3(mv.x, 0, mv.y)
+	if d.length() < 0.12:
+		d = intent["aim"]
+	if d.length() < 0.1:
+		d = facing
+	d.y = 0
+	roll_dir = d.normalized()
+	facing = roll_dir
+	roll_t = ROLL_TIME
+	roll_cd = ROLL_CD
+	invuln = maxf(invuln, ROLL_INVULN)
+	atk_buffer = 0.0
+	lunge = Vector3.ZERO
+	main.sfx.play("dash", -3.0, 0.8)
+	if vis.has_method("play_roll"):
+		vis.play_roll(ROLL_TIME)
 
 func _face(delta: float) -> void:
 	rotation.y = lerp_angle(rotation.y, atan2(facing.x, facing.z), minf(1.0, delta * 18.0))
@@ -600,6 +646,9 @@ func reset_state() -> void:
 			(w["node"] as Node).queue_free()
 	waves.clear()
 	dash_t = 0.0
+	roll_t = 0.0
+	roll_cd = 0.0
+	intent["roll"] = false
 	lunge = Vector3.ZERO
 	combo_i = 0
 	lock_t = 0.0
