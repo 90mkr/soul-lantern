@@ -7123,19 +7123,19 @@ func _gobtest() -> void:
 	start_game()
 	await _wait(0.6)
 	hud.close_modal()
-	var c := player.position + Vector3(0, 0, -2.5)
+	player.position = zone.spawn + Vector3(0, 0, 1.0)
+	var c := player.position + Vector3(0, 0, 1.6)
 	var gs: Array[ModelActor] = []
 	for i in 3:
 		var ga := ModelActor.new()
 		zone.add_child(ga)
 		ga.position = c + Vector3(-1.6 + 1.6 * i, 0, 0)
 		ga.setup_model("goblin")
-		ga.rotation.y = 0.0
 		gs.append(ga)
 	print("T gob set=", gs[0].set_name, " anims=", gs[0].anim.get_animation_list() if gs[0].anim else [])
 	var keep := cam.size
 	cam.size = 6.0
-	cam_target = c
+	cam_target = player.position
 	await _wait(0.8)
 	await _shot("g1_idle")
 	gs[0].play_attack(0.35)
