@@ -73,6 +73,8 @@ func _ready() -> void:
 		_dusktest()
 	elif OS.get_cmdline_user_args().has("--potiontest"):
 		_potiontest()
+	elif OS.get_cmdline_user_args().has("--f1test"):
+		_f1test()
 	elif OS.get_cmdline_user_args().has("--discardtest"):
 		_discardtest()
 	elif OS.get_cmdline_user_args().has("--perftest"):
@@ -1291,7 +1293,7 @@ func _raid_tick(delta: float) -> void:
 			var a := randf() * TAU
 			var sp := player.position + Vector3(cos(a), 0, sin(a)) * 9.0
 			if zone.can_stand(sp, 0.45):
-				var mm := spawn_monster("goblin", 1, sp, false, true, true) if zone is WildsZone else spawn_monster("skeleton" if randf() < 0.6 else "thief", zone.floor_no + 1, sp, false, true)
+				var mm := spawn_monster("goblin", 1, sp, false, true, true) if (zone is WildsZone or (zone is DungeonZone and (zone as DungeonZone).f1_new())) else spawn_monster("skeleton" if randf() < 0.6 else "thief", zone.floor_no + 1, sp, false, true)
 				mm.state = "chase"
 
 func spawn_monster(tid: String, lv: int, pos: Vector3, do_respawn: bool, elite := false, exact := false) -> Monster:
@@ -1954,6 +1956,8 @@ func _ambush_tick(delta: float) -> void:
 	# 가끔 등 뒤에서 조용히 쫓아오는 놈들 (보이지 않는 곳에서 생긴다). 미궁 본 층에서만
 	if zone.zone_id != "dungeon":
 		return
+	if zone is DungeonZone and (zone as DungeonZone).f1_new():
+		return   # (12-04) 새 1층: 몰래 쫓아오는 놈 없음 (고블린 소수 정예만)
 	hunt_spawn_t -= delta
 	if hunt_spawn_t <= 0.0:
 		hunt_spawn_t = randf_range(38.0, 62.0)
@@ -7147,4 +7151,87 @@ func _gobtest() -> void:
 	await _shot("g3_after")
 	cam.size = keep
 	print("T gob ok")
+	get_tree().quit()
+
+# ───────── 점검: 새 1층 (12-04 20:57 팀장님) — 큰 방 · 넓은 통로 · 고블린 소수 정예 · 아래층 막힘 ─────────
+func _f1_map_png(path: String) -> void:
+	var z := zone as DungeonZone
+	var k := 6
+	var img := Image.create(z.gw * k, z.gh * k, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.08, 0.08, 0.1))
+	for x in z.gw:
+		for y in z.gh:
+			if not z.is_blocked(x, y):
+				img.fill_rect(Rect2i(x * k, y * k, k, k), Color(0.62, 0.6, 0.56))
+	for ri in z.rooms.size():
+		var r: Rect2i = z.rooms[ri]
+		var c := Color(0.45, 0.65, 1.0) if ri == 0 else Color(0.78, 0.75, 0.68)
+		img.fill_rect(Rect2i(r.position.x * k, r.position.y * k, r.size.x * k, 2), c)
+	for it: Dictionary in z.interactables:
+		var pp: Vector3 = it["pos"]
+		var col := Color(1.0, 0.85, 0.2) if bool(it.get("chest", false)) else Color(0.3, 1.0, 0.4)
+		img.fill_rect(Rect2i(int(pp.x * k) - 6, int(pp.z * k) - 6, 12, 12), col)
+	for m in z.monsters:
+		if is_instance_valid(m):
+			var mc := Color(0.95, 0.2, 0.2) if String(m.type_id) == "goblin" else (Color(1.0, 0.5, 0.15) if String(m.type_id) == "goblin_archer" else Color(0.8, 0.3, 1.0))
+			img.fill_rect(Rect2i(int(m.position.x * k) - 4, int(m.position.z * k) - 4, 9, 9), mc)
+	img.fill_rect(Rect2i(int(z.stairs_pos.x * k) - 7, int(z.stairs_pos.z * k) - 7, 14, 14), Color(0.55, 0.55, 0.6))
+	img.fill_rect(Rect2i(int(z.spawn.x * k) - 7, int(z.spawn.z * k) - 7, 14, 14), Color(0.3, 0.6, 1.0))
+	img.save_png(path)
+
+func _f1test() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	hud.close_modal()
+	await _wait(0.4)
+	for run in 3:
+		start_raid("dungeon")
+		hud.close_modal()
+		await _wait(0.8)
+		var z := zone as DungeonZone
+		var sizes: Array = z.rooms.map(func(r: Rect2i) -> String: return "%dx%d" % [r.size.x, r.size.y])
+		var types := {}
+		for m in z.monsters:
+			types[String(m.type_id)] = int(types.get(String(m.type_id), 0)) + 1
+		var desc := false
+		for it: Dictionary in z.interactables:
+			if String(it.get("prompt", "")).contains("내려가"):
+				desc = true
+		print("T f1 run=", run, " info=", z.f1_info, " sizes=", sizes, " mons=", types, " descent=", desc, " depth=", Game.depth())
+		_f1_map_png("/tmp/shots/f1_map_%d.png" % run)
+		if run == 0:
+			await _shot("f1_start")
+			# 큰 방 하나로 옮겨 고블린 무리를 본다 (몬스터는 잠깐 멈춤)
+			var big := 1
+			for i in range(1, z.rooms.size()):
+				if z.rooms[i].get_area() > z.rooms[big].get_area():
+					big = i
+			for m in z.monsters:
+				m.set_physics_process(false)
+				m.set_process(false)
+			var rc: Vector3 = z._center(z.rooms[big])
+			player.position = rc + Vector3(-3.0, 0, 3.5)
+			cam_target = player.position
+			await _wait(0.8)
+			hud._dbg_reveal()
+			await _shot("f1_room_dark")
+			test_no_dark = true
+			await _wait(0.3)
+			await _shot("f1_room")
+			cam_zoom = 1.4
+			cam.size = CAM_SIZE * cam_zoom
+			await _wait(0.4)
+			await _shot("f1_room_wide")
+			cam_zoom = 1.0
+			cam.size = CAM_SIZE
+			test_no_dark = false
+			hud.toggle_map()
+			await _wait(0.4)
+			await _shot("f1_bigmap")
+			hud.toggle_map()
+		goto_zone("village")
+		await _wait(0.4)
+	print("F1TEST DONE")
 	get_tree().quit()

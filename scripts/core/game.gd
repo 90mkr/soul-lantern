@@ -729,6 +729,9 @@ func depth_mult() -> float:
 ## 1층 1.0 · 2층 1.2 · 3층 1.5 · 4층 1.8 · 5층 2.2 · 6층 2.6 · 그 뒤로 층마다 +0.4. 출격 보상 배율은 지금처럼 √배를 따로 곱한다
 ## (12-02 23:41 팀장님) 1~5층이 한 묶음. 5층 무덤지기를 쓰러뜨려야 6층이 열리고, 6층부터 더 크게 오른다: 6층 3.0 · 그 뒤로 층마다 +0.5
 const DEPTH_K := [1.0, 1.2, 1.5, 1.8, 2.2, 3.0]
+## (12-04 20:57 팀장님) 미궁 1층부터 다시 만들기: 켜져 있는 동안 1층만 새 구조(큰 방·넓은 통로·고블린 소수 정예)로,
+## 아래층으로 내려갈 수 없고 시작 층은 늘 1층이다. 1층이 정해지면 층마다 하나씩 다시 연다.
+const F1_REWORK := true
 const GATE_FLOOR := 5
 static func depth_k(d: int) -> float:
 	if d <= DEPTH_K.size():
@@ -1745,7 +1748,7 @@ func start_raid(map_id: String, oil_sec: float) -> void:
 		"depth": 1, "deep_exp": 0.0, "special": "", "maze_left": true, "gate_open": false,
 		"risk": float(RISKS[risk_i()]["k"]), "risk_name": String(RISKS[risk_i()]["name"]), "valuables": 0, "souls": 0}   # 1층은 영혼 0으로 시작 (12-02: 들어갔다 바로 나오는 공짜 영혼 방지)
 	# (12-02 23:41) 5층 관문을 넘은 적이 있고 「6층부터」를 골랐으면 바로 6층 미궁으로
-	if map_id == "dungeon" and gate_cleared() and bool(p.get("start6", false)):   # (12-04) 황야는 층이 없다
+	if map_id == "dungeon" and not F1_REWORK and gate_cleared() and bool(p.get("start6", false)):   # (12-04) 황야는 층이 없다
 		raid["depth"] = GATE_FLOOR + 1
 		raid["gate_open"] = true
 		raid["mods"] = _roll_mods()

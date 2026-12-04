@@ -89,7 +89,14 @@ func _room_ok(r: Rect2i) -> bool:
 			return false
 	return true
 
+## 1층을 새 구조로 만드는 중인가 (Game.F1_REWORK)
+func f1_new() -> bool:
+	return Game.F1_REWORK and Game.depth() <= 1
+
 func _build_rooms() -> void:
+	if f1_new():
+		_build_f1()
+		return
 	_pick_shape()   # 미궁 모양·크기
 	rooms.clear()
 	var want := 24
@@ -285,6 +292,8 @@ func _place_spider(skip_rooms: Array) -> void:
 
 func _pick_type() -> String:
 	var x := randf()
+	if f1_new():
+		return "goblin" if x < 0.55 else ("goblin_archer" if x < 0.85 else "goblin_shaman")
 	# 몬스터 구성·수는 맵 기본 레벨로만 정한다. 층이 깊어지는 만큼의 어려움은 「층 배율」 하나로만 올린다
 	var bl := base_level()
 	if bl <= 1:
@@ -570,7 +579,9 @@ func _place_hazards(skip_rooms: Array) -> void:
 	var room_p: float = [0.40, 0.50, 0.55, 0.60][ti]
 	if many:
 		room_p = minf(0.95, room_p + 0.35)
-	var amb_n: int = ([4, 5, 6, 7][ti] * (2 if many else 1)) / (2 if Game.has_mod("quiet") else 1)   # 매복(금 간 바닥)은 가끔만
+	var amb_n: int = ([4, 5, 6, 7][ti] * (2 if many else 1)) / (2 if Game.has_mod("quiet") else 1)
+	if f1_new():
+		amb_n = 0   # (12-04) 새 1층: 매복 없음 (고블린 소수 정예만)   # 매복(금 간 바닥)은 가끔만
 	# 함정 종류도 층마다 열린다: 1층 가시·독 웅덩이 / 2층 + 독침·경보 문양 / 3층부터 + 불구멍·폭발 통
 	var kinds: Array = ["spike", "poison"]
 	if ti >= 1:
@@ -887,3 +898,172 @@ func _multi(cells: Array[Vector2i], size: Vector3, y: float, base: Color, vary: 
 		add_child(mi)
 
 
+
+
+# ───────── 새 1층 (12-04 20:57 팀장님): 큰 방 · 넓은 통로 · 방마다 고블린 2~3마리 (소수 정예) · 전체는 작게 ─────────
+const F1_GRID := 96                     # 맵 한 변 (칸=1m). 옛 미궁 128~148 (모양에 따라 최대 215)
+const F1_ROOMS := 9                     # 방 수 (옛 24)
+const F1_ROOM_W := Vector2i(16, 24)     # 방 가로 (옛 9~17)
+const F1_ROOM_H := Vector2i(14, 20)     # 방 세로 (옛 8~15)
+const F1_GAP := 4                       # 방 사이 최소 간격 (옛 2)
+const F1_HALL := 3                      # 보통 통로 폭 (옛 2)
+const F1_WIDE := 5                      # 넓은 통로 폭: 시작 방에서 나가는 길 · 큰 방끼리
+const F1_BIG_AREA := 340                # 이보다 넓은 방은 「큰 방」: 고블린 3마리 · 넓은 통로
+var f1_info := {}                        # 점검용
+
+func _corridor_w(a: Vector3, b: Vector3, w: int) -> void:
+	var ax := int(a.x)
+	var az := int(a.z)
+	var bx := int(b.x)
+	var bz := int(b.z)
+	var lo := -(w / 2)
+	var hi := lo + w
+	for x in range(mini(ax, bx) + lo, maxi(ax, bx) + hi):
+		for o in range(lo, hi):
+			set_block(x, az + o, false)
+	for z in range(mini(az, bz) + lo, maxi(az, bz) + hi):
+		for o in range(lo, hi):
+			set_block(bx + o, z, false)
+
+func _build_f1() -> void:
+	shape = "f1"
+	_blocked_zones.clear()
+	init_grid(F1_GRID, F1_GRID, true)
+	rooms.clear()
+	for t in 6000:
+		if rooms.size() >= F1_ROOMS:
+			break
+		var w := randi_range(F1_ROOM_W.x, F1_ROOM_W.y)
+		var h := randi_range(F1_ROOM_H.x, F1_ROOM_H.y)
+		var r := Rect2i(randi_range(3, gw - w - 3), randi_range(3, gh - h - 3), w, h)
+		var ok := true
+		for o in rooms:
+			if r.grow(F1_GAP).intersects(o):
+				ok = false
+				break
+		if ok:
+			rooms.append(r)
+	for r in rooms:
+		block_rect(r.position.x, r.position.y, r.end.x, r.end.y, false)
+	# 가까운 방끼리 잇기 (옛 방식과 같음). 시작 방에서 나가는 길과 큰 방끼리는 넓은 통로
+	var wide_n := 0
+	var linked: Array[Rect2i] = [rooms[0]]
+	var rest: Array[Rect2i] = rooms.slice(1)
+	while not rest.is_empty():
+		var bi := 0
+		var bj := 0
+		var bd := INF
+		for i in rest.size():
+			for j in linked.size():
+				var dd := _center(rest[i]).distance_squared_to(_center(linked[j]))
+				if dd < bd:
+					bd = dd
+					bi = i
+					bj = j
+		var wide := linked[bj] == rooms[0] or (linked[bj].get_area() >= F1_BIG_AREA and rest[bi].get_area() >= F1_BIG_AREA)
+		wide_n += 1 if wide else 0
+		_corridor_w(_center(linked[bj]), _center(rest[bi]), F1_WIDE if wide else F1_HALL)
+		linked.append(rest[bi])
+		rest.remove_at(bi)
+	# 고리 1~2개: 막다른 길만 있지 않게
+	for k in 2:
+		var a := rooms[randi() % rooms.size()]
+		var b := rooms[randi() % rooms.size()]
+		if a != b and _center(a).distance_to(_center(b)) < 40.0:
+			_corridor_w(_center(a), _center(b), F1_HALL)
+	_snap_walls()
+	spawn = _center(rooms[0])
+	# 가장 먼 방: 아래층 계단 자리 (지금은 막혀 있음)
+	var far := 1
+	for i in range(1, rooms.size()):
+		if _center(rooms[i]).distance_to(spawn) > _center(rooms[far]).distance_to(spawn):
+			far = i
+	stairs_pos = _center(rooms[far])
+	for i0 in 4:
+		put(Art.box(Vector3(1.9, 0.14, 0.45), Color(0.2, 0.21, 0.26).darkened(i0 * 0.2)), stairs_pos + Vector3(0, 0.03 - i0 * 0.008, -0.7 + i0 * 0.45))
+	put(Art.box(Vector3(2.3, 1.1, 0.25), Color(0.35, 0.24, 0.14)), stairs_pos + Vector3(0, 0.55, -1.1))   # 막아 둔 판자
+	set_block(int(stairs_pos.x), int(stairs_pos.z), true)
+	add_label(stairs_pos + Vector3(0, 2.2, 0), "아래층 (막혀 있음)", Color(0.75, 0.75, 0.8))
+	var order: Array = []
+	for i in range(1, rooms.size()):
+		if i != far:
+			order.append(i)
+	order.sort_custom(func(a2: int, b2: int) -> bool: return _center(rooms[a2]).distance_to(spawn) > _center(rooms[b2]).distance_to(spawn))
+	var exit_rooms := _pick_exit_rooms(order)
+	for ei: int in exit_rooms:
+		add_exit(_center(rooms[ei]))
+	# 보물 방 1곳 · 상자 1개
+	var cand: Array = []
+	for i in range(1, rooms.size()):
+		if not exit_rooms.has(i) and i != far:
+			cand.append(i)
+	cand.shuffle()
+	var treasure := -1
+	if not cand.is_empty():
+		treasure = cand[0]
+		var tr: Rect2i = rooms[treasure]
+		var cp := Vector3(floorf(tr.position.x + tr.size.x * 0.5) + 0.5, 0, tr.position.y + 2.5)
+		if can_stand(cp, 0.4):
+			add_chest(cp, roll_chest_tier())
+		add_label(_center(tr) + Vector3(0, 2.6, 0), "보물 방", Color(1.0, 0.86, 0.5))
+		labels[labels.size() - 1]["dodge"] = true
+	# 횃불: 넓은 방은 둘
+	for r3 in rooms:
+		var xs: Array = [r3.position.x + r3.size.x * 0.5] if r3.size.x < 20 else [r3.position.x + r3.size.x * 0.33, r3.position.x + r3.size.x * 0.67]
+		for tx: float in xs:
+			if Zone.has_models():
+				model("dungeon/torch_lit", Vector3(tx, 0.4, r3.position.y + 0.4), 0.7)
+			var tl := OmniLight3D.new()
+			tl.light_color = Color(1.0, 0.7, 0.4)
+			tl.light_energy = 1.1
+			tl.omni_range = 6.5
+			put(tl, Vector3(tx, 1.6, r3.position.y + 1.0))
+			torches.append(Vector3(tx, 0, r3.position.y + 1.0))
+	# 기둥 4개 (방 안쪽으로 3칸 들여 세워 몸을 숨길 수 있게) · 뼈 장식
+	for ri in rooms.size():
+		var r: Rect2i = rooms[ri]
+		if ri != 0 and randf() < 0.75:
+			for cx: int in [r.position.x + 3, r.end.x - 4]:
+				for cz: int in [r.position.y + 3, r.end.y - 4]:
+					var pc := Vector3(cx + 0.5, 0, cz + 0.5)
+					var taken := pc.distance_to(stairs_pos) < 2.5
+					for it0: Dictionary in interactables:
+						if (it0["pos"] as Vector3).distance_to(pc) < 1.5:
+							taken = true
+					if taken:
+						continue
+					set_block(cx, cz, true)
+					if Zone.has_models():
+						model("dungeon/pillar", pc, 0.55)
+					else:
+						put(Art.box(Vector3(0.8, 2.6, 0.8), Color(0.27, 0.28, 0.33)), pc + Vector3(0, 1.3, 0))
+		for i in randi_range(2, 5):
+			var bp := Vector3(randf_range(r.position.x + 1.0, r.end.x - 1.0), 0.05, randf_range(r.position.y + 1.0, r.end.y - 1.0))
+			if Zone.has_models():
+				model(["grave/bone_A", "grave/bone_B", "grave/skull", "grave/ribcage"][randi() % 4], bp, 0.45, randf() * 360.0)
+	_place_hazards(exit_rooms + [far, 0])
+	# 고블린: 시작 방 빼고 방마다 한 무리 (보통 방 2마리 · 큰 방·보물 방 3마리). 한 무리는 같이 달려든다
+	var pack := 0
+	var gob := 0
+	for i in range(1, rooms.size()):
+		var r4: Rect2i = rooms[i]
+		var n := 3 if (r4.get_area() >= F1_BIG_AREA or i == treasure) else 2
+		var roles: Array = ["goblin", "goblin_archer"]
+		if n == 3:
+			roles.append("goblin_shaman" if randf() < 0.35 else "goblin")
+		var c := _center(r4)
+		for j in roles.size():
+			var a3 := TAU * float(j) / float(roles.size()) + randf_range(-0.4, 0.4)
+			var sp := c + Vector3(sin(a3), 0, cos(a3)) * randf_range(2.2, 3.2)
+			if not can_stand(sp, 0.45) or sp.distance_to(stairs_pos) < 2.0:
+				sp = c + Vector3(sin(a3), 0, cos(a3)) * 1.4
+			if not can_stand(sp, 0.45):
+				continue
+			var m: Monster = main.spawn_monster(String(roles[j]), floor_no, sp, false, false, true)
+			if m is Goblin:
+				(m as Goblin).pack_id = pack
+				m.facing = Vector3(sin(a3), 0, cos(a3))
+				m.rotation.y = a3
+			gob += 1
+		pack += 1
+	f1_info = {"rooms": rooms.size(), "wide": wide_n, "goblins": gob, "packs": pack, "exits": exit_rooms.size(), "grid": F1_GRID}
