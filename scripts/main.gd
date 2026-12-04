@@ -139,6 +139,8 @@ func _ready() -> void:
 		_wildstest()
 	elif OS.get_cmdline_user_args().has("--hideouttest"):
 		_hideouttest()
+	elif OS.get_cmdline_user_args().has("--gobtest"):
+		_gobtest()
 
 func _build_view() -> void:
 	svc = SubViewportContainer.new()
@@ -7109,4 +7111,40 @@ func _potiontest() -> void:
 	await _wait(1.0)
 	await _shot("p7_bench")
 	print("POTIONTEST DONE")
+	get_tree().quit()
+
+
+# ───────── (12-04) 고블린 전사 전용 3D 점검 (이슈 #34) ─────────
+## 은신처에 고블린 전사 모형 셋을 세워 서 있기 · 공격 · 맞기 · 쓰러지기를 가까이서 찍는다
+func _gobtest() -> void:
+	await _wait(0.5)
+	hud.close_modal()
+	Game.new_character("모험가", "knight", 0)
+	start_game()
+	await _wait(0.6)
+	hud.close_modal()
+	var c := player.position + Vector3(0, 0, -2.5)
+	var gs: Array[ModelActor] = []
+	for i in 3:
+		var ga := ModelActor.new()
+		zone.add_child(ga)
+		ga.position = c + Vector3(-1.6 + 1.6 * i, 0, 0)
+		ga.setup_model("goblin")
+		ga.rotation.y = 0.0
+		gs.append(ga)
+	print("T gob set=", gs[0].set_name, " anims=", gs[0].anim.get_animation_list() if gs[0].anim else [])
+	var keep := cam.size
+	cam.size = 6.0
+	cam_target = c
+	await _wait(0.8)
+	await _shot("g1_idle")
+	gs[0].play_attack(0.35)
+	gs[1].hit_react(1.0)
+	gs[2].die()
+	await _wait(0.25)
+	await _shot("g2_attack_hit_die")
+	await _wait(1.2)
+	await _shot("g3_after")
+	cam.size = keep
+	print("T gob ok")
 	get_tree().quit()

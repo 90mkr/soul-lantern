@@ -32,7 +32,9 @@ const SETS := {
 	"archer": {"file": "Skeleton_Minion", "h": 1.62, "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.72, 1.05, 0.7)},
 	"wraith": {"file": "Skeleton_Minion", "h": 1.55, "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.7, 0.62, 1.15)},
 	# (12-04) 황야 고블린 — 전용 모형이 생기기 전까지 영웅 모형을 작게 · 초록빛으로
-	"goblin": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.3, "tint": Color(0.62, 0.95, 0.48)},
+	# (12-04, 이슈 #34) 고블린 전사 전용 3D — Hunyuan 모형 + Meshy 뼈대 · 동작 Idle · Running_A · Attack · Hit_A · Death_A. 도트 굵기는 아르켄과 같음(dot)
+	"goblin": {"file": "Goblin_Warrior", "keep": [], "h": 1.3, "skin_aabb": true, "dot": true, "attacks": ["Attack"], "combo": ["Attack", "Attack", "Attack"], "fallback": "goblin_tmp"},
+	"goblin_tmp": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.3, "tint": Color(0.62, 0.95, 0.48)},   # 모형 파일이 없을 때 임시
 	"goblin_archer": {"file": "Rogue_Hooded", "keep": ["Knife"], "h": 1.22, "tint": Color(0.6, 0.9, 0.5)},
 	"goblin_shaman": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.25, "tint": Color(0.68, 0.92, 0.55)},
 	"boss": {"file": "Skeleton_Warrior", "h": 4.4, "add_r": "Skeleton_Axe", "add_l": "Skeleton_Shield_Small_A", "idle": "Idle_Combat", "run": "Walking_D_Skeletons", "tint": Color(0.82, 0.92, 1.1), "px": 132},
@@ -130,6 +132,8 @@ static func arken_orig() -> bool:
 func setup_model(n: String) -> void:
 	if n == "mage" and arken_test():
 		n = "arken"
+	if SETS[n].has("fallback") and not ResourceLoader.exists(DIR + String(SETS[n]["file"]) + ".glb"):
+		n = String(SETS[n]["fallback"])
 	set_name = n
 	conf = SETS[n]
 	height = float(conf["h"]) * height_mul
@@ -147,7 +151,7 @@ func setup_model(n: String) -> void:
 	vp.transparent_bg = true
 	vp.size = Vector2i(px, px)
 	vp.msaa_3d = Viewport.MSAA_DISABLED
-	var dot := arken_dot() if set_name == "arken" else 0
+	var dot := arken_dot() if (set_name == "arken" or conf.get("dot", false)) else 0
 	if dot > 0:
 		# (시험, 이슈 #33) 아르켄 도트판: 주소 ?arkendot=48 또는 64 (키 1m당 점 수). 테두리·색 단계는 다른 캐릭터와 같은 도트 처리
 		px = int(view_size * float(dot))
