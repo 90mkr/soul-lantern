@@ -5,8 +5,8 @@ extends DungeonZone
 
 ## (12-04 팀장님) 네모 방 폐기 → 둥근 홀. 알비온·롤처럼 칸 모양이 겉으로 드러나지 않게:
 ## 안쪽 길 찾기는 1m 칸 그대로, 보이는 벽·바닥만 둥글게 그린다. 1단계 뼈대(임시 색), 이슈 #35.
-const R_HALL := 10.0          # 홀 반지름 (지름 20m)
-const R_WALK := 9.2           # 칸 가운데가 이 안이면 걸을 수 있음
+const R_HALL := 13.0          # 홀 반지름 (지름 26m) — 12-05 팀장님: 바깥 암벽 크기에 맞춰 10 → 13
+const R_WALK := 12.2          # 칸 가운데가 이 안이면 걸을 수 있음
 const WALL_T := 0.6           # 벽 두께
 const WALL_H_BACK := 2.2      # 뒤쪽(북쪽) 벽 높이
 const WALL_H_FRONT := 0.9     # 앞쪽(남쪽) 벽 높이 — 카메라 쪽이라 캐릭터를 가리지 않게
@@ -14,7 +14,7 @@ const GATE_X := 2.5           # 두 문: 가운데에서 좌우 2.5m
 const GATE_W := 2.6           # 문 자리 벽 틈 폭
 const HEARTH_R := 1.2         # 화로: 이 안은 못 지나감
 const RUG_R := 2.5            # 깔개 반지름 (지름 5m)
-const C := Vector3(13, 0, 13) # 홀 가운데 (격자 26×26)
+const C := Vector3(17, 0, 17) # 홀 가운데 (격자 34×34)
 const YAW := 45.0             # 카메라가 45° 돌아 있어서, 배치도 그만큼 돌려 「문이 화면 위 가운데」에 오게 한다
 
 ## 배치 좌표(가운데 기준, -z = 화면 위쪽) → 세계 좌표
@@ -39,7 +39,7 @@ func build() -> void:
 			"sun": Color(0.85, 0.9, 1.0), "sun_energy": 0.6, "fog_density": 0.0,
 			"shadow": true, "sun_rot": Vector3(-52, -30, 0),
 		}
-	init_grid(26, 26, true)
+	init_grid(34, 34, true)
 	for z in gh:
 		for x in gw:
 			if Vector2(x + 0.5 - C.x, z + 0.5 - C.z).length() < R_WALK:
@@ -73,9 +73,10 @@ func build() -> void:
 	_light(gate + R(Vector3(0, 1.6, 1.0)), Color(0.55, 0.75, 1.0), 1.0, 4.5)
 	_light(gate2 + R(Vector3(0, 1.6, 1.0)), Color(0.7, 1.0, 0.5), 1.0, 4.5)
 	# ── 창고 (왼쪽 위) ──
-	var st := L(Vector3(-6.5, 0, -6))
+	var st := L(Vector3(-8.5, 0, -7.8))
 	if v4():
-		model_h("hideout/chest", st, CHEST_H, face_c(Vector3(-6.5, 0, -6)))
+		model_h("hideout/chest", st, CHEST_H, face_c(Vector3(-8.5, 0, -7.8)))
+		_light(st + R(to_c(Vector3(-8.5, 0, -7.8)) * 1.2) + Vector3(0, 1.3, 0), Color(0.55, 0.75, 1.0), 1.2, 4.0)
 	else:
 		model("dungeon/chest_gold", st, 0.75, 45.0 + YAW)
 	set_block(int(st.x), int(st.z), true)
@@ -85,21 +86,22 @@ func build() -> void:
 	add_label(st + R(Vector3(0, 1.7, 0)), "창고", Color(1.0, 0.86, 0.5))
 	add_interact(st, 2.0, "창고 열기", _open_stash)
 	# ── 상인 (오른쪽 위) ──
-	var mc := L(Vector3(6.5, 0, -6))
+	var mc := L(Vector3(7.6, 0, -7.0))
 	if v4():
-		var sp := mc + R(Vector3(0.5, 0, -0.6))
-		model_h("hideout/stall", sp, STALL_H, face_c(Vector3(7.0, 0, -6.6)))
-		set_block(int(sp.x), int(sp.z), true)
+		model_h("hideout/stall", mc, STALL_H, face_c(Vector3(7.6, 0, -7.0)))
+		_block_disc(mc, 1.4)
 	else:
 		model("village/tent", mc + R(Vector3(0.6, 0, -0.6)), 3.0, -135.0 + YAW)
 		model("village/crate_open", mc + R(Vector3(-0.9, 0, -0.9)), 3.6, 10.0 + YAW)
 		model("village/sack", mc + R(Vector3(1.4, 0, 0.6)), 4.4, 40.0 + YAW)
-	npc(mc + R(Vector3(-0.5, 0, 0.6)), "상인", {}, -0.5)
-	add_interact(mc + R(Vector3(-0.5, 0, 0.6)), 1.9, "상인과 거래", _talk_merchant)
+	var mp := mc + R(to_c(Vector3(7.6, 0, -7.0)) * (2.3 if v4() else 0.0) + (Vector3.ZERO if v4() else Vector3(-0.5, 0, 0.6)))
+	npc(mp, "상인", {}, -0.5)
+	add_interact(mp, 1.9, "상인과 거래", _talk_merchant)
 	# ── 영혼 제련소 (오른쪽): 영혼 제련사 모르칸 ──
-	var mk := L(Vector3(8.5, 0, 1))
+	var mk := L(Vector3(10.6, 0, 1.3))
 	if v4():
-		model_h("hideout/forge", mk + R(Vector3(0.3, 0, 0)), FORGE_H, face_c(Vector3(8.5, 0, 1)))
+		model_h("hideout/forge", mk, FORGE_H, face_c(Vector3(10.6, 0, 1.3)))
+		_block_disc(mk, 1.2)
 		_light(mk + R(Vector3(-0.8, 1.4, 0)), Color(0.45, 0.7, 1.0), 1.6, 5.5)
 	else:
 		model("grave/shrine_candles", mk, 0.75, -90.0 + YAW)
@@ -107,12 +109,12 @@ func build() -> void:
 		model("grave/lantern_standing", mk + R(Vector3(-0.2, 0, 1.5)), 0.9)
 		_light(mk + R(Vector3(-0.8, 1.6, 0)), Color(0.68, 0.48, 1.0), 1.4, 5.5)
 	set_block(int(mk.x), int(mk.z), true)
-	npc(mk + R(Vector3(-1.4, 0, 0)), "영혼 제련사 모르칸", {}, -1.0)
-	add_interact(mk + R(Vector3(-1.4, 0, 0)), 1.9, "모르칸: 소울 랜턴 강화", _talk_morkan)
+	npc(mk + R(Vector3(-2.4, 0, 0)), "영혼 제련사 모르칸", {}, -1.0)
+	add_interact(mk + R(Vector3(-2.4, 0, 0)), 1.9, "모르칸: 소울 랜턴 강화", _talk_morkan)
 	# ── 연금술 작업대 (왼쪽, 모르칸 맞은편) — 12-04 이슈 #36: 재료로 치유 물약을 만든다 ──
-	var al := L(Vector3(-8.6, 0, -0.6))
+	var al := L(Vector3(-10.8, 0, -0.8))
 	if v4():
-		model_h("hideout/alchemy", al, ALCH_H, face_c(Vector3(-8.6, 0, -0.6)))
+		model_h("hideout/alchemy", al, ALCH_H, face_c(Vector3(-10.8, 0, -0.8)))
 	else:
 		model("village/crate_A_big", al, 3.2, 20.0 + YAW)
 		model("village/bucket_water", al + R(Vector3(0.1, 0.62, 0)), 3.0)
@@ -121,38 +123,25 @@ func build() -> void:
 	model("dungeon/barrel_small", al + R(Vector3(-0.5, 0, -1.4)), 0.8)
 	model("village/sack", al + R(Vector3(-0.4, 0, 1.4)), 4.0, -30.0 + YAW)
 	_light(al + R(Vector3(0.9, 1.5, 0)), Color(0.55, 1.0, 0.6), 1.1, 5.0)
-	npc(al + R(Vector3(1.3, 0, 0)), "연금술사", {}, 1.0)
 	add_label(al + R(Vector3(0, 1.9, 0)), "연금술 작업대", Color(0.7, 1.0, 0.7))
-	add_interact(al + R(Vector3(1.3, 0, 0)), 1.9, "연금술사: 치유 물약 만들기", _talk_alchemist)
+	add_interact(al + R(Vector3(1.4, 0, 0)), 2.0, "연금술 작업대: 치유 물약 만들기", _talk_alchemist)
 	# ── 훈련 자리 (왼쪽 아래) ──
-	var tr := L(Vector3(-7, 0, 4))
+	var tr := L(Vector3(-9, 0, 5.2))
 	model("village/weaponrack", tr + R(Vector3(-0.6, 0, -1.6)), 4.6, 60.0 + YAW)
 	for i in 2:
 		var tp := tr + R(Vector3(0.4 + i * 1.3, 0, 0.3 + i * 1.0))
 		model("village/target", tp, 4.6, 60.0 + YAW)
 		set_block(int(tp.x), int(tp.z), true)
-	npc(L(Vector3(-5, 0, 5)), "교관", {}, 0.4)
-	add_interact(L(Vector3(-5, 0, 5)), 1.7, "교관: 능력 올리기 · 조언", _talk_trainer)
+	npc(L(Vector3(-6.5, 0, 6.5)), "교관", {}, 0.4)
+	add_interact(L(Vector3(-6.5, 0, 6.5)), 1.7, "교관: 능력 올리기 · 조언", _talk_trainer)
 	# ── 쉼터 (오른쪽 아래): 안 고른 영웅들이 쉬고 있다 ──
-	var rs := L(Vector3(5.5, 0, 6.5))
+	var rs := L(Vector3(7.2, 0, 8.5))
 	model("grave/bench", rs + R(Vector3(-0.8, 0, 0.6)), 0.8, 30.0 + YAW)
 	model("grave/bench", rs + R(Vector3(1.0, 0, -0.6)), 0.8, 30.0 + YAW)
-	model("dungeon/banner_red", L(Vector3(7.2, 0.2, 6.9)), 0.6, -135.0 + YAW)
+	model("dungeon/banner_red", L(Vector3(9.4, 0.2, 9.0)), 0.6, -135.0 + YAW)
 	model("grave/lantern_standing", rs + R(Vector3(-2.2, 0, 1.6)), 0.9)
 	_light(rs + R(Vector3(-2.2, 1.2, 1.4)), Color(1.0, 0.8, 0.5), 0.8, 4.5)
-	var cur := String(Game.p.get("hero", "knight"))
-	var seats := [rs + R(Vector3(-1.6, 0, -0.6)), rs + R(Vector3(0.0, 0, -1.6)), rs + R(Vector3(0.2, 0, 1.2))]
-	var k := 0
-	for hn: String in ModelActor.HEROES:
-		if hn == cur or k >= seats.size() or not ModelActor.available(hn):
-			continue
-		var ma := ModelActor.new()
-		ma.rotation.y = PI * 0.25 + (float(k) - 1.0) * 0.5
-		put(ma, seats[k])
-		ma.setup_model(hn)
-		add_label(seats[k] + Vector3(0, 2.05, 0), String(ModelActor.HERO_NAMES[hn]), Color(0.8, 0.84, 0.92))
-		set_block(int(seats[k].x), int(seats[k].z), true)
-		k += 1
+	# (12-05 팀장님) 쉬는 영웅(도적·바바리안·마법사)은 없앰
 
 # ───────── 3단계 (12-05 01:04 팀장님 「아르켄 3D 모델링이랑 분위기 맞게 · 같은 패턴 짜침 · 푸른빛」) ─────────
 ## 아르켄과 같은 방식(원화 → Hunyuan 3D)으로 만든 기둥·문·영혼 화로 + 손그림 바닥 한 장 + 바깥 암벽 그림
@@ -161,10 +150,10 @@ const PILLAR_H := 3.8        # 석조 기둥 높이 (m)
 const PILLAR_N := 12         # 둘레 기둥 수 (문 자리 빼고)
 const BRAZIER_H := 1.6       # 영혼 화로 높이 (m)
 const CURB_H := 0.45         # 둘레 낮은 돌턱 높이 (m)
-const BACK_R := 15.0         # 바깥 암벽 그림 반지름
+const BACK_R := 14.8         # 바깥 암벽 그림 반지름
 const BACK_H := 9.0          # 바깥 암벽 그림 높이
 
-const CHEST_H := 1.0         # 2단계 소품 높이 (m)
+const CHEST_H := 1.3         # 2단계 소품 높이 (m)
 const STALL_H := 2.7
 const ALCH_H := 1.7
 const FORGE_H := 2.3
@@ -173,6 +162,16 @@ func v4() -> bool:
 	return v3() and ResourceLoader.exists("res://assets/models/hideout/chest.glb")
 
 ## 배치 좌표 v에 놓인 소품이 홀 가운데를 보게 하는 회전(도)
+func to_c(v: Vector3) -> Vector3:
+	return Vector3(-v.x, 0, -v.z).normalized()
+
+## pos 둘레 r(m) 안의 칸을 막는다 (큰 소품)
+func _block_disc(pos: Vector3, r: float) -> void:
+	for z in gh:
+		for x in gw:
+			if Vector2(x + 0.5 - pos.x, z + 0.5 - pos.z).length() < r:
+				set_block(x, z, true)
+
 func face_c(v: Vector3) -> float:
 	return rad_to_deg(atan2(-v.x, -v.z)) + YAW
 
