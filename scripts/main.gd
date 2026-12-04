@@ -229,7 +229,7 @@ func _apply_env(c: Dictionary) -> void:
 	sun.light_energy = float(c["sun_energy"])
 	sun.shadow_enabled = bool(c.get("shadow", false))
 	sun.rotation_degrees = c.get("sun_rot", Vector3(-55, -35, 0))
-	ModelActor.ground_shadow = bool(c.get("shadow", false))
+	ModelActor.sun_dir = -sun.global_basis.z
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = float(c.get("shadow_dist", 70.0))
 	sun.shadow_opacity = float(c.get("shadow_opacity", 0.55))
