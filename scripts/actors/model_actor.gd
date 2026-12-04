@@ -33,7 +33,7 @@ const SETS := {
 	"wraith": {"file": "Skeleton_Minion", "h": 1.55, "idle": "Idle_Combat", "run": "Running_C", "tint": Color(0.7, 0.62, 1.15)},
 	# (12-04) 황야 고블린 — 전용 모형이 생기기 전까지 영웅 모형을 작게 · 초록빛으로
 	# (12-04, 이슈 #34) 고블린 전사 전용 3D — Hunyuan 모형 + Meshy 뼈대 · 동작 Idle · Running_A · Attack · Hit_A · Death_A. 도트 굵기는 아르켄과 같음(dot)
-	"goblin": {"file": "Goblin_Warrior", "keep": [], "h": 1.3, "skin_aabb": true, "dot": true, "attacks": ["Attack"], "combo": ["Attack", "Attack", "Attack"], "fallback": "goblin_tmp"},
+	"goblin": {"file": "Goblin_Warrior", "keep": [], "h": 1.5, "skin_aabb": true, "dot": true, "attacks": ["Attack"], "combo": ["Attack", "Attack", "Attack"], "fallback": "goblin_tmp"},
 	"goblin_tmp": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.3, "tint": Color(0.62, 0.95, 0.48)},   # 모형 파일이 없을 때 임시
 	"goblin_archer": {"file": "Rogue_Hooded", "keep": ["Knife"], "h": 1.22, "tint": Color(0.6, 0.9, 0.5)},
 	"goblin_shaman": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.25, "tint": Color(0.68, 0.92, 0.55)},
