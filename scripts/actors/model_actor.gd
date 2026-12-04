@@ -14,7 +14,7 @@ const SETS := {
 	"barbarian": {"file": "Barbarian", "keep": ["1H_Axe", "Barbarian_Round_Shield"], "h": 1.85},
 	"rogue": {"file": "Rogue_Hooded", "keep": ["Knife", "Knife_Offhand"], "h": 1.72, "attacks": ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"], "combo": ["Dualwield_Melee_Attack_Stab", "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop"]},
 	"mage": {"file": "Mage", "keep": ["2H_Staff"], "h": 1.8, "attacks": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Stab"], "combo": ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "2H_Melee_Attack_Chop"]},
-	# (시험, 이슈 #33) 아르켄 새 3D — 주소에 ?arken=1 일 때만 마법사 대신 씀
+	# (이슈 #33) 아르켄 3D — 마법사 영웅의 모습 (12-04 본판 적용)
 	# 동작: Stand(가만히) · Idle(두리번, 4초 서 있으면 한 번) · Running_A · Cast · Roll(구르기)
 	"arken": {"file": "Arken", "keep": [], "h": 1.8, "skin_aabb": true, "hd": true, "attacks": ["Cast"], "combo": ["Cast", "Cast", "Cast"], "idle": "Stand", "idle_alt": "Idle", "roll": "Roll"},
 	# 마을 사람
@@ -81,17 +81,17 @@ static func _scene(file: String, ext := ".glb") -> PackedScene:
 func setup(_c: Dictionary) -> void:
 	pass
 
-## (시험, 이슈 #33) 웹 주소에 ?arken=1 이 있거나 실행 인자 --arken 이면 켜짐. 기본은 꺼짐 = 지금 마법사 그대로
+## (이슈 #33) 마법사 영웅 = 아르켄 3D (본판 기본). 웹 주소 ?arken=0 이나 --noarken 이면 옛 마법사 모형
 static var _arken := -1
 static func arken_test() -> bool:
 	if _arken < 0:
-		_arken = 0
-		if OS.get_cmdline_user_args().has("--arken"):
-			_arken = 1
+		_arken = 1   # (12-04 18:02 팀장님 「본판에」) 마법사는 항상 아르켄. 옛 마법사 모형은 --noarken 또는 ?arken=0
+		if OS.get_cmdline_user_args().has("--noarken"):
+			_arken = 0
 		elif OS.has_feature("web"):
 			var q = JavaScriptBridge.eval("window.location.search", true)
-			if typeof(q) == TYPE_STRING and String(q).contains("arken=1"):
-				_arken = 1
+			if typeof(q) == TYPE_STRING and String(q).contains("arken=0"):
+				_arken = 0
 		if _arken == 1 and not ResourceLoader.exists(DIR + "Arken.glb"):
 			_arken = 0
 	return _arken == 1
