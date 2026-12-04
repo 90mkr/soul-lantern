@@ -4118,15 +4118,13 @@ func show_title() -> void:
 	col.add_child(gap)
 	if Game.has_character:
 		var cont := _btn("이어하기   레벨 %d" % Game.level(), func() -> void:
-			fs_set(true)
-			close_modal(), 340)
+			close_modal(), 340)   # (12-04 팀장님) 자동 전체 화면 없음 — 전체 화면은 「전체 화면」 단추·Alt+Enter로만
 		cont.add_theme_font_override("font", font_b)
 		cont.add_theme_font_size_override("font_size", 22)
 		cont.custom_minimum_size = Vector2(340, 60)
 		_pill(cont, true, 30)
 		col.add_child(cont)
 	var newb := _btn("새로 시작", func() -> void:
-		fs_set(true)
 		_title_new(), 340)
 	newb.custom_minimum_size = Vector2(340, 52)
 	_pill(newb, not Game.has_character, 26)
@@ -4163,7 +4161,7 @@ func show_title() -> void:
 	_open_modal(root, "title")
 
 # ───────── 전체 화면 (12-02 팀장님: 웹에서도 주소창·북마크 없이 게임만) ─────────
-## 웹에서는 단추를 누르는 순간에만 전체 화면이 허락된다 → 「이어하기」「새로 시작」을 누르면 함께 켠다
+## 웹에서는 단추를 누르는 순간에만 전체 화면이 허락된다. (12-04 팀장님) 「이어하기」「새로 시작」은 더 이상 자동으로 켜지 않음 — 「전체 화면」 단추·Alt+Enter로만
 func fs_is() -> bool:
 	var m := DisplayServer.window_get_mode()
 	return m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
