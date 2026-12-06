@@ -22,6 +22,11 @@ const T := {
 	"dash_cd": 4.0, "dash_stam": 20.0, "stance_cd": 6.0, "stance_stam": 15.0,
 	"lock_range": 12.0, "lock_break": 16.0,
 	"assist_ang": 40.0, "assist_dist": 4.5, "assist_dash": 6.0,
+	# 활 (12-07 00:19 팀장님 「활 좀 넣어 줘」)
+	"arrows": 30, "draw_full": 0.7, "arrow_speed": 28.0, "arrow_life": 0.6,
+	"bow_dmg_min": 7.0, "bow_dmg_max": 22.0, "bow_post_min": 3.0, "bow_post_max": 12.0,
+	"bow_spread": 6.0, "bow_move": 0.5, "bow_assist_ang": 20.0, "bow_assist_dist": 16.0,
+	"multi_cd": 5.0, "multi_stam": 15.0, "multi_spread": 12.0,
 }
 
 ## 플레이어 공격: anim 동작 · a_from 시작 · a_hit 동작 속 맞는 순간 · a_end 끝 · hit/dur 실제 시간(초)
@@ -246,6 +251,17 @@ var p_dash_from := Vector3.ZERO
 var p_dash_dir := Vector3.ZERO
 var p_vel := Vector3.ZERO
 var p_focus: Foe = null      # 반격·처형 대상
+var weapon := "sword"         # sword | bow  (1 · 2 키)
+var arrows := 30
+var p_draw_from := 0.0        # 시위를 당기기 시작한 게임 시각
+var p_multi_cd := 0.0
+var bow: Node3D
+var bow_string: Array = []    # 시위 두 토막 (위·아래)
+var bow_tip_top := Vector3.ZERO
+var bow_tip_bot := Vector3.ZERO
+var hand_r: Node3D
+var aim_line: MeshInstance3D
+var shots: Array = []         # 날아가는 화살 {n, dir, dmg, post, kb, life, pierce, hit, big}
 var now_s := 0.0
 
 var foes: Array = []         # Foe
@@ -284,6 +300,7 @@ func _ready() -> void:
 	pb.play("Idle")
 	pb.face(Vector3(0, 0, -1), true)
 	_find_sword()
+	_build_bow()
 	_build_fx()
 	_build_hud()
 	var amb := AudioStreamPlayer.new()
@@ -409,6 +426,203 @@ func _ring_mesh(r0: float, r1: float, seg: int) -> ArrayMesh:
 		st.add_vertex(p00); st.add_vertex(p01); st.add_vertex(p11)
 		st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p10)
 	return st.commit()
+
+## 코드로 만든 활: 나무 활대(호) + 시위. 오른손(앞으로 뻗는 손)에 쥠
+func _build_bow() -> void:
+	hand_r = pb.model.find_child("handslot_r", true, false)
+	bow = Node3D.new()
+	add_child(bow)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.42, 0.27, 0.15)
+	wood.roughness = 0.8
+	var r := 0.6
+	var pts: Array = []
+	for i in 9:
+		var a := deg_to_rad(-62.0 + 124.0 * float(i) / 8.0)
+		pts.append(Vector3(0, r * sin(a), r * cos(a) - r * cos(deg_to_rad(62.0))))
+	for i in 8:
+		var a0: Vector3 = pts[i]
+		var a1: Vector3 = pts[i + 1]
+		var seg := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		var thick := 0.03 if absi(i - 4) <= 1 else 0.022
+		cm.top_radius = thick
+		cm.bottom_radius = thick
+		cm.height = a0.distance_to(a1) + 0.01
+		cm.radial_segments = 6
+		seg.mesh = cm
+		seg.material_override = wood
+		seg.position = (a0 + a1) * 0.5
+		var d := (a1 - a0).normalized()
+		seg.basis = Basis(Quaternion(Vector3.UP, d))
+		bow.add_child(seg)
+	bow_tip_top = pts[8]
+	bow_tip_bot = pts[0]
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(0.9, 0.88, 0.8)
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for i in 2:
+		var st := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = 0.006
+		c.bottom_radius = 0.006
+		c.height = 1.0
+		c.radial_segments = 4
+		st.mesh = c
+		st.material_override = sm
+		bow.add_child(st)
+		bow_string.append(st)
+	bow.visible = false
+	# 활 조준선
+	aim_line = MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.04, 1.0)
+	aim_line.mesh = qm
+	aim_line.material_override = _flat_mat(Color(1.0, 0.95, 0.75, 0.45), true)
+	aim_line.visible = false
+	add_child(aim_line)
+
+## 시위 당긴 정도(0~1)에 맞춰 활을 손에 붙이고 시위를 그린다
+func _update_bow(pull: float) -> void:
+	if not bow.visible:
+		return
+	var fw := pb.fwd()
+	var right := Vector3.UP.cross(fw).normalized()
+	var hand := hand_r.global_position if hand_r else p_pos + Vector3(0, 1.1, 0)
+	bow.global_transform = Transform3D(Basis(right, Vector3.UP, fw), hand - fw * 0.318)
+	var mid := Vector3(0, 0, -0.04 - 0.28 * pull)
+	var ends := [bow_tip_top, bow_tip_bot]
+	for i in 2:
+		var st: MeshInstance3D = bow_string[i]
+		var a: Vector3 = ends[i]
+		st.position = (a + mid) * 0.5
+		st.basis = Basis(Quaternion(Vector3.UP, (mid - a).normalized())).scaled(Vector3(1, a.distance_to(mid), 1))
+
+func _set_weapon(w: String) -> void:
+	if w == weapon or p_state in ["dead", "exec", "attack", "dodge"]:
+		return
+	weapon = w
+	_set_p("free")
+	p_press_ms = -1
+	if sword:
+		sword.visible = w == "sword"
+	bow.visible = w == "bow"
+	sfx.play("equip", -2.0)
+	_say("검" if w == "sword" else "활 (화살 %d)" % arrows, Color(0.95, 0.9, 0.75), 0.7)
+
+func _bow_draw_start() -> void:
+	if arrows <= 0:
+		_say("화살 없음 (R 다시 시작으로 채움)", Color(1.0, 0.6, 0.4), 0.8)
+		return
+	p_draw_from = now_s
+	_set_p("draw")
+	pb.face(_aim_dir(), true)
+	pb.play("1H_Ranged_Aiming", 0.08, 1.0)
+	sfx.play("charge", -8.0, 1.3)
+
+func _bow_release() -> void:
+	var k := clampf((now_s - p_draw_from) / T["draw_full"], 0.0, 1.0)
+	var full := k >= 0.999
+	var dir := _aim_dir()
+	var aiming := p_rmb
+	var spread: float = 0.0 if aiming else T["bow_spread"] * (1.0 - k)
+	dir = dir.rotated(Vector3.UP, deg_to_rad(randf_range(-spread, spread)))
+	_fire_arrow(dir, lerpf(T["bow_dmg_min"], T["bow_dmg_max"], k), lerpf(T["bow_post_min"], T["bow_post_max"], k), full)
+	_set_p("shoot")
+	pb.face(dir, true)
+	pb.play("1H_Ranged_Shoot", 0.03, 2.0, 0.25)
+
+func _fire_arrow(dir: Vector3, dmg: float, post: float, full: bool) -> void:
+	if arrows <= 0:
+		return
+	arrows -= 1
+	var n := Node3D.new()
+	var shaft := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.018
+	cm.bottom_radius = 0.018
+	cm.height = 0.8
+	cm.radial_segments = 5
+	shaft.mesh = cm
+	var mm := StandardMaterial3D.new()
+	mm.albedo_color = Color(0.75, 0.6, 0.4)
+	if full:
+		mm.emission_enabled = true
+		mm.emission = Color(1.0, 0.85, 0.5)
+		mm.emission_energy_multiplier = 1.5
+	shaft.material_override = mm
+	shaft.rotation.x = PI * 0.5
+	n.add_child(shaft)
+	var tip := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(0.06, 0.06, 0.14)
+	tip.mesh = tb
+	var tm := StandardMaterial3D.new()
+	tm.albedo_color = Color(0.85, 0.87, 0.9)
+	tm.metallic = 0.6
+	tip.material_override = tm
+	tip.position.z = 0.45
+	n.add_child(tip)
+	var fl := MeshInstance3D.new()
+	var fb := BoxMesh.new()
+	fb.size = Vector3(0.1, 0.01, 0.16)
+	fl.mesh = fb
+	fl.material_override = _flat_mat(Color(0.9, 0.9, 0.85, 0.9))
+	fl.position.z = -0.36
+	n.add_child(fl)
+	n.position = p_pos + Vector3(0, 1.15, 0) + dir * 0.6
+	n.rotation.y = atan2(dir.x, dir.z)
+	add_child(n)
+	shots.append({"n": n, "dir": dir, "dmg": dmg, "post": post, "kb": 1.2 if full else 0.3, "life": T["arrow_life"], "pierce": 1 if full else 0, "hit": [], "big": full})
+	sfx.play("arrow", -2.0, 1.15 if full else 1.0)
+	if full:
+		shake = maxf(shake, 0.05)
+
+func _update_shots(dt: float) -> void:
+	for sh in shots.duplicate():
+		var n: Node3D = sh["n"]
+		var from := n.position
+		var to: Vector3 = from + (sh["dir"] as Vector3) * T["arrow_speed"] * dt
+		n.position = to
+		sh["life"] = float(sh["life"]) - dt
+		var done := float(sh["life"]) <= 0.0 or Vector2(to.x, to.z).length() > 13.0
+		for f: Foe in foes:
+			if not f.alive() or (sh["hit"] as Array).has(f):
+				continue
+			var a := Vector3(from.x, 0, from.z)
+			var b2 := Vector3(to.x, 0, to.z)
+			var cp := Geometry3D.get_closest_point_to_segment(f.pos, a, b2)
+			if cp.distance_to(f.pos) <= 0.55:
+				(sh["hit"] as Array).append(f)
+				var big: bool = sh["big"]
+				_damage_enemy(f, float(sh["dmg"]), float(sh["post"]), float(sh["kb"]), sh["dir"], 0.06 if big else 0.03, 0.06 if big else 0.0, big)
+				if int(sh["pierce"]) <= 0:
+					done = true
+					break
+				sh["pierce"] = int(sh["pierce"]) - 1
+		if done:
+			n.queue_free()
+			shots.erase(sh)
+
+func _multishot() -> void:
+	if p_state != "free" and p_state != "draw":
+		return
+	if p_multi_cd > 0.0:
+		_say("세 발 쏘기 재사용 %.1f초" % p_multi_cd, Color(0.8, 0.8, 0.8), 0.5)
+		return
+	if arrows < 3:
+		_say("화살이 모자람", Color(1.0, 0.6, 0.4), 0.6)
+		return
+	if not _spend(T["multi_stam"]):
+		return
+	p_multi_cd = T["multi_cd"]
+	var d := _aim_dir()
+	for i in 3:
+		_fire_arrow(d.rotated(Vector3.UP, deg_to_rad(T["multi_spread"] * float(i - 1))), 14.0, 6.0, false)
+	_set_p("shoot")
+	pb.face(d, true)
+	pb.play("1H_Ranged_Shoot", 0.03, 2.0, 0.25)
+	_say("세 발 쏘기", Color(0.95, 0.9, 0.75), 0.5)
 
 func _find_sword() -> void:
 	for mi: MeshInstance3D in pb.meshes:
@@ -840,6 +1054,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 					move_active = false
 					return
 		match kc:
+			KEY_1: _set_weapon("sword")
+			KEY_2: _set_weapon("bow")
 			KEY_SHIFT: _dodge()
 			KEY_Q: _dash()
 			KEY_E: _stance()
@@ -886,8 +1102,8 @@ func _toggle_mode() -> void:
 
 func _guide_text() -> String:
 	if mouse_mode:
-		return "마우스 모드 (F1 바꾸기)\n오른쪽 클릭  이동 (누르고 있으면 계속 따라감)  ·  S  멈추기\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기) — 마우스 쪽 적에게 쏠림\nE 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n스페이스  구르기 (마우스 쪽으로)  ·  Q 돌진 베기  ·  W 반격 자세  ·  F 처형\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
-	return "키보드 모드 (F1 바꾸기)\nWASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기  ·  Q 돌진 베기  ·  E 반격 자세  ·  F 처형\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
+		return "마우스 모드 (F1 바꾸기)\n오른쪽 클릭  이동 (누르고 있으면 계속 따라감)  ·  S  멈추기\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기) — 마우스 쪽 적에게 쏠림\nE 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n스페이스  구르기 (마우스 쪽으로)  ·  Q 돌진 베기  ·  W 반격 자세  ·  F 처형\n1 검  ·  2 활 (왼쪽 당겼다 놓기 · E 조준 · Q 세 발 쏘기)\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
+	return "키보드 모드 (F1 바꾸기)\nWASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기  ·  Q 돌진 베기  ·  E 반격 자세  ·  F 처형\n1 검  ·  2 활 (왼쪽 당겼다 놓기 · 오른쪽 조준 · Q 세 발 쏘기)\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
 
 func _move_input() -> Vector3:
 	if mouse_mode:
@@ -935,6 +1151,12 @@ func _assist_target(reach := -1.0) -> Foe:
 		md = pb.fwd()
 	md = md.normalized()
 	var maxd: float = T["assist_dist"] if reach < 0.0 else reach
+	var max_ang: float = T["assist_ang"]
+	if weapon == "bow":
+		if p_rmb:
+			return null   # 조준 중엔 마우스 그대로
+		maxd = T["bow_assist_dist"]
+		max_ang = T["bow_assist_ang"]
 	var best: Foe = null
 	var bs := 999.0
 	for f: Foe in foes:
@@ -946,9 +1168,9 @@ func _assist_target(reach := -1.0) -> Foe:
 		if dist > maxd or dist < 0.05:
 			continue
 		var ang := rad_to_deg(md.angle_to(to.normalized()))
-		if ang > T["assist_ang"]:
+		if ang > max_ang:
 			continue
-		var score := ang / float(T["assist_ang"]) + dist / maxd * 0.6
+		var score := ang / max_ang + dist / maxd * 0.6
 		if score < bs:
 			bs = score
 			best = f
@@ -1028,6 +1250,10 @@ func _update_lock() -> void:
 # ───────── 입력 → 플레이어 행동 ─────────
 func _lmb_down() -> void:
 	p_lmb = true
+	if weapon == "bow":
+		if p_state in ["free", "shoot"]:
+			_bow_draw_start()
+		return
 	if p_state == "attack":
 		p_buffer = true
 		return
@@ -1037,6 +1263,10 @@ func _lmb_down() -> void:
 
 func _lmb_up() -> void:
 	p_lmb = false
+	if weapon == "bow":
+		if p_state == "draw":
+			_bow_release()
+		return
 	if p_state == "charge":
 		if now_s - p_press_s >= T["charge_full"] - 0.001:
 			_start_attack("heavy")
@@ -1050,6 +1280,8 @@ func _lmb_up() -> void:
 
 func _rmb_down() -> void:
 	p_rmb = true
+	if weapon == "bow":
+		return   # 활을 든 동안 오른쪽(마우스 모드 E) = 조준. 막기·패링 없음
 	var now := Time.get_ticks_msec()
 	if now - p_last_press_ms >= int(T["parry_lock"] * 1000.0) or p_parry_used:
 		p_parry_ms = now
@@ -1138,6 +1370,9 @@ func _dodge() -> void:
 	sfx.play("dash", -6.0)
 
 func _dash() -> void:
+	if weapon == "bow":
+		_multishot()
+		return
 	if p_state != "free" and not (p_state == "attack" and (p_atk.get("cancel", false) or p_hit_done)):
 		return
 	if p_dash_cd > 0.0:
@@ -1152,6 +1387,9 @@ func _dash() -> void:
 	sfx.play("dash", -2.0)
 
 func _stance() -> void:
+	if weapon == "bow":
+		_say("활 기술 2는 아직 없음", Color(0.8, 0.8, 0.8), 0.6)
+		return
 	if p_state != "free":
 		return
 	if p_stance_cd > 0.0:
@@ -1215,7 +1453,7 @@ func _p_update(dt: float) -> void:
 	p_stance_cd = maxf(0.0, p_stance_cd - dt)
 	p_stam_t += dt
 	if p_stam_t >= T["stam_delay"] and p_state != "dodge":
-		var rate: float = T["stam_regen_block"] if (p_state == "free" and p_rmb) else T["stam_regen"]
+		var rate: float = T["stam_regen_block"] if (p_state == "free" and _guarding()) else T["stam_regen"]
 		p_stam = minf(T["stam"], p_stam + rate * dt)
 	p_full_t = p_full_t + dt if p_stam >= T["stam"] - 0.01 else 0.0
 	p_pos += p_vel * dt
@@ -1224,7 +1462,7 @@ func _p_update(dt: float) -> void:
 	var aim := _aim_dir()
 	match p_state:
 		"free":
-			if p_press_ms >= 0 and p_lmb and now_s - p_press_s >= T["tap"]:
+			if weapon == "sword" and p_press_ms >= 0 and p_lmb and now_s - p_press_s >= T["tap"]:
 				p_press_ms = -1
 				if p_stam > 0.5:
 					_set_p("charge")
@@ -1234,7 +1472,12 @@ func _p_update(dt: float) -> void:
 					charge_ring.visible = true
 					sfx.play("charge", -4.0)
 					return
-			if p_rmb:
+			if p_rmb and weapon == "bow":
+				# 활 조준: 천천히 걸으며 조준선
+				pb.face(aim)
+				_apply_move(mv, T["move"] * T["bow_move"], dt)
+				pb.loop("1H_Ranged_Aiming", 1.0)
+			elif _guarding():
 				pb.face(aim)
 				_apply_move(mv, T["move"] * T["block_move"], dt)
 				if pb.cur != "Blocking" and pb.cur != "Block_Hit":
@@ -1311,6 +1554,23 @@ func _p_update(dt: float) -> void:
 					return
 				p_buffer = false
 				_set_p("free")
+		"draw":
+			pb.face(aim)
+			_apply_move(mv, T["move"] * T["bow_move"], dt)
+			var kd := clampf((now_s - p_draw_from) / T["draw_full"], 0.0, 1.0)
+			if kd >= 1.0 and not bow.has_meta("full"):
+				bow.set_meta("full", true)
+				pb.flash = 0.4
+				sfx.play("perk", -6.0)
+			if kd < 1.0:
+				bow.remove_meta("full")
+			if not p_lmb:
+				_bow_release()
+		"shoot":
+			if p_t >= 0.22:
+				_set_p("free")
+				if p_lmb and weapon == "bow":
+					_bow_draw_start()
 		"dodge":
 			var k3 := clampf(p_t / T["dodge_dur"], 0.0, 1.0)
 			var spd2: float = T["dodge_dist"] / T["dodge_dur"] * 2.0 * (1.0 - k3)
@@ -1362,6 +1622,9 @@ func _apply_move(mv: Vector3, spd: float, dt: float) -> void:
 			move_active = false
 			return
 	p_pos += step
+
+func _guarding() -> bool:
+	return p_rmb and weapon == "sword"
 
 func _iframe() -> bool:
 	return p_state == "dodge" and Time.get_ticks_msec() - p_dodge_ms <= int(T["dodge_iframe"] * 1000.0)
@@ -1676,7 +1939,7 @@ func _enemy_strike(f: Foe) -> void:
 		p_focus = f
 		_start_attack("counter")
 		return
-	var parry_ok := not p_parry_used and now - p_parry_ms <= int(T["parry_win"] * 1000.0) and p_state in ["free", "attack", "charge", "blockhit"]
+	var parry_ok := weapon == "sword" and not p_parry_used and now - p_parry_ms <= int(T["parry_win"] * 1000.0) and p_state in ["free", "attack", "charge", "blockhit"]
 	if parry_ok and kind != "yellow":
 		p_parry_used = true
 		_set_p("free")
@@ -1698,7 +1961,7 @@ func _enemy_strike(f: Foe) -> void:
 			_stagger_enemy(f, 1.3 if kind == "red" else 1.0)
 		return
 	var facing_ok := rad_to_deg(pb.fwd().angle_to(-to_p.normalized())) <= 75.0
-	if p_state == "free" and p_rmb and facing_ok:
+	if p_state == "free" and _guarding() and facing_ok:
 		if kind == "normal":
 			var cost: float = dmg * T["block_stam_mul"]
 			p_stam -= cost
@@ -1726,7 +1989,7 @@ func _enemy_strike(f: Foe) -> void:
 		else:
 			_hurt_player(dmg, f.pos, "막기 불가 공격!" if kind == "red" else "노란색은 피해야 해요!")
 			return
-	_hurt_player(dmg, f.pos, "노란색은 피해야 해요!" if (kind == "yellow" and p_rmb) else "")
+	_hurt_player(dmg, f.pos, "노란색은 피해야 해요!" if (kind == "yellow" and _guarding()) else "")
 
 func _stagger_enemy(f: Foe, sec: float) -> void:
 	_hide_tele(f)
@@ -1772,6 +2035,21 @@ func _process(delta: float) -> void:
 		f.b.root.position = f.pos
 		f.b.tick(dt, 7.0)
 	_update_trail(dt)
+	_update_shots(dt)
+	p_multi_cd = maxf(0.0, p_multi_cd - dt)
+	var pull := 0.0
+	if p_state == "draw":
+		pull = clampf((now_s - p_draw_from) / T["draw_full"], 0.0, 1.0)
+	_update_bow(pull)
+	var show_aim := weapon == "bow" and (p_state == "draw" or (p_rmb and p_state == "free"))
+	aim_line.visible = show_aim
+	if show_aim:
+		var ad := _aim_dir()
+		var alen := 8.0 if p_rmb else 4.0 + 6.0 * pull
+		var abasis := Basis(ad.cross(Vector3.UP).normalized(), ad, Vector3.UP)
+		abasis.y *= alen
+		aim_line.global_transform = Transform3D(abasis, p_pos + ad * (alen * 0.5 + 0.4) + Vector3(0, 0.04, 0))
+		(aim_line.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.95, 0.75, 0.18 + 0.3 * pull) if pull < 1.0 else Color(1.0, 0.95, 0.7, 0.55)
 	var rdt := delta / maxf(0.01, ts)
 	_update_cam(rdt)
 	_update_hud(rdt)
@@ -1825,7 +2103,7 @@ func _set_bar(bar: Array, ratio: float) -> void:
 func _update_hud(rdt: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	var cx := vs.x * 0.5
-	(ui["guide"] as Label).position = Vector2(24, vs.y - 136)
+	(ui["guide"] as Label).position = Vector2(24, vs.y - 156)
 	(ui["br"] as Label).position = Vector2(vs.x - 444, vs.y - 84)
 	(ui["leg"] as Label).position = Vector2(vs.x - 334, 16)
 	var bx := ui["btns"] as HBoxContainer
@@ -1868,7 +2146,7 @@ func _update_hud(rdt: float) -> void:
 	pf.size.x = w
 	pf.position = Vector2(cx - w * 0.5, 56)
 	pf.color = Color(1.0, 0.45, 0.2) if (ff and ff.state == "broken") else Color(1.0, 0.72, 0.25)
-	(ui["emp"] as Label).text = "다음 공격 강화!" if now_s <= p_empower_until else ""
+	(ui["emp"] as Label).text = ("무기: 검 (1)  ·  활 (2)" if weapon == "sword" else "무기: 활 (2)  ·  화살 %d / %d" % [arrows, int(T["arrows"])]) + ("     다음 공격 강화!" if now_s <= p_empower_until else "")
 	(ui["br"] as Label).text = "Q 돌진 베기  %s\n%s 반격 자세  %s\n몬스터 %d마리 · 보조 조준 %s (G) · 적 공격 %s · 카메라 %d°" % [
 		"준비" if p_dash_cd <= 0.0 else "%.1f초" % p_dash_cd,
 		"W" if mouse_mode else "E",
@@ -1896,6 +2174,8 @@ func _reset() -> void:
 	p_vel = Vector3.ZERO
 	p_dash_cd = 0.0
 	p_stance_cd = 0.0
+	p_multi_cd = 0.0
+	arrows = int(T["arrows"])
 	_set_p("free")
 	pb.tint = Color(1, 1, 1, 0)
 	pb.play("Idle")
@@ -2110,6 +2390,43 @@ func _run_test() -> void:
 	_check("마우스 모드 스페이스 구르기 = 마우스 쪽 (x %.2f → %.2f)" % [from.x, p_pos.x], p_pos.x < from.x - 2.5)
 	_toggle_mode()
 	_check("키보드 모드로 돌아감 (%s)" % (not mouse_mode), not mouse_mode)
+	# 12) 활
+	await _wait(0.8)
+	_set_p("free")
+	e.hp = T["e_hp"]; e.post = 0.0
+	_set_e(e, "chase")
+	e.pos = Vector3(0, 0, -4)
+	p_pos = Vector3(0, 0, 4)
+	mouse_g = e.pos
+	_set_weapon("bow")
+	_check("활 들기 (%s, 검 숨김 %s)" % [weapon, sword and not sword.visible], weapon == "bow" and bow.visible)
+	await _wait(0.2)
+	var hp_b := e.hp
+	_lmb_down()
+	await _wait(0.05)
+	_lmb_up()
+	await _wait(0.6)
+	_check("짧게 쏘기 피해 %.1f (7~11)" % (hp_b - e.hp), hp_b - e.hp >= 6.9 and hp_b - e.hp <= 11.0)
+	hp_b = e.hp
+	p_rmb = true
+	_lmb_down()
+	await _wait(0.45)
+	await _shot("11_bow_draw")
+	await _wait(0.35)
+	_lmb_up()
+	await _wait(0.08)
+	await _shot("12_bow_shot")
+	await _wait(0.6)
+	p_rmb = false
+	_check("끝까지 당겨 쏘기 피해 %.1f (기대 22)" % (hp_b - e.hp), absf(hp_b - e.hp - 22.0) < 0.6)
+	var ar0 := arrows
+	hp_b = e.hp
+	_dash()
+	await _wait(0.7)
+	_check("세 발 쏘기 (화살 %d → %d, 피해 %.0f)" % [ar0, arrows, hp_b - e.hp], ar0 - arrows == 3 and hp_b - e.hp >= 14.0)
+	await _wait(0.4)
+	_set_weapon("sword")
+	_check("검으로 돌아감 (%s)" % weapon, weapon == "sword" and sword.visible and not bow.visible)
 	print("EVENTS ", events)
 	Engine.time_scale = 1.0
 	get_tree().quit()
