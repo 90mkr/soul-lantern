@@ -3,7 +3,7 @@ extends Node3D
 ## (시험, 12-06 팀장님 「검으로 전투 시스템 확인」) 검 전투 시험장 — 이슈 #39
 ## 본 게임과 따로 돌아간다. 웹 주소 ?swordlab=1 · 실행 인자 --swordlab
 ## 조작: WASD 이동 · 왼쪽 클릭 공격(3연타, 길게 = 모아 베기) · 오른쪽 막기(맞기 직전 = 패링)
-##       쉬프트 구르기 · Q 돌진 베기 · E 반격 자세 · F 처형 · 휠 클릭 락온 · 탭 마우스 근처 적으로
+##       쉬프트 구르기 · Q 돌진 베기 · E 방패 반격 · 3 방패 벗기/끼기 · F 처형 · 휠 클릭 락온 · 탭 마우스 근처 적으로
 ##       ESC 일시정지 · G 보조 조준 끄기/켜기 · P 적 공격 멈춤 · V 카메라 각도 · R 다시
 
 const CHARS := "res://assets/models/chars/"
@@ -25,7 +25,12 @@ const T := {
 	# 활 (12-07 00:19 팀장님 「활 좀 넣어 줘」)
 	"arrows": 30, "draw_full": 0.7, "arrow_speed": 28.0, "arrow_life": 0.6,
 	"bow_dmg_min": 7.0, "bow_dmg_max": 22.0, "bow_post_min": 3.0, "bow_post_max": 12.0,
-	"bow_spread": 6.0, "bow_move": 0.5, "bow_assist_ang": 20.0, "bow_assist_dist": 16.0,
+	"bow_move": 0.5,
+	# 활 조준점 (12-07 팀장님 「덕코프처럼 벌어진 조준점, 우클릭 꾹 누르면 영점」) — 단위: 도
+	"bow_hip": 10.0, "bow_ads_min": 1.0, "bow_ads_time": 0.6, "bow_move_add": 5.0,
+	"bow_draw_add": 4.0, "bow_kick": 4.0, "bow_kick_rec": 12.0,
+	# 방패 (12-07 팀장님 「방패 보조 무기, E = 방패 기술」)
+	"shield_cut": 0.85, "shield_stam_mul": 1.0, "guard_ang": 75.0, "shield_ang": 90.0, "whiff": 0.3, "bow_assist_ang": 20.0, "bow_assist_dist": 16.0,
 	"multi_cd": 5.0, "multi_stam": 15.0, "multi_spread": 12.0,
 }
 
@@ -42,7 +47,7 @@ const ATK := {
 	"dash": {"anim": "1H_Melee_Attack_Stab", "a_from": 0.0, "a_hit": 0.25, "a_end": 0.7, "hit": 0.12, "dur": 0.42,
 		"dmg": 18.0, "post": 10.0, "range": 1.4, "arc": 360.0, "kb": 0.5, "stam": 0.0, "stop": 0.06, "shake": 0.06, "cancel": false, "lunge": 0.0},
 	"counter": {"anim": "Block_Attack", "a_from": 0.0, "a_hit": 0.45, "a_end": 0.9, "hit": 0.18, "dur": 0.5,
-		"dmg": 25.0, "post": 25.0, "range": 2.6, "arc": 200.0, "kb": 1.0, "stam": 0.0, "stop": 0.12, "shake": 0.15, "cancel": false, "lunge": 0.3},
+		"dmg": 12.0, "post": 45.0, "range": 2.6, "arc": 200.0, "kb": 2.5, "stam": 0.0, "stop": 0.12, "shake": 0.15, "cancel": false, "lunge": 0.3},
 	"exec": {"anim": "1H_Melee_Attack_Chop", "a_from": 0.2, "a_hit": 0.6, "a_end": 1.0, "hit": 0.55, "dur": 1.1,
 		"dmg": 90.0, "post": 0.0, "range": 3.0, "arc": 360.0, "kb": 2.5, "stam": 0.0, "stop": 0.2, "shake": 0.35, "cancel": false, "lunge": 0.0},
 }
@@ -261,6 +266,12 @@ var bow_tip_top := Vector3.ZERO
 var bow_tip_bot := Vector3.ZERO
 var hand_r: Node3D
 var aim_line: MeshInstance3D
+var shield: MeshInstance3D
+var has_shield := true
+var p_ads := 0.0        # 조준 정도 0~1 (우클릭 꾹)
+var p_kick := 0.0       # 쏜 직후 벌어짐(도)
+var reticle: Node3D     # 덕코프식 조준점 (가운데 점 + 네 개의 눈금)
+var reticle_ticks: Array = []
 var shots: Array = []         # 날아가는 화살 {n, dir, dmg, post, kb, life, pierce, hit, big}
 var now_s := 0.0
 
@@ -296,7 +307,7 @@ func _ready() -> void:
 	sfx = Sfx.new()
 	add_child(sfx)
 	_build_world()
-	pb = Body.new(self, CHARS + "Knight.glb", 1.8, ["1H_Sword"], ["Idle", "Running_A", "Blocking", "Walking_A", "Walking_Backwards", "Running_Strafe_Left", "Running_Strafe_Right"])
+	pb = Body.new(self, CHARS + "Knight.glb", 1.8, ["1H_Sword", "Round_Shield"], ["Idle", "Running_A", "Blocking", "Walking_A", "Walking_Backwards", "Running_Strafe_Left", "Running_Strafe_Right"])
 	pb.play("Idle")
 	pb.face(Vector3(0, 0, -1), true)
 	_find_sword()
@@ -506,6 +517,8 @@ func _set_weapon(w: String) -> void:
 	p_press_ms = -1
 	if sword:
 		sword.visible = w == "sword"
+	if shield:
+		shield.visible = w == "sword" and has_shield
 	bow.visible = w == "bow"
 	sfx.play("equip", -2.0)
 	_say("검" if w == "sword" else "활 (화살 %d)" % arrows, Color(0.95, 0.9, 0.75), 0.7)
@@ -524,13 +537,19 @@ func _bow_release() -> void:
 	var k := clampf((now_s - p_draw_from) / T["draw_full"], 0.0, 1.0)
 	var full := k >= 0.999
 	var dir := _aim_dir()
-	var aiming := p_rmb
-	var spread: float = 0.0 if aiming else T["bow_spread"] * (1.0 - k)
+	var spread := _bow_spread(k)
 	dir = dir.rotated(Vector3.UP, deg_to_rad(randf_range(-spread, spread)))
+	p_kick = minf(p_kick + T["bow_kick"], 10.0)
 	_fire_arrow(dir, lerpf(T["bow_dmg_min"], T["bow_dmg_max"], k), lerpf(T["bow_post_min"], T["bow_post_max"], k), full)
 	_set_p("shoot")
 	pb.face(dir, true)
 	pb.play("1H_Ranged_Shoot", 0.03, 2.0, 0.25)
+
+## 지금 화살이 벌어지는 각(도): 그냥 쏘면 크게, 우클릭을 꾹 누르면 0.6초에 걸쳐 1도까지 좁혀짐
+func _bow_spread(k := 1.0) -> float:
+	var base: float = lerpf(T["bow_hip"], T["bow_ads_min"], p_ads)
+	var moving := 1.0 if _move_input() != Vector3.ZERO else 0.0
+	return base + T["bow_move_add"] * moving * (1.0 - 0.6 * p_ads) + T["bow_draw_add"] * (1.0 - k) + p_kick
 
 func _fire_arrow(dir: Vector3, dmg: float, post: float, full: bool) -> void:
 	if arrows <= 0:
@@ -628,6 +647,8 @@ func _find_sword() -> void:
 	for mi: MeshInstance3D in pb.meshes:
 		if String(mi.name) == "1H_Sword":
 			sword = mi
+		elif String(mi.name) == "Round_Shield":
+			shield = mi
 	if sword:
 		var s := sword.get_aabb().size
 		sword_ax = Vector3.UP
@@ -662,6 +683,21 @@ func _build_fx() -> void:
 	cursor.mesh = _ring_mesh(0.22, 0.28, 24)
 	cursor.material_override = _flat_mat(Color(1, 1, 1, 0.35))
 	add_child(cursor)
+	reticle = Node3D.new()
+	add_child(reticle)
+	var dot := MeshInstance3D.new()
+	dot.mesh = _ring_mesh(0.0, 0.06, 12)
+	dot.material_override = _flat_mat(Color(1, 1, 1, 0.8))
+	reticle.add_child(dot)
+	for i in 4:
+		var t := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.28, 0.01, 0.05)
+		t.mesh = bm
+		t.material_override = _flat_mat(Color(1, 1, 1, 0.75))
+		reticle.add_child(t)
+		reticle_ticks.append(t)
+	reticle.visible = false
 	move_marker = MeshInstance3D.new()
 	move_marker.mesh = _ring_mesh(0.3, 0.4, 32)
 	move_marker.material_override = _flat_mat(Color(0.55, 0.95, 0.55, 0.6))
@@ -1056,6 +1092,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		match kc:
 			KEY_1: _set_weapon("sword")
 			KEY_2: _set_weapon("bow")
+			KEY_3: _toggle_shield()
 			KEY_SHIFT: _dodge()
 			KEY_Q: _dash()
 			KEY_E: _stance()
@@ -1071,6 +1108,13 @@ func _unhandled_input(ev: InputEvent) -> void:
 				cam_pitch = 50.0 if cam_pitch < 46.0 else 42.0
 				_say("카메라 %d°" % int(cam_pitch), Color(0.8, 0.9, 1.0))
 			KEY_R: _reset()
+
+func _toggle_shield() -> void:
+	has_shield = not has_shield
+	if shield:
+		shield.visible = weapon == "sword" and has_shield
+	sfx.play("equip", -2.0)
+	_say("방패 낌 (막기 85%·기력 1배·앞 90°)" if has_shield else "방패 벗음 (막기 70%·기력 1.5배·앞 75°)", Color(0.95, 0.9, 0.75), 1.0)
 
 func _toggle_pause() -> void:
 	paused = not paused
@@ -1102,8 +1146,8 @@ func _toggle_mode() -> void:
 
 func _guide_text() -> String:
 	if mouse_mode:
-		return "마우스 모드 (F1 바꾸기)\n오른쪽 클릭  이동 (누르고 있으면 계속 따라감)  ·  S  멈추기\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기) — 마우스 쪽 적에게 쏠림\nE 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n스페이스  구르기 (마우스 쪽으로)  ·  Q 돌진 베기  ·  W 반격 자세  ·  F 처형\n1 검  ·  2 활 (왼쪽 당겼다 놓기 · E 조준 · Q 세 발 쏘기)\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
-	return "키보드 모드 (F1 바꾸기)\nWASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기  ·  Q 돌진 베기  ·  E 반격 자세  ·  F 처형\n1 검  ·  2 활 (왼쪽 당겼다 놓기 · 오른쪽 조준 · Q 세 발 쏘기)\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
+		return "마우스 모드 (F1 바꾸기)\n오른쪽 클릭  이동 (누르고 있으면 계속 따라감)  ·  S  멈추기\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기) — 마우스 쪽 적에게 쏠림\nE 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n스페이스  구르기 (마우스 쪽으로)  ·  Q 돌진 베기  ·  W 방패 반격  ·  F 처형\n1 검·방패  ·  2 활 (왼쪽 당겼다 놓기 · E 꾹 = 조준점 좁히기 · Q 세 발 쏘기)  ·  3 방패 벗기/끼기\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
+	return "키보드 모드 (F1 바꾸기)\nWASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기  ·  Q 돌진 베기  ·  E 방패 반격  ·  F 처형\n1 검·방패  ·  2 활 (왼쪽 당겼다 놓기 · 오른쪽 꾹 = 조준점 좁히기 · Q 세 발 쏘기)  ·  3 방패 벗기/끼기\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
 
 func _move_input() -> Vector3:
 	if mouse_mode:
@@ -1153,10 +1197,7 @@ func _assist_target(reach := -1.0) -> Foe:
 	var maxd: float = T["assist_dist"] if reach < 0.0 else reach
 	var max_ang: float = T["assist_ang"]
 	if weapon == "bow":
-		if p_rmb:
-			return null   # 조준 중엔 마우스 그대로
-		maxd = T["bow_assist_dist"]
-		max_ang = T["bow_assist_ang"]
+		return null   # 활은 보조 조준 없이 조준점(영점)으로만 맞힌다
 	var best: Foe = null
 	var bs := 999.0
 	for f: Foe in foes:
@@ -1388,12 +1429,15 @@ func _dash() -> void:
 
 func _stance() -> void:
 	if weapon == "bow":
-		_say("활 기술 2는 아직 없음", Color(0.8, 0.8, 0.8), 0.6)
+		_say("방패는 근접에서만 (1로 검·방패)", Color(0.8, 0.8, 0.8), 0.6)
+		return
+	if not has_shield:
+		_say("방패가 없음 (3으로 끼기)", Color(0.8, 0.8, 0.8), 0.6)
 		return
 	if p_state != "free":
 		return
 	if p_stance_cd > 0.0:
-		_say("반격 자세 재사용 %.1f초" % p_stance_cd, Color(0.8, 0.8, 0.8), 0.5)
+		_say("방패 반격 재사용 %.1f초" % p_stance_cd, Color(0.8, 0.8, 0.8), 0.5)
 		return
 	if not _spend(T["stance_stam"]):
 		return
@@ -1580,7 +1624,13 @@ func _p_update(dt: float) -> void:
 		"stance":
 			pb.face(_aim_dir())
 			if p_t >= 1.0:
+				# 헛침: 0.3초 빈틈
 				pb.tint = Color(1, 1, 1, 0)
+				_set_p("recover")
+				pb.play("Idle", 0.15)
+				_say("헛침", Color(0.75, 0.75, 0.75), 0.4)
+		"recover":
+			if p_t >= T["whiff"]:
 				_set_p("free")
 		"hurt":
 			if p_t >= 0.35:
@@ -1933,7 +1983,7 @@ func _enemy_strike(f: Foe) -> void:
 		return
 	if p_state == "stance" and kind != "yellow":
 		pb.tint = Color(1, 1, 1, 0)
-		_say("반격!", Color(1.0, 0.85, 0.35))
+		_say("방패 반격!", Color(1.0, 0.85, 0.35))
 		_sparks(p_pos + Vector3(0, 1.2, 0) - to_p.normalized() * 0.4, Color(1.0, 0.8, 0.3), 24, 7.0)
 		_stagger_enemy(f, 1.0)
 		p_focus = f
@@ -1960,13 +2010,14 @@ func _enemy_strike(f: Foe) -> void:
 		else:
 			_stagger_enemy(f, 1.3 if kind == "red" else 1.0)
 		return
-	var facing_ok := rad_to_deg(pb.fwd().angle_to(-to_p.normalized())) <= 75.0
+	var g_ang: float = T["shield_ang"] if has_shield else T["guard_ang"]
+	var facing_ok := rad_to_deg(pb.fwd().angle_to(-to_p.normalized())) <= g_ang
 	if p_state == "free" and _guarding() and facing_ok:
 		if kind == "normal":
-			var cost: float = dmg * T["block_stam_mul"]
+			var cost: float = dmg * (T["shield_stam_mul"] if has_shield else T["block_stam_mul"])
 			p_stam -= cost
 			p_stam_t = 0.0
-			var got: float = dmg * (1.0 - T["block_cut"])
+			var got: float = dmg * (1.0 - (T["shield_cut"] if has_shield else T["block_cut"]))
 			if p_stam <= 0.0:
 				p_stam = 0.0
 				_set_p("guardbreak")
@@ -2041,18 +2092,40 @@ func _process(delta: float) -> void:
 	if p_state == "draw":
 		pull = clampf((now_s - p_draw_from) / T["draw_full"], 0.0, 1.0)
 	_update_bow(pull)
-	var show_aim := weapon == "bow" and (p_state == "draw" or (p_rmb and p_state == "free"))
-	aim_line.visible = show_aim
-	if show_aim:
-		var ad := _aim_dir()
-		var alen := 8.0 if p_rmb else 4.0 + 6.0 * pull
-		var abasis := Basis(ad.cross(Vector3.UP).normalized(), ad, Vector3.UP)
-		abasis.y *= alen
-		aim_line.global_transform = Transform3D(abasis, p_pos + ad * (alen * 0.5 + 0.4) + Vector3(0, 0.04, 0))
-		(aim_line.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.95, 0.75, 0.18 + 0.3 * pull) if pull < 1.0 else Color(1.0, 0.95, 0.7, 0.55)
+	aim_line.visible = false
+	var ads_rate: float = 1.0 / T["bow_ads_time"]
+	if weapon == "bow" and p_rmb and p_state in ["free", "draw", "shoot"]:
+		p_ads = minf(1.0, p_ads + ads_rate * dt)
+	else:
+		p_ads = maxf(0.0, p_ads - 4.0 * dt)
+	p_kick = maxf(0.0, p_kick - T["bow_kick_rec"] * dt)
+	_update_reticle(pull)
 	var rdt := delta / maxf(0.01, ts)
 	_update_cam(rdt)
 	_update_hud(rdt)
+
+## 덕코프식 조준점: 마우스(락온이면 그 적) 위치에 가운데 점, 둘레 네 눈금이 벌어진 정도만큼 떨어져 있다
+func _update_reticle(pull: float) -> void:
+	var on := weapon == "bow"
+	reticle.visible = on
+	cursor.visible = not on and lock == null
+	if not on:
+		return
+	var c := lock.pos if lock != null else mouse_g
+	var dist := Vector2(c.x - p_pos.x, c.z - p_pos.z).length()
+	var k := pull if p_state == "draw" else 1.0
+	var sp := _bow_spread(k)
+	var rad := maxf(0.12, dist * tan(deg_to_rad(sp)))
+	reticle.position = Vector3(c.x, 0.03, c.z)
+	var tight := sp <= T["bow_ads_min"] + 0.6
+	var col := Color(1.0, 0.85, 0.35, 0.95) if tight else Color(1, 1, 1, 0.75)
+	for i in 4:
+		var t: MeshInstance3D = reticle_ticks[i]
+		var a := PI * 0.5 * float(i)
+		t.position = Vector3(cos(a), 0, sin(a)) * (rad + 0.14)
+		t.rotation.y = -a
+		(t.material_override as StandardMaterial3D).albedo_color = col
+	((reticle.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = col
 
 func _update_trail(dt: float) -> void:
 	for p in trail_pts:
@@ -2320,7 +2393,32 @@ func _run_test() -> void:
 	_force_pattern(e, "quick")
 	await _wait(1.3)
 	p_rmb = false
-	_check("평타 막기 체력 %.0f (기대 92.8)" % p_hp, absf(p_hp - 92.8) < 0.6)
+	_check("방패 막기 체력 %.0f (기대 96.4)" % p_hp, absf(p_hp - 96.4) < 0.6)
+	# 8b) 방패 반격 (E)
+	await _wait(1.6)
+	p_stam = 100.0
+	p_hp = 100.0
+	p_empower_until = -1.0
+	_set_p("free")
+	p_stance_cd = 0.0
+	pb.face(e.pos - p_pos, true)
+	var ehp0 := e.hp
+	e.post = 0.0
+	_stance()
+	_force_pattern(e, "quick")
+	await _wait(1.3)
+	_check("방패 반격 (체력 %.0f, 피해 %.0f 기대 12, 균형 %.0f)" % [p_hp, ehp0 - e.hp, e.post], p_hp == 100.0 and absf(ehp0 - e.hp - 12.0) < 0.6 and e.post >= 40.0)
+	# 8c) 헛치면 0.3초 빈틈
+	await _wait(1.5)
+	e_passive = true
+	_set_p("free")
+	p_stance_cd = 0.0
+	_stance()
+	await _wait(1.1)
+	var st_w := p_state
+	await _wait(0.35)
+	_check("방패 반격 헛침 → 빈틈 (%s → %s)" % [st_w, p_state], st_w == "recover" and p_state == "free")
+	e_passive = false
 	# 9) 노란 공격 완벽 회피
 	await _wait(1.2)
 	p_hp = 100.0
@@ -2370,13 +2468,15 @@ func _run_test() -> void:
 	kev.pressed = true
 	_unhandled_input(kev)
 	p_parry_used = true
+	_toggle_shield()
 	_force_pattern(e, "quick")
 	await _wait(1.3)
 	kev = InputEventKey.new()
 	kev.physical_keycode = KEY_E
 	kev.pressed = false
 	_unhandled_input(kev)
-	_check("마우스 모드 E 막기 (체력 %.0f, 기대 92.8, 막기 뗌 %s)" % [p_hp, not p_rmb], absf(p_hp - 92.8) < 0.6 and not p_rmb)
+	_check("방패 없이 막기 (체력 %.0f, 기대 92.8, 막기 뗌 %s)" % [p_hp, not p_rmb], absf(p_hp - 92.8) < 0.6 and not p_rmb and not has_shield)
+	_toggle_shield()
 	# 스페이스 구르기 = 마우스 쪽
 	await _wait(1.0)
 	_set_p("free")
@@ -2399,14 +2499,26 @@ func _run_test() -> void:
 	p_pos = Vector3(0, 0, 4)
 	mouse_g = e.pos
 	_set_weapon("bow")
-	_check("활 들기 (%s, 검 숨김 %s)" % [weapon, sword and not sword.visible], weapon == "bow" and bow.visible)
-	await _wait(0.2)
+	_check("활 들기 (%s, 검·방패 숨김 %s)" % [weapon, sword and not sword.visible and not shield.visible], weapon == "bow" and bow.visible and not shield.visible)
+	await _wait(0.3)
+	var sp_hip := _bow_spread(1.0)
+	await _shot("13_bow_hip")
+	p_rmb = true
+	await _wait(0.7)
+	var sp_ads := _bow_spread(1.0)
+	await _shot("14_bow_ads")
+	p_rmb = false
+	await _wait(0.4)
+	_check("조준점: 그냥 %.1f° → 우클릭 꾹 %.1f° (기대 10 → 1)" % [sp_hip, sp_ads], absf(sp_hip - 10.0) < 0.3 and sp_ads < 1.3 and reticle.visible)
+	e.pos = Vector3(0, 0, 2.3)
 	var hp_b := e.hp
 	_lmb_down()
 	await _wait(0.05)
 	_lmb_up()
 	await _wait(0.6)
-	_check("짧게 쏘기 피해 %.1f (7~11)" % (hp_b - e.hp), hp_b - e.hp >= 6.9 and hp_b - e.hp <= 11.0)
+	_check("가까이 짧게 쏘기 피해 %.1f (7~11)" % (hp_b - e.hp), hp_b - e.hp >= 6.9 and hp_b - e.hp <= 11.0)
+	e.pos = Vector3(0, 0, -4)
+	await _wait(0.3)
 	hp_b = e.hp
 	p_rmb = true
 	_lmb_down()
@@ -2426,7 +2538,7 @@ func _run_test() -> void:
 	_check("세 발 쏘기 (화살 %d → %d, 피해 %.0f)" % [ar0, arrows, hp_b - e.hp], ar0 - arrows == 3 and hp_b - e.hp >= 14.0)
 	await _wait(0.4)
 	_set_weapon("sword")
-	_check("검으로 돌아감 (%s)" % weapon, weapon == "sword" and sword.visible and not bow.visible)
+	_check("검으로 돌아감 (%s, 방패 %s)" % [weapon, shield.visible], weapon == "sword" and sword.visible and not bow.visible and shield.visible)
 	print("EVENTS ", events)
 	Engine.time_scale = 1.0
 	get_tree().quit()
