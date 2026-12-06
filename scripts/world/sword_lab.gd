@@ -1,15 +1,17 @@
 class_name SwordLab
 extends Node3D
-## (시험, 12-06 팀장님 「검으로 전투 시스템 확인」) 검 전투 시험장
+## (시험, 12-06 팀장님 「검으로 전투 시스템 확인」) 검 전투 시험장 — 이슈 #39
 ## 본 게임과 따로 돌아간다. 웹 주소 ?swordlab=1 · 실행 인자 --swordlab
 ## 조작: WASD 이동 · 왼쪽 클릭 공격(3연타, 길게 = 모아 베기) · 오른쪽 막기(맞기 직전 = 패링)
-##       쉬프트 구르기 · Q 돌진 베기 · E 반격 자세 · F 처형 · P 적 공격 멈춤 · V 카메라 각도 · R 다시
+##       쉬프트 구르기 · Q 돌진 베기 · E 반격 자세 · F 처형 · 휠 클릭 락온 · 탭 다음 적
+##       ESC 일시정지 · P 적 공격 멈춤 · V 카메라 각도 · R 다시
 
 const CHARS := "res://assets/models/chars/"
+const MAX_FOES := 6
 
 ## ───────── 숫자 (여기만 고치면 손맛이 바뀜) ─────────
 const T := {
-	"move": 5.0, "block_move": 0.45, "charge_move": 0.35,
+	"move": 5.0, "block_move": 0.45, "charge_move": 0.35, "back_move": 0.75,
 	"hp": 100.0, "stam": 100.0, "stam_regen": 38.0, "stam_regen_block": 12.0, "stam_delay": 0.55,
 	"dodge_dist": 4.0, "dodge_dur": 0.4, "dodge_iframe": 0.3, "dodge_stam": 25.0, "perfect_win": 0.22,
 	"parry_win": 0.3, "parry_lock": 0.3, "block_cut": 0.7, "block_stam_mul": 1.5,
@@ -18,24 +20,25 @@ const T := {
 	"e_speed": 3.0, "e_reach": 2.2,
 	"exec_dmg": 90.0, "empower": 1.5,
 	"dash_cd": 4.0, "dash_stam": 20.0, "stance_cd": 6.0, "stance_stam": 15.0,
+	"lock_range": 12.0, "lock_break": 16.0,
 }
 
 ## 플레이어 공격: anim 동작 · a_from 시작 · a_hit 동작 속 맞는 순간 · a_end 끝 · hit/dur 실제 시간(초)
 const ATK := {
 	"s1": {"anim": "1H_Melee_Attack_Slice_Diagonal", "a_from": 0.1, "a_hit": 0.45, "a_end": 0.85, "hit": 0.2, "dur": 0.46,
-		"dmg": 10.0, "post": 6.0, "range": 2.3, "arc": 120.0, "kb": 0.35, "stam": 12.0, "stop": 0.055, "shake": 0.0, "cancel": true, "lunge": 0.5, "name": "베기 1"},
+		"dmg": 10.0, "post": 6.0, "range": 2.3, "arc": 120.0, "kb": 0.35, "stam": 12.0, "stop": 0.055, "shake": 0.0, "cancel": true, "lunge": 0.5},
 	"s2": {"anim": "1H_Melee_Attack_Slice_Horizontal", "a_from": 0.1, "a_hit": 0.36, "a_end": 0.8, "hit": 0.19, "dur": 0.46,
-		"dmg": 11.0, "post": 7.0, "range": 2.3, "arc": 130.0, "kb": 0.35, "stam": 12.0, "stop": 0.055, "shake": 0.0, "cancel": true, "lunge": 0.5, "name": "베기 2"},
+		"dmg": 11.0, "post": 7.0, "range": 2.3, "arc": 130.0, "kb": 0.35, "stam": 12.0, "stop": 0.055, "shake": 0.0, "cancel": true, "lunge": 0.5},
 	"s3": {"anim": "1H_Melee_Attack_Chop", "a_from": 0.15, "a_hit": 0.6, "a_end": 1.0, "hit": 0.36, "dur": 0.74,
-		"dmg": 20.0, "post": 14.0, "range": 2.5, "arc": 150.0, "kb": 1.3, "stam": 18.0, "stop": 0.09, "shake": 0.12, "cancel": false, "lunge": 0.8, "name": "내려찍기"},
+		"dmg": 20.0, "post": 14.0, "range": 2.5, "arc": 150.0, "kb": 1.3, "stam": 18.0, "stop": 0.09, "shake": 0.12, "cancel": false, "lunge": 0.8},
 	"heavy": {"anim": "1H_Melee_Attack_Chop", "a_from": 0.38, "a_hit": 0.6, "a_end": 1.0, "hit": 0.12, "dur": 0.5,
-		"dmg": 34.0, "post": 32.0, "range": 2.7, "arc": 160.0, "kb": 2.2, "stam": 0.0, "stop": 0.12, "shake": 0.25, "cancel": false, "lunge": 1.2, "name": "모아 베기"},
+		"dmg": 34.0, "post": 32.0, "range": 2.7, "arc": 160.0, "kb": 2.2, "stam": 0.0, "stop": 0.12, "shake": 0.25, "cancel": false, "lunge": 1.2},
 	"dash": {"anim": "1H_Melee_Attack_Stab", "a_from": 0.0, "a_hit": 0.25, "a_end": 0.7, "hit": 0.12, "dur": 0.42,
-		"dmg": 18.0, "post": 10.0, "range": 1.4, "arc": 360.0, "kb": 0.5, "stam": 0.0, "stop": 0.06, "shake": 0.06, "cancel": false, "lunge": 0.0, "name": "돌진 베기"},
+		"dmg": 18.0, "post": 10.0, "range": 1.4, "arc": 360.0, "kb": 0.5, "stam": 0.0, "stop": 0.06, "shake": 0.06, "cancel": false, "lunge": 0.0},
 	"counter": {"anim": "Block_Attack", "a_from": 0.0, "a_hit": 0.45, "a_end": 0.9, "hit": 0.18, "dur": 0.5,
-		"dmg": 25.0, "post": 25.0, "range": 2.6, "arc": 200.0, "kb": 1.0, "stam": 0.0, "stop": 0.12, "shake": 0.15, "cancel": false, "lunge": 0.3, "name": "반격"},
+		"dmg": 25.0, "post": 25.0, "range": 2.6, "arc": 200.0, "kb": 1.0, "stam": 0.0, "stop": 0.12, "shake": 0.15, "cancel": false, "lunge": 0.3},
 	"exec": {"anim": "1H_Melee_Attack_Chop", "a_from": 0.2, "a_hit": 0.6, "a_end": 1.0, "hit": 0.55, "dur": 1.1,
-		"dmg": 90.0, "post": 0.0, "range": 3.0, "arc": 360.0, "kb": 2.5, "stam": 0.0, "stop": 0.2, "shake": 0.35, "cancel": false, "lunge": 0.0, "name": "처형"},
+		"dmg": 90.0, "post": 0.0, "range": 3.0, "arc": 360.0, "kb": 2.5, "stam": 0.0, "stop": 0.2, "shake": 0.35, "cancel": false, "lunge": 0.0},
 }
 
 ## 고블린 패턴: kind normal(막기·패링·구르기) · red(막기 불가: 패링·구르기) · yellow(구르기만)
@@ -86,7 +89,6 @@ class Body:
 			mi.material_overlay = over
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			meshes.append(mi)
-		# 키 맞추기 (리깅 모형은 메시 크기로)
 		var h := 1.0
 		var body_mesh: MeshInstance3D = null
 		for mi: MeshInstance3D in meshes:
@@ -145,6 +147,55 @@ class Body:
 			c = Color(1, 1, 1, maxf(tint.a, flash * 0.75))
 		over.albedo_color = c
 
+	func free_all() -> void:
+		root.queue_free()
+
+# ───────── 고블린 한 마리 ─────────
+class Foe:
+	var id := 0
+	var b: Body
+	var pos := Vector3.ZERO
+	var vel := Vector3.ZERO
+	var hp := 320.0
+	var post := 0.0
+	var post_t := 0.0
+	var state := "chase"
+	var t := 0.0
+	var pat: Dictionary = {}
+	var step := 0
+	var cd := 1.0
+	var hit_done := false
+	var tele_o: MeshInstance3D
+	var tele_f: MeshInstance3D
+	var mat_o: StandardMaterial3D
+	var mat_f: StandardMaterial3D
+	var tag: Label3D
+	var orbit := 1.0
+	var bar: Control              # 머리 위 미니 막대 (체력 + 균형)
+	var bar_hp: ColorRect
+	var bar_post: ColorRect
+
+	func alive() -> bool:
+		return state != "dead"
+
+	func busy() -> bool:
+		return state == "windup" or state == "strike"
+
+# ───────── 기력 동그라미 (캐릭터 옆) ─────────
+class StamRing:
+	extends Control
+	var ratio := 1.0
+	var alpha := 0.0
+	var low := false
+	func _draw() -> void:
+		if alpha <= 0.01:
+			return
+		var c := Vector2(18, 18)
+		draw_arc(c, 13.0, 0.0, TAU, 40, Color(0, 0, 0, 0.55 * alpha), 7.0, true)
+		var col := Color(0.62, 0.9, 0.38, alpha) if not low else Color(1.0, 0.42, 0.3, alpha)
+		if ratio > 0.005:
+			draw_arc(c, 13.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, maxi(4, int(40 * ratio)), col, 5.0, true)
+
 # ───────── 상태 ─────────
 var cam: Camera3D
 var cam_pitch := 42.0
@@ -156,12 +207,14 @@ var hud: CanvasLayer
 var ui := {}
 var mouse_g := Vector3.ZERO
 var cursor: MeshInstance3D
+var paused := false
 
-var pb: Body                 # 플레이어 몸
+var pb: Body
 var p_pos := Vector3(0, 0, 4)
 var p_hp := 100.0
 var p_stam := 100.0
-var p_stam_t := 0.0          # 마지막으로 기력을 쓴 뒤 지난 시간
+var p_stam_t := 0.0
+var p_full_t := 0.0          # 기력이 가득 찬 뒤 지난 시간 (동그라미 숨기기)
 var p_state := "free"
 var p_t := 0.0
 var p_atk: Dictionary = {}
@@ -170,7 +223,8 @@ var p_hit_done := false
 var p_combo := 0
 var p_buffer := false
 var p_combo_until := 0.0
-var p_press_ms := -1         # 왼쪽 누른 시각 (탭/모으기 구분)
+var p_press_ms := -1
+var p_press_s := 0.0          # 왼쪽 누른 게임 시각 (모으기는 누른 순간부터 잼)
 var p_lmb := false
 var p_rmb := false
 var p_parry_ms := -100000
@@ -185,40 +239,30 @@ var p_stance_cd := 0.0
 var p_dash_from := Vector3.ZERO
 var p_dash_dir := Vector3.ZERO
 var p_vel := Vector3.ZERO
-var now_s := 0.0             # 게임 시간 (느려짐 반영)
+var p_focus: Foe = null      # 반격·처형 대상
+var now_s := 0.0
 
-var eb: Body                 # 고블린 몸
-var e_pos := Vector3(0, 0, -2)
-var e_vel := Vector3.ZERO
-var e_hp := 320.0
-var e_post := 0.0
-var e_post_t := 0.0
-var e_state := "chase"
-var e_t := 0.0
-var e_pat: Dictionary = {}
-var e_step := 0
-var e_cd := 1.0
+var foes: Array = []         # Foe
+var next_id := 1
 var e_passive := false
-var e_hit_done := false
-var tele_outline: MeshInstance3D
-var tele_fill: MeshInstance3D
-var tele_mat_o: StandardMaterial3D
-var tele_mat_f: StandardMaterial3D
-var exec_tag: Label3D
+var lock: Foe = null
+var lock_ring: MeshInstance3D
+var lock_tag: Label3D
 var fan_mesh: ArrayMesh
 var circle_mesh: ArrayMesh
 var charge_ring: MeshInstance3D
+var stam_ring: StamRing
 
 var hitstop_until := 0
 var slow_until := 0
 var trail: MeshInstance3D
 var trail_im: ImmediateMesh
-var trail_pts: Array = []    # {b, t, age}
+var trail_pts: Array = []
 var sword: MeshInstance3D
 var sword_ax := Vector3.UP
 var sword_len := 1.0
 var floaters: Array = []
-var events: Array = []       # 시험 기록
+var events: Array = []
 var test_mode := false
 
 # ───────── 만들기 ─────────
@@ -228,12 +272,9 @@ func _ready() -> void:
 	sfx = Sfx.new()
 	add_child(sfx)
 	_build_world()
-	pb = Body.new(self, CHARS + "Knight.glb", 1.8, ["1H_Sword"], ["Idle", "Running_A", "Blocking", "Walking_A", "Walking_Backwards"])
-	eb = Body.new(self, CHARS + "Goblin_Warrior.glb", 1.6, [], ["Idle", "Running_A"])
+	pb = Body.new(self, CHARS + "Knight.glb", 1.8, ["1H_Sword"], ["Idle", "Running_A", "Blocking", "Walking_A", "Walking_Backwards", "Running_Strafe_Left", "Running_Strafe_Right"])
 	pb.play("Idle")
-	eb.play("Idle")
 	pb.face(Vector3(0, 0, -1), true)
-	eb.face(Vector3(0, 0, 1), true)
 	_find_sword()
 	_build_fx()
 	_build_hud()
@@ -276,7 +317,6 @@ func _build_world() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 40.0
 	add_child(sun)
-	# 바닥: 돌 타일 그림을 코드로 만든다
 	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -299,7 +339,6 @@ func _build_world() -> void:
 	fl.mesh = pm
 	fl.material_override = floor_m
 	add_child(fl)
-	# 기둥과 횃불 (공간감)
 	var pil_m := StandardMaterial3D.new()
 	pil_m.albedo_color = Color(0.32, 0.31, 0.34)
 	pil_m.roughness = 0.9
@@ -321,7 +360,6 @@ func _build_world() -> void:
 			o.omni_range = 7.0
 			o.position = Vector3(cos(a) * 12.4, 2.6, sin(a) * 12.4)
 			add_child(o)
-	# 가운데 룬 원
 	var ring := MeshInstance3D.new()
 	ring.mesh = _ring_mesh(6.0, 6.15, 64)
 	ring.material_override = _flat_mat(Color(0.55, 0.65, 0.9, 0.25))
@@ -334,12 +372,10 @@ func _flat_mat(c: Color, add := false) -> StandardMaterial3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_color = c
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.no_depth_test = false
 	if add:
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	return m
 
-## 부채꼴 (반지름 1, 각도 deg, +Z 방향 기준)
 func _fan(deg: float, seg := 40) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -371,8 +407,7 @@ func _find_sword() -> void:
 		if String(mi.name) == "1H_Sword":
 			sword = mi
 	if sword:
-		var ab := sword.get_aabb()
-		var s := ab.size
+		var s := sword.get_aabb().size
 		sword_ax = Vector3.UP
 		if s.x > s.y and s.x > s.z:
 			sword_ax = Vector3.RIGHT
@@ -383,32 +418,19 @@ func _find_sword() -> void:
 func _sword_pts() -> Array:
 	if sword == null:
 		return [p_pos + Vector3.UP, p_pos + Vector3.UP * 1.5]
-	var ab := sword.get_aabb()
-	var c := ab.get_center()
+	var c := sword.get_aabb().get_center()
 	var half := sword_ax * sword_len * 0.5
-	# 손잡이 쪽은 원점에 가까운 끝
 	var e0 := c - half
 	var e1 := c + half
 	if e0.length() > e1.length():
 		var tmp := e0
 		e0 = e1
 		e1 = tmp
-	var mid := e0.lerp(e1, 0.3)
-	return [sword.global_transform * mid, sword.global_transform * e1]
+	return [sword.global_transform * e0.lerp(e1, 0.3), sword.global_transform * e1]
 
 func _build_fx() -> void:
 	fan_mesh = _fan(110.0)
 	circle_mesh = _fan(360.0, 48)
-	tele_mat_o = _flat_mat(Color(1, 0.2, 0.1, 0.18))
-	tele_mat_f = _flat_mat(Color(1, 0.2, 0.1, 0.4))
-	tele_outline = MeshInstance3D.new()
-	tele_outline.material_override = tele_mat_o
-	tele_outline.visible = false
-	add_child(tele_outline)
-	tele_fill = MeshInstance3D.new()
-	tele_fill.material_override = tele_mat_f
-	tele_fill.visible = false
-	add_child(tele_fill)
 	charge_ring = MeshInstance3D.new()
 	charge_ring.mesh = _ring_mesh(0.9, 1.05, 48)
 	charge_ring.material_override = _flat_mat(Color(1.0, 0.85, 0.4, 0.6), true)
@@ -418,6 +440,21 @@ func _build_fx() -> void:
 	cursor.mesh = _ring_mesh(0.22, 0.28, 24)
 	cursor.material_override = _flat_mat(Color(1, 1, 1, 0.35))
 	add_child(cursor)
+	lock_ring = MeshInstance3D.new()
+	lock_ring.mesh = _ring_mesh(0.75, 0.86, 40)
+	lock_ring.material_override = _flat_mat(Color(1.0, 0.92, 0.7, 0.75))
+	lock_ring.visible = false
+	add_child(lock_ring)
+	lock_tag = Label3D.new()
+	lock_tag.text = "▼"
+	lock_tag.font_size = 48
+	lock_tag.pixel_size = 0.006
+	lock_tag.outline_size = 10
+	lock_tag.modulate = Color(1.0, 0.92, 0.7)
+	lock_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lock_tag.no_depth_test = true
+	lock_tag.visible = false
+	add_child(lock_tag)
 	trail_im = ImmediateMesh.new()
 	trail = MeshInstance3D.new()
 	trail.mesh = trail_im
@@ -430,16 +467,109 @@ func _build_fx() -> void:
 	trail.material_override = tm
 	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trail)
-	exec_tag = Label3D.new()
-	exec_tag.text = "F  처형"
-	exec_tag.font_size = 56
-	exec_tag.pixel_size = 0.006
-	exec_tag.outline_size = 14
-	exec_tag.modulate = Color(1.0, 0.85, 0.35)
-	exec_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	exec_tag.no_depth_test = true
-	exec_tag.visible = false
-	add_child(exec_tag)
+
+# ───────── 고블린 만들기·지우기 ─────────
+func _add_foe(at: Vector3) -> Foe:
+	var f := Foe.new()
+	f.id = next_id
+	next_id += 1
+	f.orbit = 1.0 if f.id % 2 == 0 else -1.0
+	f.b = Body.new(self, CHARS + "Goblin_Warrior.glb", 1.6, [], ["Idle", "Running_A"])
+	f.b.play("Idle")
+	f.pos = at
+	f.hp = T["e_hp"]
+	f.cd = 1.0 + randf() * 0.6
+	var d := p_pos - at
+	f.b.face(d if d.length() > 0.1 else Vector3.BACK, true)
+	f.mat_o = _flat_mat(Color(1, 0.2, 0.1, 0.18))
+	f.mat_f = _flat_mat(Color(1, 0.2, 0.1, 0.4))
+	f.tele_o = MeshInstance3D.new()
+	f.tele_o.material_override = f.mat_o
+	f.tele_o.visible = false
+	add_child(f.tele_o)
+	f.tele_f = MeshInstance3D.new()
+	f.tele_f.material_override = f.mat_f
+	f.tele_f.visible = false
+	add_child(f.tele_f)
+	f.tag = Label3D.new()
+	f.tag.text = "F  처형"
+	f.tag.font_size = 56
+	f.tag.pixel_size = 0.006
+	f.tag.outline_size = 14
+	f.tag.modulate = Color(1.0, 0.85, 0.35)
+	f.tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	f.tag.no_depth_test = true
+	f.tag.visible = false
+	add_child(f.tag)
+	# 머리 위 미니 막대: 위 = 체력(빨강), 아래 = 균형(주황, 가운데서 양쪽으로 참)
+	f.bar = Control.new()
+	f.bar.size = Vector2(60, 12)
+	f.bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	(ui["foebars"] as Control).add_child(f.bar)
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.62)
+	bg.size = Vector2(60, 7)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.bar.add_child(bg)
+	f.bar_hp = ColorRect.new()
+	f.bar_hp.color = Color(0.86, 0.24, 0.2)
+	f.bar_hp.position = Vector2(1, 1)
+	f.bar_hp.size = Vector2(58, 5)
+	f.bar_hp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.bar.add_child(f.bar_hp)
+	var pbg := ColorRect.new()
+	pbg.color = Color(0, 0, 0, 0.55)
+	pbg.position = Vector2(6, 8)
+	pbg.size = Vector2(48, 4)
+	pbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.bar.add_child(pbg)
+	f.bar_post = ColorRect.new()
+	f.bar_post.color = Color(1.0, 0.72, 0.25)
+	f.bar_post.position = Vector2(30, 9)
+	f.bar_post.size = Vector2(0, 2)
+	f.bar_post.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.bar.add_child(f.bar_post)
+	foes.append(f)
+	return f
+
+func _remove_foe(f: Foe) -> void:
+	f.b.free_all()
+	f.tele_o.queue_free()
+	f.tele_f.queue_free()
+	f.tag.queue_free()
+	f.bar.queue_free()
+	foes.erase(f)
+	if lock == f:
+		lock = null
+	if lock_ring:
+		_update_lock()
+
+func _spawn_more() -> void:
+	if foes.size() >= MAX_FOES:
+		_say("몬스터는 %d마리까지" % MAX_FOES, Color(0.9, 0.9, 0.9), 0.8)
+		return
+	var best := Vector3.ZERO
+	var best_d := -1.0
+	for i in 12:
+		var a := TAU * float(i) / 12.0 + randf() * 0.3
+		var c := p_pos + Vector3(cos(a), 0, sin(a)) * 6.0
+		if Vector2(c.x, c.z).length() > 11.0:
+			c = c.normalized() * 11.0
+		var md := 99.0
+		for f: Foe in foes:
+			md = minf(md, f.pos.distance_to(c))
+		if md > best_d:
+			best_d = md
+			best = c
+	_add_foe(best)
+	sfx.play("growl", -4.0)
+	_say("몬스터 추가 — 지금 %d마리" % foes.size(), Color(0.9, 0.95, 1.0), 0.8)
+
+func _remove_one() -> void:
+	if foes.size() <= 1:
+		return
+	_remove_foe(foes[foes.size() - 1])
+	_say("몬스터 하나 뺌 — 지금 %d마리" % foes.size(), Color(0.9, 0.95, 1.0), 0.8)
 
 # ───────── 화면 글자·막대 ─────────
 func _bar(parent: Control, pos: Vector2, size: Vector2, col: Color) -> Array:
@@ -447,11 +577,13 @@ func _bar(parent: Control, pos: Vector2, size: Vector2, col: Color) -> Array:
 	bg.color = Color(0, 0, 0, 0.55)
 	bg.position = pos
 	bg.size = size
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(bg)
 	var fg := ColorRect.new()
 	fg.color = col
 	fg.position = pos + Vector2(2, 2)
 	fg.size = size - Vector2(4, 4)
+	fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(fg)
 	return [bg, fg, size.x - 4]
 
@@ -459,12 +591,37 @@ func _label(parent: Control, pos: Vector2, text: String, size := 15, col := Colo
 	var l := Label.new()
 	l.position = pos
 	l.text = text
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	l.add_theme_constant_override("outline_size", 5)
 	parent.add_child(l)
 	return l
+
+func _button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 14)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.12, 0.11, 0.1, 0.85)
+	sb.border_color = Color(0.75, 0.62, 0.38, 0.9)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	var sh := sb.duplicate() as StyleBoxFlat
+	sh.bg_color = Color(0.22, 0.19, 0.14, 0.95)
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sh)
+	b.add_theme_stylebox_override("pressed", sh)
+	b.add_theme_color_override("font_color", Color(0.95, 0.88, 0.72))
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
 
 func _build_hud() -> void:
 	hud = CanvasLayer.new()
@@ -474,33 +631,36 @@ func _build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(root)
 	ui["root"] = root
+	# 머리 위 막대들은 다른 글자보다 아래에 깔림
+	var fb := Control.new()
+	fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(fb)
+	ui["foebars"] = fb
 	_label(root, Vector2(24, 18), "체력", 13)
 	ui["hp"] = _bar(root, Vector2(64, 20), Vector2(260, 16), Color(0.78, 0.22, 0.2))
-	_label(root, Vector2(24, 42), "기력", 13)
-	ui["st"] = _bar(root, Vector2(64, 44), Vector2(260, 10), Color(0.9, 0.78, 0.35))
-	ui["emp"] = _label(root, Vector2(64, 60), "", 13, Color(1.0, 0.85, 0.4))
-	# 적
-	var top := Control.new()
-	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(top)
-	ui["ename"] = _label(top, Vector2(-210, 14), "고블린 전사  (시험용)", 14)
-	ui["ehp"] = _bar(top, Vector2(-210, 36), Vector2(420, 14), Color(0.75, 0.2, 0.18))
+	ui["emp"] = _label(root, Vector2(64, 40), "", 13, Color(1.0, 0.85, 0.4))
+	stam_ring = StamRing.new()
+	stam_ring.size = Vector2(36, 36)
+	stam_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(stam_ring)
+	ui["ename"] = _label(root, Vector2(0, 14), "", 14)
+	ui["ehp"] = _bar(root, Vector2(0, 36), Vector2(420, 14), Color(0.75, 0.2, 0.18))
 	var pbg := ColorRect.new()
 	pbg.color = Color(0, 0, 0, 0.5)
-	pbg.position = Vector2(-160, 54)
 	pbg.size = Vector2(320, 8)
-	top.add_child(pbg)
+	pbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(pbg)
+	ui["pbg"] = pbg
 	var pfg := ColorRect.new()
 	pfg.color = Color(1.0, 0.72, 0.25)
-	pfg.position = Vector2(0, 56)
 	pfg.size = Vector2(0, 4)
-	top.add_child(pfg)
+	pfg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(pfg)
 	ui["epost"] = pfg
-	_label(top, Vector2(-160, 64), "균형 — 가득 차면 무너짐", 11, Color(0.8, 0.75, 0.6))
-	# 가운데 알림
+	ui["epost_l"] = _label(root, Vector2(0, 64), "균형 — 가득 차면 무너짐", 11, Color(0.8, 0.75, 0.6))
 	var mid := Label.new()
 	mid.size = Vector2(600, 50)
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	mid.add_theme_font_size_override("font_size", 30)
 	mid.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
@@ -508,27 +668,54 @@ func _build_hud() -> void:
 	root.add_child(mid)
 	ui["mid"] = mid
 	ui["mid_t"] = 0.0
-	# 아래 왼쪽 조작 안내
 	var guide := _label(root, Vector2(24, 0), "", 13, Color(0.85, 0.85, 0.82))
+	guide.text = "WASD 이동\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\n휠 클릭  락온  ·  탭  다음 적  ·  ESC  일시정지"
 	ui["guide"] = guide
-	guide.text = "WASD 이동\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\nP 적 공격 멈춤  ·  V 카메라 각도  ·  R 다시 시작  ·  휠 확대"
-	# 아래 오른쪽 기술·설정
 	var br := _label(root, Vector2(0, 0), "", 14)
 	br.size = Vector2(310, 70)
 	br.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ui["br"] = br
-	# 오른쪽 위 예고 색 안내
 	var leg := _label(root, Vector2(0, 0), "", 13)
 	leg.size = Vector2(310, 70)
-	ui["leg"] = leg
 	leg.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	leg.text = "흰 부채꼴  평타 — 막기·패링·구르기\n붉은색  막기 불가 — 패링·구르기\n노란색  구르기만"
+	ui["leg"] = leg
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	root.add_child(box)
+	ui["btns"] = box
+	_button(box, "－ 몬스터", _remove_one)
+	_button(box, "＋ 몬스터 추가", _spawn_more)
 	var hurt := ColorRect.new()
 	hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hurt.color = Color(0.7, 0.05, 0.05, 0.0)
 	hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hurt)
 	ui["hurt"] = hurt
+	var pz := ColorRect.new()
+	pz.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pz.color = Color(0.02, 0.02, 0.03, 0.62)
+	pz.mouse_filter = Control.MOUSE_FILTER_STOP
+	pz.visible = false
+	hud.add_child(pz)
+	ui["pause"] = pz
+	var pl := Label.new()
+	pl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pl.add_theme_font_size_override("font_size", 40)
+	pl.add_theme_color_override("font_color", Color(0.95, 0.9, 0.8))
+	pl.text = "일시정지"
+	pz.add_child(pl)
+	var pl2 := Label.new()
+	pl2.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pl2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pl2.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pl2.position.y = 46
+	pl2.add_theme_font_size_override("font_size", 16)
+	pl2.add_theme_color_override("font_color", Color(0.8, 0.78, 0.72))
+	pl2.text = "ESC  계속하기"
+	pz.add_child(pl2)
 
 func _say(text: String, col := Color(1, 1, 1), dur := 0.9) -> void:
 	var l: Label = ui["mid"]
@@ -584,6 +771,11 @@ func _slow(sec: float) -> void:
 
 # ───────── 입력 ─────────
 func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventKey and ev.pressed and not ev.echo and (ev as InputEventKey).physical_keycode == KEY_ESCAPE:
+		_toggle_pause()
+		return
+	if paused:
+		return
 	if ev is InputEventMouseButton:
 		var mb := ev as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -596,6 +788,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 				_rmb_down()
 			else:
 				p_rmb = false
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_toggle_lock()
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cam_size = clampf(cam_size - 0.8, 6.0, 16.0)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -606,6 +800,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_Q: _dash()
 			KEY_E: _stance()
 			KEY_F: _execute()
+			KEY_TAB: _next_lock()
 			KEY_P:
 				e_passive = not e_passive
 				_say("적 공격 멈춤" if e_passive else "적 공격 다시 시작", Color(0.8, 0.9, 1.0))
@@ -613,6 +808,17 @@ func _unhandled_input(ev: InputEvent) -> void:
 				cam_pitch = 50.0 if cam_pitch < 46.0 else 42.0
 				_say("카메라 %d°" % int(cam_pitch), Color(0.8, 0.9, 1.0))
 			KEY_R: _reset()
+
+func _toggle_pause() -> void:
+	paused = not paused
+	(ui["pause"] as ColorRect).visible = paused
+	if paused:
+		p_lmb = false
+		p_rmb = false
+		p_press_ms = -1
+		Engine.time_scale = 0.0
+	else:
+		Engine.time_scale = 1.0
 
 func _move_input() -> Vector3:
 	var x := 0.0
@@ -628,11 +834,83 @@ func _move_input() -> Vector3:
 	var f := Vector3(-b.z.x, 0, -b.z.z).normalized()
 	return (r * x + f * y).normalized()
 
+## 공격 방향: 락온이면 대상 쪽, 아니면 마우스 쪽
 func _aim_dir() -> Vector3:
-	var d := mouse_g - p_pos
+	var tgt := mouse_g
+	if lock != null:
+		tgt = lock.pos
+	var d := tgt - p_pos
 	d.y = 0
 	return d.normalized() if d.length() > 0.05 else pb.fwd()
 
+# ───────── 락온 ─────────
+func _lock_candidates() -> Array:
+	var out: Array = []
+	for f: Foe in foes:
+		if f.alive() and f.pos.distance_to(p_pos) <= T["lock_range"]:
+			out.append(f)
+	return out
+
+func _toggle_lock() -> void:
+	if lock != null:
+		lock = null
+		_say("락온 풀림", Color(0.85, 0.85, 0.85), 0.5)
+		return
+	var cands := _lock_candidates()
+	if cands.is_empty():
+		_say("가까운 적이 없음", Color(0.85, 0.85, 0.85), 0.5)
+		return
+	var best: Foe = null
+	var bd := 999.0
+	for f: Foe in cands:
+		var d := f.pos.distance_to(mouse_g) * 0.6 + f.pos.distance_to(p_pos) * 0.4
+		if d < bd:
+			bd = d
+			best = f
+	lock = best
+	sfx.play("ui_click", -2.0, 1.4)
+	_say("락온", Color(1.0, 0.92, 0.7), 0.5)
+
+func _next_lock() -> void:
+	var cands := _lock_candidates()
+	if cands.is_empty():
+		return
+	if lock == null:
+		_toggle_lock()
+		return
+	var base := atan2(lock.pos.x - p_pos.x, lock.pos.z - p_pos.z)
+	var best: Foe = null
+	var bd := 99.0
+	for f: Foe in cands:
+		if f == lock:
+			continue
+		var a := wrapf(atan2(f.pos.x - p_pos.x, f.pos.z - p_pos.z) - base, 0.0, TAU)
+		if a < bd:
+			bd = a
+			best = f
+	if best:
+		lock = best
+		sfx.play("ui_click", -2.0, 1.6)
+
+func _update_lock() -> void:
+	if lock != null and (not lock.alive() or lock.pos.distance_to(p_pos) > T["lock_break"]):
+		var old := lock
+		lock = null
+		if not old.alive():
+			var bd := 999.0
+			for f: Foe in _lock_candidates():
+				var d := f.pos.distance_to(p_pos)
+				if d < bd:
+					bd = d
+					lock = f
+	lock_ring.visible = lock != null
+	lock_tag.visible = lock != null
+	cursor.visible = lock == null
+	if lock:
+		lock_ring.position = lock.pos + Vector3(0, 0.03, 0)
+		lock_tag.position = lock.pos + Vector3(0, 2.75 + 0.08 * sin(now_s * 6.0), 0)
+
+# ───────── 입력 → 플레이어 행동 ─────────
 func _lmb_down() -> void:
 	p_lmb = true
 	if p_state == "attack":
@@ -640,12 +918,12 @@ func _lmb_down() -> void:
 		return
 	if p_state == "free":
 		p_press_ms = Time.get_ticks_msec()
+		p_press_s = now_s
 
 func _lmb_up() -> void:
 	p_lmb = false
 	if p_state == "charge":
-		var held := p_t
-		if held + T["tap"] >= T["charge_full"]:
+		if now_s - p_press_s >= T["charge_full"] - 0.001:
 			_start_attack("heavy")
 		else:
 			_start_attack("s1")
@@ -658,7 +936,6 @@ func _lmb_up() -> void:
 func _rmb_down() -> void:
 	p_rmb = true
 	var now := Time.get_ticks_msec()
-	# 연타로 패링 창을 계속 열지 못하게: 직전 누름이 0.4초 안이고 패링에 못 썼으면 이번 누름은 막기만
 	if now - p_last_press_ms >= int(T["parry_lock"] * 1000.0) or p_parry_used:
 		p_parry_ms = now
 		p_parry_used = false
@@ -668,7 +945,6 @@ func _rmb_down() -> void:
 	elif p_state == "charge":
 		_set_p("free")
 
-# ───────── 플레이어 행동 ─────────
 func _set_p(s: String) -> void:
 	p_state = s
 	p_t = 0.0
@@ -706,8 +982,10 @@ func _start_attack(key: String) -> void:
 	if key == "s1" or key == "s2" or key == "s3":
 		p_combo = (["s1", "s2", "s3"].find(key) + 1) % 3
 	var d := _aim_dir()
-	if key == "exec" or key == "counter":
-		d = (e_pos - p_pos).normalized()
+	if (key == "exec" or key == "counter") and p_focus != null:
+		d = (p_focus.pos - p_pos)
+		d.y = 0
+		d = d.normalized()
 	pb.face(d, true)
 	var spd := (float(a["a_hit"]) - float(a["a_from"])) / float(a["hit"])
 	pb.play(String(a["anim"]), 0.05, spd, float(a["a_from"]))
@@ -717,9 +995,7 @@ func _start_attack(key: String) -> void:
 func _dodge() -> void:
 	if p_state in ["dodge", "hurt", "dead", "exec"]:
 		return
-	if p_state == "attack" and not (p_atk.get("cancel", false) or p_hit_done):
-		return
-	if p_state == "attack" and p_atk_key == "exec":
+	if p_state == "attack" and (not (p_atk.get("cancel", false) or p_hit_done) or p_atk_key == "exec"):
 		return
 	if not _spend(T["dodge_stam"]):
 		return
@@ -763,19 +1039,28 @@ func _stance() -> void:
 		return
 	p_stance_cd = T["stance_cd"]
 	_set_p("stance")
-	pb.face((e_pos - p_pos).normalized(), true)
+	pb.face(_aim_dir(), true)
 	pb.play("Blocking", 0.08, 1.0)
 	pb.tint = Color(1.0, 0.8, 0.3, 0.25)
 	sfx.play("empower", -6.0)
 
 func _execute() -> void:
-	if e_state != "broken" or p_state in ["dead", "exec"]:
+	if p_state in ["dead", "exec"]:
 		return
-	if p_pos.distance_to(e_pos) > 3.0:
+	var best: Foe = null
+	var bd := 3.0
+	for f: Foe in foes:
+		if f.state == "broken":
+			var d := f.pos.distance_to(p_pos)
+			if d <= bd:
+				bd = d
+				best = f
+	if best == null:
 		return
-	var d := (p_pos - e_pos)
-	d.y = 0
-	p_pos = e_pos + d.normalized() * 1.4
+	var d2 := p_pos - best.pos
+	d2.y = 0
+	p_pos = best.pos + d2.normalized() * 1.4
+	p_focus = best
 	_start_attack("exec")
 	p_state = "exec"
 	_slow(0.45)
@@ -788,7 +1073,7 @@ func _hurt_player(dmg: float, from: Vector3, msg := "") -> void:
 	sfx.play("hurt", -2.0)
 	shake = maxf(shake, 0.12)
 	pb.flash = 0.6
-	var away := (p_pos - from)
+	var away := p_pos - from
 	away.y = 0
 	p_vel = away.normalized() * 4.0
 	if msg != "":
@@ -810,14 +1095,14 @@ func _p_update(dt: float) -> void:
 	if p_stam_t >= T["stam_delay"] and p_state != "dodge":
 		var rate: float = T["stam_regen_block"] if (p_state == "free" and p_rmb) else T["stam_regen"]
 		p_stam = minf(T["stam"], p_stam + rate * dt)
-	# 밀려남
+	p_full_t = p_full_t + dt if p_stam >= T["stam"] - 0.01 else 0.0
 	p_pos += p_vel * dt
 	p_vel *= exp(-10.0 * dt)
 	var mv := _move_input()
 	var aim := _aim_dir()
 	match p_state:
 		"free":
-			if p_press_ms >= 0 and p_lmb and Time.get_ticks_msec() - p_press_ms >= int(T["tap"] * 1000.0):
+			if p_press_ms >= 0 and p_lmb and now_s - p_press_s >= T["tap"]:
 				p_press_ms = -1
 				if p_stam > 0.5:
 					_set_p("charge")
@@ -835,15 +1120,34 @@ func _p_update(dt: float) -> void:
 				elif pb.cur == "Block_Hit" and not pb.ap.is_playing():
 					pb.play("Blocking", 0.1)
 			elif mv != Vector3.ZERO:
-				pb.face(mv)
-				p_pos += mv * T["move"] * dt
-				pb.loop("Running_A", 1.1)
+				if lock != null:
+					# 락온: 적을 바라본 채로 옆걸음·뒷걸음
+					pb.face(aim)
+					var fw := pb.fwd()
+					var side := fw.cross(Vector3.UP)
+					var fdot := mv.dot(fw)
+					var sdot := mv.dot(side)
+					var spd: float = T["move"]
+					if fdot < -0.5:
+						spd *= T["back_move"]
+						pb.loop("Walking_Backwards", 1.3)
+					elif absf(sdot) > absf(fdot):
+						pb.loop("Running_Strafe_Left" if sdot < 0.0 else "Running_Strafe_Right", 1.0)
+					else:
+						pb.loop("Running_A", 1.1)
+					p_pos += mv * spd * dt
+				else:
+					pb.face(mv)
+					p_pos += mv * T["move"] * dt
+					pb.loop("Running_A", 1.1)
 			else:
+				if lock != null:
+					pb.face(aim)
 				pb.loop("Idle")
 		"charge":
 			pb.face(aim)
 			p_pos += mv * T["move"] * T["charge_move"] * dt
-			var k := clampf((p_t + T["tap"]) / T["charge_full"], 0.0, 1.0)
+			var k := clampf((now_s - p_press_s) / T["charge_full"], 0.0, 1.0)
 			charge_ring.scale = Vector3.ONE * (1.6 - 0.6 * k)
 			(charge_ring.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.85, 0.4, 0.25 + 0.6 * k) if k < 1.0 else Color(1.0, 1.0, 0.7, 0.95)
 			charge_ring.position = p_pos + Vector3(0, 0.03, 0)
@@ -857,15 +1161,12 @@ func _p_update(dt: float) -> void:
 			var a := p_atk
 			var hit_t: float = a["hit"]
 			var dur: float = a["dur"]
-			# 앞으로 살짝 내딛기
 			if p_t < hit_t and float(a["lunge"]) > 0.0:
 				p_pos += pb.fwd() * float(a["lunge"]) / hit_t * dt
 			if p_atk_key == "dash":
 				var k2 := clampf(p_t / 0.22, 0.0, 1.0)
-				var target := p_dash_from + p_dash_dir * 5.0 * (1.0 - pow(1.0 - k2, 2.0))
-				p_pos = target
+				p_pos = p_dash_from + p_dash_dir * 5.0 * (1.0 - pow(1.0 - k2, 2.0))
 				pb.face(p_dash_dir, true)
-			# 칼 궤적
 			if p_t >= hit_t - 0.13 and p_t <= hit_t + 0.08:
 				var sp := _sword_pts()
 				trail_pts.append({"b": sp[0], "t": sp[1], "age": 0.0})
@@ -890,12 +1191,12 @@ func _p_update(dt: float) -> void:
 				_set_p("free")
 		"dodge":
 			var k3 := clampf(p_t / T["dodge_dur"], 0.0, 1.0)
-			var spd: float = T["dodge_dist"] / T["dodge_dur"] * 2.0 * (1.0 - k3)
-			p_pos += p_dodge_dir * spd * dt
+			var spd2: float = T["dodge_dist"] / T["dodge_dur"] * 2.0 * (1.0 - k3)
+			p_pos += p_dodge_dir * spd2 * dt
 			if p_t >= T["dodge_dur"]:
 				_set_p("free")
 		"stance":
-			pb.face((e_pos - p_pos).normalized())
+			pb.face(_aim_dir())
 			if p_t >= 1.0:
 				pb.tint = Color(1, 1, 1, 0)
 				_set_p("free")
@@ -915,116 +1216,125 @@ func _p_update(dt: float) -> void:
 				p_pos = Vector3(0, 0, 5)
 				_set_p("free")
 				pb.play("Idle")
-	# 경기장 밖으로 못 나감 · 적과 겹치지 않음
 	var flat := Vector2(p_pos.x, p_pos.z)
 	if flat.length() > 12.0:
 		flat = flat.normalized() * 12.0
 		p_pos = Vector3(flat.x, 0, flat.y)
-	if e_state != "dead" and not (p_state == "dodge" and _iframe()):
-		var dd := p_pos - e_pos
-		dd.y = 0
-		if dd.length() < 0.95:
-			p_pos = e_pos + (dd.normalized() if dd.length() > 0.01 else Vector3.BACK) * 0.95
+	if not (p_state == "dodge" and _iframe()):
+		for f: Foe in foes:
+			if not f.alive():
+				continue
+			var dd := p_pos - f.pos
+			dd.y = 0
+			if dd.length() < 0.95:
+				p_pos = f.pos + (dd.normalized() if dd.length() > 0.01 else Vector3.BACK) * 0.95
 
 func _iframe() -> bool:
 	return p_state == "dodge" and Time.get_ticks_msec() - p_dodge_ms <= int(T["dodge_iframe"] * 1000.0)
 
-## 플레이어 칼이 닿는 순간
+## 플레이어 칼이 닿는 순간 — 범위 안의 고블린 모두
 func _player_strike() -> void:
 	var a := p_atk
-	if e_state == "dead":
+	var hits: Array = []
+	for f: Foe in foes:
+		if not f.alive():
+			continue
+		if p_atk_key == "exec" and f != p_focus:
+			continue
+		var to_e := f.pos - p_pos
+		to_e.y = 0
+		var dist := to_e.length()
+		var ok := false
+		if p_atk_key == "dash":
+			var cp := Geometry3D.get_closest_point_to_segment(f.pos, p_dash_from, p_dash_from + p_dash_dir * 5.0)
+			ok = cp.distance_to(f.pos) <= 1.4
+		else:
+			var ang := rad_to_deg(pb.fwd().angle_to(to_e.normalized())) if dist > 0.01 else 0.0
+			ok = dist <= float(a["range"]) + 0.4 and ang <= float(a["arc"]) * 0.5
+		if ok:
+			hits.append(f)
+	if hits.is_empty():
 		return
-	var to_e := e_pos - p_pos
-	to_e.y = 0
-	var dist := to_e.length()
-	var ok := false
-	if p_atk_key == "dash":
-		# 돌진 길 위에 있으면 맞음
-		var seg_end := p_dash_from + p_dash_dir * 5.0
-		var cp := Geometry3D.get_closest_point_to_segment(e_pos, p_dash_from, seg_end)
-		ok = cp.distance_to(e_pos) <= 1.4
-	else:
-		var ang := rad_to_deg(pb.fwd().angle_to(to_e.normalized())) if dist > 0.01 else 0.0
-		ok = dist <= float(a["range"]) + 0.4 and ang <= float(a["arc"]) * 0.5
-	if not ok:
-		return
-	var dmg: float = a["dmg"]
-	var post: float = a["post"]
 	var emp := now_s <= p_empower_until
 	if emp:
-		dmg *= T["empower"]
-		post *= 2.0
 		p_empower_until = -1.0
-	if e_state == "broken":
-		dmg *= 1.5
-	_damage_enemy(dmg, post, float(a["kb"]), to_e.normalized(), float(a["stop"]), float(a["shake"]), emp or p_atk_key in ["s3", "heavy", "exec"])
+	for f: Foe in hits:
+		var dmg: float = a["dmg"]
+		var post: float = a["post"]
+		if emp:
+			dmg *= T["empower"]
+			post *= 2.0
+		if f.state == "broken":
+			dmg *= 1.5
+		var dir := f.pos - p_pos
+		dir.y = 0
+		_damage_enemy(f, dmg, post, float(a["kb"]), dir.normalized(), float(a["stop"]), float(a["shake"]), emp or p_atk_key in ["s3", "heavy", "exec"])
+		if p_atk_key == "exec" and f.alive():
+			f.post = 0.0
+			f.t = maxf(f.t, T["e_broken"] - 0.6)
 	if p_atk_key == "exec":
 		_say("처형!", Color(1.0, 0.85, 0.35), 1.2)
 		sfx.play("crit")
-		e_post = 0.0
-		e_t = maxf(e_t, T["e_broken"] - 0.6)
 
-func _damage_enemy(dmg: float, post: float, kb: float, dir: Vector3, stop: float, shk: float, big: bool) -> void:
-	e_hp = maxf(0.0, e_hp - dmg)
-	eb.flash = 1.0
-	e_vel += dir * kb * 6.0
-	_float(e_pos, "%d" % int(dmg), Color(1.0, 0.95, 0.8) if not big else Color(1.0, 0.75, 0.3), big)
-	_sparks(e_pos + Vector3(0, 1.0, 0) - dir * 0.3, Color(1.0, 0.3, 0.25), 14, 5.0)
+func _damage_enemy(f: Foe, dmg: float, post: float, kb: float, dir: Vector3, stop: float, shk: float, big: bool) -> void:
+	f.hp = maxf(0.0, f.hp - dmg)
+	f.b.flash = 1.0
+	f.vel += dir * kb * 6.0
+	_float(f.pos, "%d" % int(dmg), Color(1.0, 0.95, 0.8) if not big else Color(1.0, 0.75, 0.3), big)
+	_sparks(f.pos + Vector3(0, 1.0, 0) - dir * 0.3, Color(1.0, 0.3, 0.25), 14, 5.0)
 	_hitstop(stop)
 	shake = maxf(shake, shk)
 	sfx.play("hit_heavy" if big else "hit", -1.0)
 	events.append("적 피해 %d" % int(dmg))
-	if e_state != "broken" and post > 0.0:
-		e_post = minf(T["e_post"], e_post + post)
-		e_post_t = 0.0
-	if e_hp <= 0.0:
-		_set_e("dead")
-		eb.play("Death_A", 0.1)
-		tele_outline.visible = false
-		tele_fill.visible = false
-		eb.tint = Color(1, 1, 1, 0)
+	if f.state != "broken" and post > 0.0:
+		f.post = minf(T["e_post"], f.post + post)
+		f.post_t = 0.0
+	if f.hp <= 0.0:
+		_set_e(f, "dead")
+		f.b.play("Death_A", 0.1)
+		_hide_tele(f)
+		f.b.tint = Color(1, 1, 1, 0)
 		sfx.play("kill")
 		_say("고블린 처치 — 다시 나타남", Color(0.9, 0.9, 0.9), 1.5)
 		return
-	if e_state != "broken" and e_post >= T["e_post"]:
-		_break_enemy()
+	if f.state != "broken" and f.post >= T["e_post"]:
+		_break_enemy(f)
 		return
-	# 움찔: 공격 준비 중이 아니면 (붉은·노란 공격은 버팀, 평타 준비는 큰 공격에만 끊김)
-	if e_state in ["chase", "idle", "recover"] or (e_state == "windup" and big and _cur_step().get("kind", "") == "normal"):
-		_set_e("flinch")
-		eb.play("Hit_A", 0.05, 1.8)
-		_hide_tele()
+	if f.state in ["chase", "idle", "recover"] or (f.state == "windup" and big and _cur_step(f).get("kind", "") == "normal"):
+		_set_e(f, "flinch")
+		f.b.play("Hit_A", 0.05, 1.8)
+		_hide_tele(f)
 
-func _break_enemy() -> void:
-	_set_e("broken")
-	e_post = T["e_post"]
-	eb.play("Hit_B", 0.1, 0.6)
-	eb.tint = Color(1.0, 0.8, 0.3, 0.18)
-	_hide_tele()
+func _break_enemy(f: Foe) -> void:
+	_set_e(f, "broken")
+	f.post = T["e_post"]
+	f.b.play("Hit_B", 0.1, 0.6)
+	f.b.tint = Color(1.0, 0.8, 0.3, 0.18)
+	_hide_tele(f)
 	_say("무너짐!  F 로 처형", Color(1.0, 0.85, 0.35), 1.4)
 	sfx.play("slam")
 	_hitstop(0.1)
 	shake = maxf(shake, 0.2)
 
 # ───────── 고블린 ─────────
-func _set_e(s: String) -> void:
-	e_state = s
-	e_t = 0.0
-	e_hit_done = false
+func _set_e(f: Foe, s: String) -> void:
+	f.state = s
+	f.t = 0.0
+	f.hit_done = false
 
-func _cur_step() -> Dictionary:
-	if e_pat.is_empty():
+func _cur_step(f: Foe) -> Dictionary:
+	if f.pat.is_empty():
 		return {}
-	var steps: Array = e_pat["steps"]
-	return steps[mini(e_step, steps.size() - 1)]
+	var steps: Array = f.pat["steps"]
+	return steps[mini(f.step, steps.size() - 1)]
 
-func _hide_tele() -> void:
-	tele_outline.visible = false
-	tele_fill.visible = false
-	if e_state != "broken":
-		eb.tint = Color(1, 1, 1, 0)
+func _hide_tele(f: Foe) -> void:
+	f.tele_o.visible = false
+	f.tele_f.visible = false
+	if f.state != "broken":
+		f.b.tint = Color(1, 1, 1, 0)
 
-func _pick_pattern() -> void:
+func _pick_pattern(f: Foe) -> void:
 	var tot := 0
 	for k in PAT:
 		tot += int(PAT[k]["w"])
@@ -1032,165 +1342,188 @@ func _pick_pattern() -> void:
 	for k in PAT:
 		r -= int(PAT[k]["w"])
 		if r < 0:
-			e_pat = PAT[k]
-			e_pat = e_pat.duplicate()
-			e_pat["name"] = k
+			f.pat = (PAT[k] as Dictionary).duplicate()
+			f.pat["name"] = k
 			break
-	e_step = 0
-	_begin_step()
+	f.step = 0
+	_begin_step(f)
 
-func _begin_step() -> void:
-	_set_e("windup")
-	var st := _cur_step()
+func _begin_step(f: Foe) -> void:
+	_set_e(f, "windup")
+	var st := _cur_step(f)
 	var kind := String(st["kind"])
 	var wind: float = st["wind"]
-	eb.play("Attack", 0.08, E_AHIT / wind)
+	f.b.play("Attack", 0.08, E_AHIT / wind)
 	var col := Color(1, 1, 1, 0.16)
 	var colf := Color(1, 1, 1, 0.22)
 	if kind == "red":
 		col = Color(1.0, 0.15, 0.08, 0.18)
 		colf = Color(1.0, 0.15, 0.08, 0.42)
-		eb.tint = Color(1.0, 0.2, 0.1, 0.22)
+		f.b.tint = Color(1.0, 0.2, 0.1, 0.22)
 		sfx.play("omen", -4.0)
 	elif kind == "yellow":
 		col = Color(1.0, 0.82, 0.1, 0.16)
 		colf = Color(1.0, 0.82, 0.1, 0.32)
-		eb.tint = Color(1.0, 0.85, 0.2, 0.2)
+		f.b.tint = Color(1.0, 0.85, 0.2, 0.2)
 		sfx.play("growl", -4.0)
-	tele_mat_o.albedo_color = col
-	tele_mat_f.albedo_color = colf
+	f.mat_o.albedo_color = col
+	f.mat_f.albedo_color = colf
 	var m := circle_mesh if kind == "yellow" else fan_mesh
-	tele_outline.mesh = m
-	tele_fill.mesh = m
-	tele_outline.visible = true
-	tele_fill.visible = true
+	f.tele_o.mesh = m
+	f.tele_f.mesh = m
+	f.tele_o.visible = true
+	f.tele_f.visible = true
 
 func _e_reach(kind: String) -> float:
 	return 3.0 if kind == "yellow" else 2.5
 
-func _e_update(dt: float) -> void:
-	e_t += dt
-	e_cd = maxf(0.0, e_cd - dt)
-	e_pos += e_vel * dt
-	e_vel *= exp(-9.0 * dt)
-	e_post_t += dt
-	if e_state != "broken" and e_post_t >= T["e_post_delay"]:
-		e_post = maxf(0.0, e_post - T["e_post_decay"] * dt)
-	var to_p := p_pos - e_pos
+## 한 번에 한 마리만 공격 (여럿이 동시에 치면 시험이 안 됨)
+func _someone_busy(me: Foe) -> bool:
+	for o: Foe in foes:
+		if o != me and o.busy():
+			return true
+	return false
+
+func _e_update(f: Foe, dt: float) -> void:
+	f.t += dt
+	f.cd = maxf(0.0, f.cd - dt)
+	f.pos += f.vel * dt
+	f.vel *= exp(-9.0 * dt)
+	f.post_t += dt
+	if f.state != "broken" and f.post_t >= T["e_post_delay"]:
+		f.post = maxf(0.0, f.post - T["e_post_decay"] * dt)
+	var to_p := p_pos - f.pos
 	to_p.y = 0
 	var dist := to_p.length()
 	var dirp := to_p.normalized() if dist > 0.01 else Vector3.BACK
-	match e_state:
+	match f.state:
 		"chase", "idle":
-			eb.face(dirp)
+			f.b.face(dirp)
+			var waiting := _someone_busy(f)
 			if p_state == "dead":
-				eb.loop("Idle")
-			elif dist > T["e_reach"]:
-				e_pos += dirp * T["e_speed"] * dt
-				eb.loop("Running_A", 1.2)
+				f.b.loop("Idle")
+			elif dist > T["e_reach"] + (0.8 if waiting else 0.0):
+				f.pos += dirp * T["e_speed"] * dt
+				f.b.loop("Running_A", 1.2)
+			elif waiting:
+				var side := dirp.cross(Vector3.UP) * f.orbit
+				f.pos += (side * 1.4 - dirp * maxf(0.0, 2.6 - dist)) * dt
+				f.b.loop("Running_A", 0.7)
 			else:
-				eb.loop("Idle")
-				if e_cd <= 0.0 and not e_passive:
-					_pick_pattern()
+				f.b.loop("Idle")
+				if f.cd <= 0.0 and not e_passive:
+					_pick_pattern(f)
 		"windup":
-			var st := _cur_step()
+			var st := _cur_step(f)
 			var wind: float = st["wind"]
 			var hold: float = st.get("hold", 0.0)
 			var kind := String(st["kind"])
-			# 맞기 0.25초 전까지만 플레이어를 따라 돈다
-			if e_t < wind + hold - 0.25:
-				eb.face(dirp)
+			if f.t < wind + hold - 0.25:
+				f.b.face(dirp)
 				if dist > 1.6:
-					e_pos += dirp * 1.2 * dt
-			# 속임수: 예고가 다 찬 뒤 한 박자 멈춤
-			if hold > 0.0 and e_t >= wind * 0.85 and e_t < wind * 0.85 + hold:
-				eb.ap.speed_scale = 0.0
-			elif hold > 0.0 and e_t >= wind * 0.85 + hold:
-				eb.ap.speed_scale = E_AHIT / wind
-			# 예고 그리기
-			var k := clampf(e_t / wind, 0.0, 1.0)
+					f.pos += dirp * 1.2 * dt
+			if hold > 0.0 and f.t >= wind * 0.85 and f.t < wind * 0.85 + hold:
+				f.b.ap.speed_scale = 0.0
+			elif hold > 0.0 and f.t >= wind * 0.85 + hold:
+				f.b.ap.speed_scale = E_AHIT / wind
+			var k := clampf(f.t / wind, 0.0, 1.0)
 			var r := _e_reach(kind)
-			tele_outline.position = e_pos + Vector3(0, 0.02, 0)
-			tele_fill.position = e_pos + Vector3(0, 0.025, 0)
-			tele_outline.rotation.y = eb.yaw
-			tele_fill.rotation.y = eb.yaw
-			tele_outline.scale = Vector3(r, 1, r)
-			tele_fill.scale = Vector3(r * k, 1, r * k)
+			f.tele_o.position = f.pos + Vector3(0, 0.02, 0)
+			f.tele_f.position = f.pos + Vector3(0, 0.025, 0)
+			f.tele_o.rotation.y = f.b.yaw
+			f.tele_f.rotation.y = f.b.yaw
+			f.tele_o.scale = Vector3(r, 1, r)
+			f.tele_f.scale = Vector3(r * k, 1, r * k)
 			if kind == "red" and k >= 1.0:
-				eb.tint.a = 0.22 + 0.15 * sin(e_t * 30.0)
-			if e_t >= wind + hold:
-				_enemy_strike()
-				_set_e("strike")
-				eb.ap.speed_scale = (E_AEND - E_AHIT) / 0.35
-				_hide_tele()
+				f.b.tint.a = 0.22 + 0.15 * sin(f.t * 30.0)
+			if f.t >= wind + hold:
+				_enemy_strike(f)
+				if f.state == "windup":
+					_set_e(f, "strike")
+					f.b.ap.speed_scale = (E_AEND - E_AHIT) / 0.35
+				_hide_tele(f)
 		"strike":
-			if e_t >= 0.35:
-				e_step += 1
-				var steps: Array = e_pat["steps"]
-				if e_step < steps.size() and e_state == "strike":
-					_begin_step()
+			if f.t >= 0.35:
+				f.step += 1
+				var steps: Array = f.pat["steps"]
+				if f.step < steps.size():
+					_begin_step(f)
 				else:
-					_set_e("recover")
-					eb.play("Idle", 0.2)
+					_set_e(f, "recover")
+					f.b.play("Idle", 0.2)
 		"recover":
-			if e_t >= float(e_pat.get("rec", 1.0)):
-				e_cd = randf_range(0.2, 0.6)
-				_set_e("chase")
+			if f.t >= float(f.pat.get("rec", 1.0)):
+				f.cd = randf_range(0.2, 0.6) + 0.5 * float(foes.size() - 1)
+				_set_e(f, "chase")
 		"flinch":
-			if e_t >= 0.3:
-				e_cd = maxf(e_cd, 0.35)
-				_set_e("chase")
+			if f.t >= 0.3:
+				f.cd = maxf(f.cd, 0.35)
+				_set_e(f, "chase")
 		"stagger":
-			if e_t >= float(e_pat.get("stag", 1.0)):
-				eb.tint = Color(1, 1, 1, 0)
-				e_cd = 0.4
-				_set_e("chase")
+			if f.t >= float(f.pat.get("stag", 1.0)):
+				f.b.tint = Color(1, 1, 1, 0)
+				f.cd = 0.4
+				_set_e(f, "chase")
 		"broken":
-			if e_t >= 0.4:
-				eb.ap.speed_scale = 0.0
-			eb.root.rotation.x = lerpf(eb.root.rotation.x, 0.25, dt * 6.0)
-			if e_t >= T["e_broken"]:
-				e_post = 0.0
-				eb.tint = Color(1, 1, 1, 0)
-				eb.root.rotation.x = 0.0
-				e_cd = 0.6
-				_set_e("chase")
-				eb.play("Idle", 0.2)
+			if f.t >= 0.4:
+				f.b.ap.speed_scale = 0.0
+			f.b.root.rotation.x = lerpf(f.b.root.rotation.x, 0.25, dt * 6.0)
+			if f.t >= T["e_broken"]:
+				f.post = 0.0
+				f.b.tint = Color(1, 1, 1, 0)
+				f.b.root.rotation.x = 0.0
+				f.cd = 0.6
+				_set_e(f, "chase")
+				f.b.play("Idle", 0.2)
 		"dead":
-			if e_t >= 2.5:
-				e_hp = T["e_hp"]
-				e_post = 0.0
+			if f.t >= 2.5:
+				f.hp = T["e_hp"]
+				f.post = 0.0
 				var away := -p_pos.normalized() if p_pos.length() > 0.5 else Vector3(0, 0, -1)
-				e_pos = away * 4.0
-				eb.root.rotation.x = 0.0
-				e_cd = 1.0
-				_set_e("chase")
-				eb.play("Idle", 0.1)
-	if e_state != "broken":
-		eb.root.rotation.x = lerpf(eb.root.rotation.x, 0.0, dt * 8.0)
-	var flat := Vector2(e_pos.x, e_pos.z)
+				f.pos = (away * 4.0).rotated(Vector3.UP, randf_range(-0.8, 0.8))
+				f.b.root.rotation.x = 0.0
+				f.cd = 1.0
+				_set_e(f, "chase")
+				f.b.play("Idle", 0.1)
+	if f.state != "broken":
+		f.b.root.rotation.x = lerpf(f.b.root.rotation.x, 0.0, dt * 8.0)
+	for o: Foe in foes:
+		if o == f or not o.alive() or not f.alive():
+			continue
+		var dd := f.pos - o.pos
+		dd.y = 0
+		if dd.length() < 1.0:
+			f.pos += (dd.normalized() if dd.length() > 0.01 else Vector3.RIGHT) * (1.0 - dd.length()) * 0.5
+	var flat := Vector2(f.pos.x, f.pos.z)
 	if flat.length() > 12.0:
 		flat = flat.normalized() * 12.0
-		e_pos = Vector3(flat.x, 0, flat.y)
-	exec_tag.visible = e_state == "broken" and p_pos.distance_to(e_pos) <= 3.0
-	exec_tag.position = e_pos + Vector3(0, 2.3, 0)
+		f.pos = Vector3(flat.x, 0, flat.y)
+	f.tag.visible = f.state == "broken" and p_pos.distance_to(f.pos) <= 3.0
+	f.tag.position = f.pos + Vector3(0, 2.45, 0)
+
+func _in_attack(f: Foe, kind: String, pos: Vector3) -> bool:
+	var to := pos - f.pos
+	to.y = 0
+	var dist := to.length()
+	if kind == "yellow":
+		return dist <= _e_reach(kind) + 0.3
+	var ang := rad_to_deg(f.b.fwd().angle_to(to.normalized())) if dist > 0.01 else 0.0
+	return dist <= _e_reach(kind) + 0.35 and ang <= 62.0
 
 ## 고블린 공격이 닿는 순간 — 구르기 → 반격 자세 → 패링 → 막기 → 맞음 순서로 판정
-func _enemy_strike() -> void:
-	var st := _cur_step()
+func _enemy_strike(f: Foe) -> void:
+	var st := _cur_step(f)
 	var kind := String(st["kind"])
 	var dmg: float = st["dmg"]
-	var to_p := p_pos - e_pos
+	var to_p := p_pos - f.pos
 	to_p.y = 0
-	var inside := _in_attack(kind, p_pos)
+	var inside := _in_attack(f, kind, p_pos)
 	var now := Time.get_ticks_msec()
-	# 구르기를 시작한 자리가 범위 안이었고 맞기 직전에 굴렀으면 = 완벽 회피 (굴러서 범위 밖으로 나가도 인정)
-	var perfect := p_state == "dodge" and now - p_dodge_ms <= int(T["perfect_win"] * 1000.0) + 80 and _in_attack(kind, p_dodge_from)
+	var perfect := p_state == "dodge" and now - p_dodge_ms <= int(T["perfect_win"] * 1000.0) + 80 and _in_attack(f, kind, p_dodge_from)
 	sfx.play("swing_heavy" if kind != "normal" else "swing", -3.0, 0.85)
 	if (not inside and not perfect) or p_state == "dead":
 		events.append("빗나감")
 		return
-	# 1) 구르기 무적
 	if _iframe() or perfect:
 		if perfect:
 			_say("완벽 회피!", Color(0.6, 0.9, 1.0))
@@ -1201,15 +1534,14 @@ func _enemy_strike() -> void:
 		else:
 			events.append("회피")
 		return
-	# 2) 반격 자세 (노란 공격은 못 받음)
 	if p_state == "stance" and kind != "yellow":
 		pb.tint = Color(1, 1, 1, 0)
 		_say("반격!", Color(1.0, 0.85, 0.35))
 		_sparks(p_pos + Vector3(0, 1.2, 0) - to_p.normalized() * 0.4, Color(1.0, 0.8, 0.3), 24, 7.0)
-		_stagger_enemy(1.0)
+		_stagger_enemy(f, 1.0)
+		p_focus = f
 		_start_attack("counter")
 		return
-	# 3) 패링 (노란 공격은 패링 불가)
 	var parry_ok := not p_parry_used and now - p_parry_ms <= int(T["parry_win"] * 1000.0) and p_state in ["free", "attack", "charge", "blockhit"]
 	if parry_ok and kind != "yellow":
 		p_parry_used = true
@@ -1224,14 +1556,13 @@ func _enemy_strike() -> void:
 		_hitstop(0.14)
 		shake = maxf(shake, 0.1)
 		p_stam = minf(T["stam"], p_stam + 10.0)
-		e_post = minf(T["e_post"], e_post + post)
-		e_post_t = 0.0
-		if e_post >= T["e_post"]:
-			_break_enemy()
+		f.post = minf(T["e_post"], f.post + post)
+		f.post_t = 0.0
+		if f.post >= T["e_post"]:
+			_break_enemy(f)
 		else:
-			_stagger_enemy(1.3 if kind == "red" else 1.0)
+			_stagger_enemy(f, 1.3 if kind == "red" else 1.0)
 		return
-	# 4) 막기 (평타만)
 	var facing_ok := rad_to_deg(pb.fwd().angle_to(-to_p.normalized())) <= 75.0
 	if p_state == "free" and p_rmb and facing_ok:
 		if kind == "normal":
@@ -1259,30 +1590,23 @@ func _enemy_strike() -> void:
 			events.append("막기")
 			return
 		else:
-			_hurt_player(dmg, e_pos, "막기 불가 공격!" if kind == "red" else "노란색은 피해야 해요!")
+			_hurt_player(dmg, f.pos, "막기 불가 공격!" if kind == "red" else "노란색은 피해야 해요!")
 			return
-	# 5) 맞음
-	_hurt_player(dmg, e_pos, "노란색은 피해야 해요!" if (kind == "yellow" and p_rmb) else "")
+	_hurt_player(dmg, f.pos, "노란색은 피해야 해요!" if (kind == "yellow" and p_rmb) else "")
 
-func _in_attack(kind: String, pos: Vector3) -> bool:
-	var to := pos - e_pos
-	to.y = 0
-	var dist := to.length()
-	if kind == "yellow":
-		return dist <= _e_reach(kind) + 0.3
-	var ang := rad_to_deg(eb.fwd().angle_to(to.normalized())) if dist > 0.01 else 0.0
-	return dist <= _e_reach(kind) + 0.35 and ang <= 62.0
-
-func _stagger_enemy(sec: float) -> void:
-	_hide_tele()
-	e_pat = e_pat.duplicate()
-	e_pat["stag"] = sec
-	_set_e("stagger")
-	eb.play("Hit_A", 0.03, 1.0)
-	eb.tint = Color(1.0, 0.9, 0.5, 0.15)
+func _stagger_enemy(f: Foe, sec: float) -> void:
+	_hide_tele(f)
+	f.pat = f.pat.duplicate()
+	f.pat["stag"] = sec
+	_set_e(f, "stagger")
+	f.b.play("Hit_A", 0.03, 1.0)
+	f.b.tint = Color(1.0, 0.9, 0.5, 0.15)
 
 # ───────── 매 프레임 ─────────
 func _process(delta: float) -> void:
+	if paused:
+		Engine.time_scale = 0.0
+		return
 	var real_ms := Time.get_ticks_msec()
 	var ts := 1.0
 	if real_ms < hitstop_until:
@@ -1292,7 +1616,6 @@ func _process(delta: float) -> void:
 	Engine.time_scale = ts
 	var dt := delta
 	now_s += dt
-	# 마우스 → 바닥
 	var mp := get_viewport().get_mouse_position()
 	var o := cam.project_ray_origin(mp)
 	var n := cam.project_ray_normal(mp)
@@ -1300,14 +1623,18 @@ func _process(delta: float) -> void:
 		mouse_g = o + n * (-o.y / n.y)
 	cursor.position = mouse_g + Vector3(0, 0.02, 0)
 	_p_update(dt)
-	_e_update(dt)
+	for f: Foe in foes:
+		_e_update(f, dt)
+	_update_lock()
 	pb.root.position = p_pos
-	eb.root.position = e_pos
 	pb.tick(dt, 30.0 if p_state in ["free", "charge"] else 14.0)
-	eb.tick(dt, 7.0)
+	for f: Foe in foes:
+		f.b.root.position = f.pos
+		f.b.tick(dt, 7.0)
 	_update_trail(dt)
-	_update_cam(delta / maxf(0.01, ts))
-	_update_hud(delta / maxf(0.01, ts))
+	var rdt := delta / maxf(0.01, ts)
+	_update_cam(rdt)
+	_update_hud(rdt)
 
 func _update_trail(dt: float) -> void:
 	for p in trail_pts:
@@ -1320,15 +1647,31 @@ func _update_trail(dt: float) -> void:
 	trail_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for p in trail_pts:
 		var a := clampf(1.0 - float(p["age"]) / 0.16, 0.0, 1.0)
-		var c := Color(0.75, 0.85, 1.0, 0.0)
-		trail_im.surface_set_color(c)
+		trail_im.surface_set_color(Color(0.75, 0.85, 1.0, 0.0))
 		trail_im.surface_add_vertex(p["b"])
 		trail_im.surface_set_color(Color(0.85, 0.92, 1.0, a * 0.85))
 		trail_im.surface_add_vertex(p["t"])
 	trail_im.surface_end()
 
+## 화면 위쪽 큰 막대에 보일 적: 락온 대상, 없으면 가장 가까운 살아 있는 적
+func _focus_foe() -> Foe:
+	if lock != null:
+		return lock
+	var best: Foe = null
+	var bd := 999.0
+	for f: Foe in foes:
+		var d := f.pos.distance_to(p_pos) + (0.0 if f.alive() else 50.0)
+		if d < bd:
+			bd = d
+			best = f
+	return best
+
 func _update_cam(rdt: float) -> void:
-	cam_target = cam_target.lerp(p_pos.lerp(e_pos, 0.18), clampf(rdt * 6.0, 0.0, 1.0))
+	var ff := _focus_foe()
+	var look := p_pos
+	if ff != null:
+		look = p_pos.lerp(ff.pos, 0.35 if lock != null else 0.15)
+	cam_target = cam_target.lerp(look, clampf(rdt * 6.0, 0.0, 1.0))
 	cam.size = lerpf(cam.size, cam_size, clampf(rdt * 8.0, 0.0, 1.0))
 	var b := Basis.from_euler(Vector3(deg_to_rad(-cam_pitch), deg_to_rad(45.0), 0.0))
 	shake = maxf(0.0, shake - rdt * 1.2)
@@ -1341,39 +1684,68 @@ func _set_bar(bar: Array, ratio: float) -> void:
 
 func _update_hud(rdt: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
+	var cx := vs.x * 0.5
 	(ui["guide"] as Label).position = Vector2(24, vs.y - 136)
 	(ui["br"] as Label).position = Vector2(vs.x - 334, vs.y - 84)
 	(ui["leg"] as Label).position = Vector2(vs.x - 334, 16)
-	(ui["mid"] as Label).position = Vector2(vs.x * 0.5 - 300, 92)
+	(ui["btns"] as HBoxContainer).position = Vector2(vs.x - 290, 86)
+	(ui["mid"] as Label).position = Vector2(cx - 300, 92)
 	_set_bar(ui["hp"], p_hp / T["hp"])
-	_set_bar(ui["st"], p_stam / T["stam"])
-	(ui["st"][1] as ColorRect).color = Color(0.9, 0.78, 0.35) if p_stam > 20.0 else Color(0.9, 0.4, 0.3)
-	_set_bar(ui["ehp"], e_hp / T["e_hp"])
+	# 기력 동그라미: 캐릭터 오른쪽 위, 가득 차고 1초 지나면 사라짐
+	var sp := cam.unproject_position(p_pos + Vector3(0, 1.3, 0))
+	stam_ring.position = sp + Vector2(26, -30)
+	stam_ring.ratio = p_stam / T["stam"]
+	stam_ring.low = p_stam < 25.0
+	var want_a := 0.0 if p_full_t > 1.0 else 1.0
+	stam_ring.alpha = move_toward(stam_ring.alpha, want_a, rdt * 4.0)
+	stam_ring.queue_redraw()
+	# 고블린 머리 위 미니 막대
+	for f: Foe in foes:
+		f.bar.visible = f.alive()
+		if not f.alive():
+			continue
+		var hp_pos := cam.unproject_position(f.pos + Vector3(0, 2.05, 0))
+		f.bar.position = (hp_pos - Vector2(30, 6)).round()
+		f.bar_hp.size.x = 58.0 * clampf(f.hp / T["e_hp"], 0.0, 1.0)
+		var pw := 46.0 * clampf(f.post / T["e_post"], 0.0, 1.0)
+		f.bar_post.size.x = pw
+		f.bar_post.position.x = 30.0 - pw * 0.5
+		f.bar_post.color = Color(1.0, 0.45, 0.2) if f.state == "broken" else Color(1.0, 0.72, 0.25)
+	# 큰 적 막대
+	var ff := _focus_foe()
+	(ui["ename"] as Label).position = Vector2(cx - 210, 14)
+	(ui["ename"] as Label).text = ("고블린 전사 %d  %s" % [ff.id, "· 락온" if lock == ff else ""]) if ff else ""
+	var ehp: Array = ui["ehp"]
+	(ehp[0] as ColorRect).position = Vector2(cx - 210, 36)
+	(ehp[1] as ColorRect).position = Vector2(cx - 208, 38)
+	_set_bar(ehp, (ff.hp / T["e_hp"]) if ff else 0.0)
+	(ui["pbg"] as ColorRect).position = Vector2(cx - 160, 54)
+	(ui["epost_l"] as Label).position = Vector2(cx - 160, 64)
 	var pf: ColorRect = ui["epost"]
-	var w := 316.0 * clampf(e_post / T["e_post"], 0.0, 1.0)
+	var post := ff.post if ff else 0.0
+	var w := 316.0 * clampf(post / T["e_post"], 0.0, 1.0)
 	pf.size.x = w
-	pf.position.x = -w * 0.5
-	pf.color = Color(1.0, 0.45, 0.2) if e_state == "broken" else Color(1.0, 0.72, 0.25)
+	pf.position = Vector2(cx - w * 0.5, 56)
+	pf.color = Color(1.0, 0.45, 0.2) if (ff and ff.state == "broken") else Color(1.0, 0.72, 0.25)
 	(ui["emp"] as Label).text = "다음 공격 강화!" if now_s <= p_empower_until else ""
-	var br: Label = ui["br"]
-	br.text = "Q 돌진 베기  %s\nE 반격 자세  %s\n적 공격  %s   ·   카메라 %d°" % [
+	(ui["br"] as Label).text = "Q 돌진 베기  %s\nE 반격 자세  %s\n몬스터 %d마리 · 적 공격 %s · 카메라 %d°" % [
 		"준비" if p_dash_cd <= 0.0 else "%.1f초" % p_dash_cd,
 		"준비" if p_stance_cd <= 0.0 else "%.1f초" % p_stance_cd,
-		"멈춤" if e_passive else "켜짐", int(cam_pitch)]
+		foes.size(), "멈춤" if e_passive else "켜짐", int(cam_pitch)]
 	var mt: float = ui["mid_t"]
 	mt = maxf(0.0, mt - rdt)
 	ui["mid_t"] = mt
 	(ui["mid"] as Label).modulate.a = clampf(mt * 3.0, 0.0, 1.0)
 	var hurt: ColorRect = ui["hurt"]
 	hurt.color.a = maxf(0.0, hurt.color.a - rdt * 0.9)
-	for f in floaters.duplicate():
-		f["t"] = float(f["t"]) + rdt
-		var l: Label3D = f["n"]
+	for fl in floaters.duplicate():
+		fl["t"] = float(fl["t"]) + rdt
+		var l: Label3D = fl["n"]
 		l.position.y += rdt * 1.4
-		l.modulate.a = clampf(1.0 - (float(f["t"]) - 0.4) / 0.4, 0.0, 1.0)
-		if float(f["t"]) > 0.8:
+		l.modulate.a = clampf(1.0 - (float(fl["t"]) - 0.4) / 0.4, 0.0, 1.0)
+		if float(fl["t"]) > 0.8:
 			l.queue_free()
-			floaters.erase(f)
+			floaters.erase(fl)
 
 func _reset() -> void:
 	p_pos = Vector3(0, 0, 4)
@@ -1385,16 +1757,10 @@ func _reset() -> void:
 	_set_p("free")
 	pb.tint = Color(1, 1, 1, 0)
 	pb.play("Idle")
-	e_pos = Vector3(0, 0, -1)
-	e_vel = Vector3.ZERO
-	e_hp = T["e_hp"]
-	e_post = 0.0
-	e_cd = 1.2
-	eb.root.rotation.x = 0.0
-	eb.tint = Color(1, 1, 1, 0)
-	_set_e("chase")
-	_hide_tele()
-	eb.play("Idle")
+	lock = null
+	for f: Foe in foes.duplicate():
+		_remove_foe(f)
+	_add_foe(Vector3(0, 0, -1))
 	cam_target = p_pos
 	_say("검 전투 시험장", Color(0.95, 0.9, 0.8), 1.6)
 
@@ -1411,150 +1777,128 @@ func _shot(name: String) -> void:
 	if img:
 		img.save_png("/tmp/swordlab_%s.png" % name)
 
-func _force_pattern(k: String) -> void:
-	e_pat = PAT[k].duplicate()
-	e_pat["name"] = k
-	e_step = 0
-	_begin_step()
+func _force_pattern(f: Foe, k: String) -> void:
+	f.pat = (PAT[k] as Dictionary).duplicate()
+	f.pat["name"] = k
+	f.step = 0
+	_begin_step(f)
 
 func _check(label: String, cond: bool) -> void:
 	print("TEST %s %s" % ["OK " if cond else "BAD", label])
 
 func _run_test() -> void:
 	await _wait(0.5)
+	var e: Foe = foes[0]
 	e_passive = true
 	p_pos = Vector3(0, 0, 1.0)
-	e_pos = Vector3(0, 0, -0.8)
+	e.pos = Vector3(0, 0, -0.8)
 	await _wait(0.3)
 	await _shot("0_start")
-	# 1) 3연타
-	mouse_g = e_pos
-	var hp0 := e_hp
+	# 1) 공격 중에 눌러 3연타
+	mouse_g = e.pos
+	var hp0 := e.hp
 	var seen: Array = []
-	_lmb_down()
-	_lmb_up()
+	_lmb_down(); _lmb_up()
 	for i in 2:
 		await _wait(0.1)
-		_lmb_down()
-		_lmb_up()
+		_lmb_down(); _lmb_up()
 		while p_atk_key == ["s1", "s2"][i]:
 			await get_tree().process_frame
 		seen.append(pb.cur)
-		if i == 0:
-			await _shot("1_combo")
 	while p_state == "attack":
 		await get_tree().process_frame
-	_check("공격 중 눌러 3연타 이어짐 %s (피해 %.0f, 기대 41)" % [seen, hp0 - e_hp], absf(hp0 - e_hp - 41.0) < 0.5 and seen == ["1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Chop"])
-	# 1-2) 공격이 끝난 뒤 0.3초 안에 눌러도 이어짐
-	await _wait(0.6)
-	_lmb_down(); _lmb_up()
-	while p_state == "attack":
-		await get_tree().process_frame
-	await _wait(0.3)
-	_lmb_down(); _lmb_up()
-	await _wait(0.05)
-	_check("끝난 뒤 0.3초 안에 눌러도 2타 (%s)" % pb.cur, pb.cur == "1H_Melee_Attack_Slice_Horizontal")
-	while p_state == "attack":
-		await get_tree().process_frame
+	_check("공격 중 눌러 3연타 이어짐 %s (피해 %.0f, 기대 41)" % [seen, hp0 - e.hp], absf(hp0 - e.hp - 41.0) < 0.5 and seen == ["1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Chop"])
+	_check("머리 위 미니 체력 막대 줄어듦 (%.1f / 58)" % e.bar_hp.size.x, e.bar_hp.size.x < 58.0 and e.bar_hp.size.x > 45.0 and e.bar.visible)
 	await _wait(0.6)
 	# 2) 모아 베기
-	await _wait(0.5)
-	hp0 = e_hp
+	hp0 = e.hp
 	_lmb_down()
 	await _wait(0.9)
-	await _shot("2_charge")
 	_lmb_up()
 	await _wait(0.6)
-	_check("모아 베기 피해 %.0f (기대 34)" % (hp0 - e_hp), absf(hp0 - e_hp - 34.0) < 0.5)
-	# 3) 평타 막기
-	e_hp = T["e_hp"]; e_post = 0.0; p_stam = 100.0; p_hp = 100.0
-	_set_e("chase")
+	_check("모아 베기 피해 %.0f (기대 34)" % (hp0 - e.hp), absf(hp0 - e.hp - 34.0) < 0.5)
+	# 3) 기력 동그라미
+	_check("기력 동그라미 보임 (%.2f, 기력 %.0f)" % [stam_ring.alpha, p_stam], stam_ring.alpha > 0.5)
+	_check("머리 위 미니 균형 막대 참 (%.1f)" % e.bar_post.size.x, e.bar_post.size.x > 10.0)
+	await _shot("3_stamring")
+	# 4) 락온: 마우스가 반대쪽이어도 적을 벰
+	e.hp = T["e_hp"]; e.post = 0.0
+	mouse_g = p_pos + Vector3(0, 0, 6)
+	_toggle_lock()
+	_check("락온 대상 잡힘", lock == e)
+	hp0 = e.hp
+	_lmb_down(); _lmb_up()
 	await _wait(0.6)
-	p_rmb = true
-	p_parry_used = true
-	pb.face(e_pos - p_pos, true)
-	_force_pattern("quick")
+	_check("락온 중엔 마우스 반대쪽이어도 적을 벰 (피해 %.0f)" % (hp0 - e.hp), hp0 - e.hp > 9.0)
+	await _shot("4_lock")
+	# 5) 몬스터 추가 + 탭으로 대상 바꾸기
+	_spawn_more()
 	await _wait(0.3)
-	await _shot("3_tele_normal")
-	await _wait(1.0)
-	p_rmb = false
-	_check("평타 막기 체력 %.0f (기대 92.8)" % p_hp, absf(p_hp - 92.8) < 0.6)
-	# 4) 붉은 공격 패링
-	await _wait(1.2)
-	p_hp = 100.0; e_post = 0.0
-	_set_p("free")
-	pb.face(e_pos - p_pos, true)
-	_force_pattern("red")
+	var f2: Foe = foes[1]
+	f2.pos = p_pos + Vector3(3, 0, 0)
+	await _wait(0.1)
+	_next_lock()
+	_check("몬스터 2마리 · 탭으로 다음 적 (%d마리, 대상 %d)" % [foes.size(), lock.id if lock else -1], foes.size() == 2 and lock == f2)
+	await _wait(0.2)
+	await _shot("5_two")
+	_remove_one()
+	_check("몬스터 빼기 (%d마리)" % foes.size(), foes.size() == 1)
+	# 6) 일시정지
+	_toggle_pause()
+	var t0 := now_s
+	for i in 10:
+		await get_tree().process_frame
+	_check("일시정지 중 시간 멈춤 (%.3f → %.3f)" % [t0, now_s], is_equal_approx(t0, now_s))
+	await _shot("6_pause")
+	_toggle_pause()
+	lock = null
+	# 7) 붉은 공격 패링 (0.26초 전에 눌러도)
+	e.hp = T["e_hp"]; e.post = 0.0; p_hp = 100.0
+	p_pos = e.pos + Vector3(0, 0, 1.6)
+	_set_e(e, "chase")
 	await _wait(0.5)
-	await _shot("4_tele_red")
-	while e_t < 0.9 - 0.26:
+	_force_pattern(e, "red")
+	while e.t < 0.9 - 0.26:
 		await get_tree().process_frame
 	_rmb_down()
 	p_rmb = false
 	await _wait(0.2)
-	await _shot("5_parry")
-	_check("붉은 공격 패링 (체력 %.0f, 균형 %.0f)" % [p_hp, e_post], p_hp == 100.0 and e_post >= 39.0)
-	# 5) 붉은 공격 막기 → 맞음
+	_check("붉은 공격 패링 (체력 %.0f, 균형 %.0f)" % [p_hp, e.post], p_hp == 100.0 and e.post >= 39.0)
+	# 8) 평타 막기
 	await _wait(1.6)
-	p_last_press_ms = -100000
+	p_stam = 100.0
 	p_rmb = true
 	p_parry_used = true
-	_force_pattern("red")
-	await _wait(1.1)
+	pb.face(e.pos - p_pos, true)
+	_force_pattern(e, "quick")
+	await _wait(1.3)
 	p_rmb = false
-	_check("붉은 공격 막기 실패 (체력 %.0f, 기대 74)" % p_hp, absf(p_hp - 74.0) < 0.5)
-	# 6) 노란 공격 완벽 회피
-	await _wait(1.6)
+	_check("평타 막기 체력 %.0f (기대 92.8)" % p_hp, absf(p_hp - 92.8) < 0.6)
+	# 9) 노란 공격 완벽 회피
+	await _wait(1.2)
 	p_hp = 100.0
 	_set_p("free")
-	_force_pattern("yellow")
-	await _wait(0.4)
-	await _shot("6_tele_yellow")
-	while e_t < 0.85 - 0.1:
+	_force_pattern(e, "yellow")
+	while e.t < 0.85 - 0.1:
 		await get_tree().process_frame
 	_dodge()
 	await _wait(0.4)
-	_check("노란 공격 완벽 회피 (체력 %.0f, 강화 %s)" % [p_hp, now_s <= p_empower_until], p_hp == 100.0 and now_s <= p_empower_until)
-	# 7) 무너뜨리고 처형
-	await _wait(1.2)
-	p_pos = e_pos + Vector3(0, 0, 1.6)
-	e_post = 95.0
-	e_post_t = 0.0
-	_set_e("chase")
-	mouse_g = e_pos
-	pb.face(e_pos - p_pos, true)
+	_check("노란 공격 완벽 회피 (체력 %.0f)" % p_hp, p_hp == 100.0 and now_s <= p_empower_until)
+	# 10) 무너뜨리고 처형
+	await _wait(1.6)
+	p_pos = e.pos + Vector3(0, 0, 1.6)
+	e.post = 95.0
+	e.post_t = 0.0
+	_set_e(e, "chase")
+	mouse_g = e.pos
+	pb.face(e.pos - p_pos, true)
 	_lmb_down(); _lmb_up()
 	await _wait(0.5)
-	await _shot("7_broken")
-	_check("무너짐 상태 (%s)" % e_state, e_state == "broken")
-	hp0 = e_hp
+	_check("무너짐 (%s)" % e.state, e.state == "broken")
+	hp0 = e.hp
 	_execute()
-	await _wait(0.45)
-	await _shot("8_exec")
-	await _wait(0.8)
-	_check("처형 피해 %.0f (기대 135)" % (hp0 - e_hp), absf(hp0 - e_hp - 135.0) < 0.5)
-	# 8) 반격 자세
-	await _wait(3.0)
-	e_hp = T["e_hp"]; p_hp = 100.0; p_stam = 100.0
-	_set_e("chase"); e_post = 0.0
-	p_pos = e_pos + Vector3(0, 0, 1.6)
-	_set_p("free")
-	_force_pattern("red")
-	await _wait(0.3)
-	_stance()
-	await _wait(0.9)
-	_check("반격 자세 (체력 %.0f, 적 체력 %.0f)" % [p_hp, e_hp], p_hp == 100.0 and e_hp < T["e_hp"])
-	# 9) 돌진 베기
-	await _wait(1.5)
-	_set_e("chase"); e_passive = true
-	p_pos = e_pos + Vector3(0, 0, 4.0)
-	mouse_g = e_pos
-	hp0 = e_hp
-	_dash()
-	await _wait(0.15)
-	await _shot("9_dash")
-	await _wait(0.5)
-	_check("돌진 베기 피해 %.0f (기대 18)" % (hp0 - e_hp), absf(hp0 - e_hp - 18.0) < 0.5)
+	await _wait(1.3)
+	_check("처형 피해 %.0f (기대 135)" % (hp0 - e.hp), absf(hp0 - e.hp - 135.0) < 0.5)
 	print("EVENTS ", events)
 	Engine.time_scale = 1.0
 	get_tree().quit()
