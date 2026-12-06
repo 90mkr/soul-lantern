@@ -3,7 +3,7 @@ extends Node3D
 ## (시험, 12-06 팀장님 「검으로 전투 시스템 확인」) 검 전투 시험장
 ## 본 게임과 따로 돌아간다. 웹 주소 ?swordlab=1 · 실행 인자 --swordlab
 ## 조작: WASD 이동 · 왼쪽 클릭 공격(3연타, 길게 = 모아 베기) · 오른쪽 막기(맞기 직전 = 패링)
-##       스페이스 구르기 · Q 돌진 베기 · E 반격 자세 · F 처형 · P 적 공격 멈춤 · V 카메라 각도 · R 다시
+##       쉬프트 구르기 · Q 돌진 베기 · E 반격 자세 · F 처형 · P 적 공격 멈춤 · V 카메라 각도 · R 다시
 
 const CHARS := "res://assets/models/chars/"
 
@@ -12,8 +12,8 @@ const T := {
 	"move": 5.0, "block_move": 0.45, "charge_move": 0.35,
 	"hp": 100.0, "stam": 100.0, "stam_regen": 38.0, "stam_regen_block": 12.0, "stam_delay": 0.55,
 	"dodge_dist": 4.0, "dodge_dur": 0.4, "dodge_iframe": 0.3, "dodge_stam": 25.0, "perfect_win": 0.22,
-	"parry_win": 0.2, "parry_lock": 0.4, "block_cut": 0.7, "block_stam_mul": 1.5,
-	"tap": 0.22, "charge_full": 0.8, "combo_win": 0.35,
+	"parry_win": 0.3, "parry_lock": 0.3, "block_cut": 0.7, "block_stam_mul": 1.5,
+	"tap": 0.22, "charge_full": 0.8, "combo_win": 0.5,
 	"e_hp": 320.0, "e_post": 100.0, "e_post_decay": 10.0, "e_post_delay": 2.5, "e_broken": 3.2,
 	"e_speed": 3.0, "e_reach": 2.2,
 	"exec_dmg": 90.0, "empower": 1.5,
@@ -511,7 +511,7 @@ func _build_hud() -> void:
 	# 아래 왼쪽 조작 안내
 	var guide := _label(root, Vector2(24, 0), "", 13, Color(0.85, 0.85, 0.82))
 	ui["guide"] = guide
-	guide.text = "WASD 이동\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n스페이스  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\nP 적 공격 멈춤  ·  V 카메라 각도  ·  R 다시 시작  ·  휠 확대"
+	guide.text = "WASD 이동\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\nP 적 공격 멈춤  ·  V 카메라 각도  ·  R 다시 시작  ·  휠 확대"
 	# 아래 오른쪽 기술·설정
 	var br := _label(root, Vector2(0, 0), "", 14)
 	br.size = Vector2(310, 70)
@@ -602,7 +602,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			cam_size = clampf(cam_size + 0.8, 6.0, 16.0)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		match (ev as InputEventKey).physical_keycode:
-			KEY_SPACE: _dodge()
+			KEY_SHIFT: _dodge()
 			KEY_Q: _dash()
 			KEY_E: _stance()
 			KEY_F: _execute()
@@ -685,9 +685,9 @@ func _spend(n: float) -> bool:
 	p_stam_t = 0.0
 	return true
 
-func _combo_attack() -> void:
+func _combo_attack(chain := false) -> void:
 	var key := "s1"
-	if now_s <= p_combo_until:
+	if chain or now_s <= p_combo_until:
 		key = ["s1", "s2", "s3"][p_combo % 3]
 	else:
 		p_combo = 0
@@ -875,7 +875,7 @@ func _p_update(dt: float) -> void:
 				_player_strike()
 			if p_buffer and p_hit_done and p_t >= hit_t + 0.06 and p_atk_key in ["s1", "s2"]:
 				p_buffer = false
-				_combo_attack()
+				_combo_attack(true)
 				return
 			if p_t >= dur:
 				if p_atk_key in ["s1", "s2", "s3"]:
@@ -884,7 +884,7 @@ func _p_update(dt: float) -> void:
 						p_combo_until = -1.0
 				if p_buffer and p_atk_key in ["s1", "s2"]:
 					p_buffer = false
-					_combo_attack()
+					_combo_attack(true)
 					return
 				p_buffer = false
 				_set_p("free")
@@ -1430,15 +1430,33 @@ func _run_test() -> void:
 	# 1) 3연타
 	mouse_g = e_pos
 	var hp0 := e_hp
-	for i in 3:
+	var seen: Array = []
+	_lmb_down()
+	_lmb_up()
+	for i in 2:
+		await _wait(0.1)
 		_lmb_down()
 		_lmb_up()
-		await _wait(0.08)
-		if i == 1:
-			await _shot("1_combo")
-		while p_state == "attack":
+		while p_atk_key == ["s1", "s2"][i]:
 			await get_tree().process_frame
-	_check("3연타 피해 %.0f (기대 41)" % (hp0 - e_hp), absf(hp0 - e_hp - 41.0) < 0.5)
+		seen.append(pb.cur)
+		if i == 0:
+			await _shot("1_combo")
+	while p_state == "attack":
+		await get_tree().process_frame
+	_check("공격 중 눌러 3연타 이어짐 %s (피해 %.0f, 기대 41)" % [seen, hp0 - e_hp], absf(hp0 - e_hp - 41.0) < 0.5 and seen == ["1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Chop"])
+	# 1-2) 공격이 끝난 뒤 0.3초 안에 눌러도 이어짐
+	await _wait(0.6)
+	_lmb_down(); _lmb_up()
+	while p_state == "attack":
+		await get_tree().process_frame
+	await _wait(0.3)
+	_lmb_down(); _lmb_up()
+	await _wait(0.05)
+	_check("끝난 뒤 0.3초 안에 눌러도 2타 (%s)" % pb.cur, pb.cur == "1H_Melee_Attack_Slice_Horizontal")
+	while p_state == "attack":
+		await get_tree().process_frame
+	await _wait(0.6)
 	# 2) 모아 베기
 	await _wait(0.5)
 	hp0 = e_hp
@@ -1469,7 +1487,7 @@ func _run_test() -> void:
 	_force_pattern("red")
 	await _wait(0.5)
 	await _shot("4_tele_red")
-	while e_t < 0.9 - 0.12:
+	while e_t < 0.9 - 0.26:
 		await get_tree().process_frame
 	_rmb_down()
 	p_rmb = false
