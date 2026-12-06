@@ -4,7 +4,7 @@ extends Node3D
 ## 본 게임과 따로 돌아간다. 웹 주소 ?swordlab=1 · 실행 인자 --swordlab
 ## 조작: WASD 이동 · 왼쪽 클릭 공격(3연타, 길게 = 모아 베기) · 오른쪽 막기(맞기 직전 = 패링)
 ##       쉬프트 구르기 · Q 돌진 베기 · E 반격 자세 · F 처형 · 휠 클릭 락온 · 탭 다음 적
-##       ESC 일시정지 · P 적 공격 멈춤 · V 카메라 각도 · R 다시
+##       ESC 일시정지 · G 보조 조준 끄기/켜기 · P 적 공격 멈춤 · V 카메라 각도 · R 다시
 
 const CHARS := "res://assets/models/chars/"
 const MAX_FOES := 6
@@ -21,6 +21,7 @@ const T := {
 	"exec_dmg": 90.0, "empower": 1.5,
 	"dash_cd": 4.0, "dash_stam": 20.0, "stance_cd": 6.0, "stance_stam": 15.0,
 	"lock_range": 12.0, "lock_break": 16.0,
+	"assist_ang": 40.0, "assist_dist": 4.5, "assist_dash": 6.0,
 }
 
 ## 플레이어 공격: anim 동작 · a_from 시작 · a_hit 동작 속 맞는 순간 · a_end 끝 · hit/dur 실제 시간(초)
@@ -247,6 +248,8 @@ var next_id := 1
 var e_passive := false
 var lock: Foe = null
 var lock_ring: MeshInstance3D
+var assist_on := true        # 보조 조준: 락온 없이도 마우스 쪽 가까운 적에게 공격이 쏠림
+var assist_ring: MeshInstance3D
 var lock_tag: Label3D
 var fan_mesh: ArrayMesh
 var circle_mesh: ArrayMesh
@@ -445,6 +448,11 @@ func _build_fx() -> void:
 	lock_ring.material_override = _flat_mat(Color(1.0, 0.92, 0.7, 0.75))
 	lock_ring.visible = false
 	add_child(lock_ring)
+	assist_ring = MeshInstance3D.new()
+	assist_ring.mesh = _ring_mesh(0.7, 0.78, 40)
+	assist_ring.material_override = _flat_mat(Color(1, 1, 1, 0.28))
+	assist_ring.visible = false
+	add_child(assist_ring)
 	lock_tag = Label3D.new()
 	lock_tag.text = "▼"
 	lock_tag.font_size = 48
@@ -669,10 +677,10 @@ func _build_hud() -> void:
 	ui["mid"] = mid
 	ui["mid_t"] = 0.0
 	var guide := _label(root, Vector2(24, 0), "", 13, Color(0.85, 0.85, 0.82))
-	guide.text = "WASD 이동\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\n휠 클릭  락온  ·  탭  다음 적  ·  ESC  일시정지"
+	guide.text = "WASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\n휠 클릭  락온  ·  탭  다음 적  ·  ESC  일시정지"
 	ui["guide"] = guide
 	var br := _label(root, Vector2(0, 0), "", 14)
-	br.size = Vector2(310, 70)
+	br.size = Vector2(420, 70)
 	br.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ui["br"] = br
 	var leg := _label(root, Vector2(0, 0), "", 13)
@@ -801,6 +809,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_E: _stance()
 			KEY_F: _execute()
 			KEY_TAB: _next_lock()
+			KEY_G:
+				assist_on = not assist_on
+				_say("보조 조준 켬" if assist_on else "보조 조준 끔", Color(0.8, 0.9, 1.0))
 			KEY_P:
 				e_passive = not e_passive
 				_say("적 공격 멈춤" if e_passive else "적 공격 다시 시작", Color(0.8, 0.9, 1.0))
@@ -834,14 +845,47 @@ func _move_input() -> Vector3:
 	var f := Vector3(-b.z.x, 0, -b.z.z).normalized()
 	return (r * x + f * y).normalized()
 
-## 공격 방향: 락온이면 대상 쪽, 아니면 마우스 쪽
-func _aim_dir() -> Vector3:
+## 공격 방향: 락온이면 대상 쪽 → 보조 조준 대상이 있으면 그쪽 → 아니면 마우스 쪽
+func _aim_dir(reach := -1.0) -> Vector3:
 	var tgt := mouse_g
 	if lock != null:
 		tgt = lock.pos
+	else:
+		var a := _assist_target(reach)
+		if a != null:
+			tgt = a.pos
 	var d := tgt - p_pos
 	d.y = 0
 	return d.normalized() if d.length() > 0.05 else pb.fwd()
+
+## 보조 조준: 마우스 방향에서 40도 안, 거리 안의 살아 있는 적 중 가장 맞추기 좋은 적
+func _assist_target(reach := -1.0) -> Foe:
+	if not assist_on or lock != null:
+		return null
+	var md := mouse_g - p_pos
+	md.y = 0
+	if md.length() < 0.05:
+		md = pb.fwd()
+	md = md.normalized()
+	var maxd: float = T["assist_dist"] if reach < 0.0 else reach
+	var best: Foe = null
+	var bs := 999.0
+	for f: Foe in foes:
+		if not f.alive():
+			continue
+		var to := f.pos - p_pos
+		to.y = 0
+		var dist := to.length()
+		if dist > maxd or dist < 0.05:
+			continue
+		var ang := rad_to_deg(md.angle_to(to.normalized()))
+		if ang > T["assist_ang"]:
+			continue
+		var score := ang / float(T["assist_ang"]) + dist / maxd * 0.6
+		if score < bs:
+			bs = score
+			best = f
+	return best
 
 # ───────── 락온 ─────────
 func _lock_candidates() -> Array:
@@ -905,6 +949,10 @@ func _update_lock() -> void:
 					lock = f
 	lock_ring.visible = lock != null
 	lock_tag.visible = lock != null
+	var at := _assist_target()
+	assist_ring.visible = at != null and p_state != "dead"
+	if at:
+		assist_ring.position = at.pos + Vector3(0, 0.025, 0)
 	cursor.visible = lock == null
 	if lock:
 		lock_ring.position = lock.pos + Vector3(0, 0.03, 0)
@@ -1025,7 +1073,7 @@ func _dash() -> void:
 		return
 	p_dash_cd = T["dash_cd"]
 	p_dash_from = p_pos
-	p_dash_dir = _aim_dir()
+	p_dash_dir = _aim_dir(T["assist_dash"])
 	_start_attack("dash")
 	sfx.play("dash", -2.0)
 
@@ -1686,7 +1734,7 @@ func _update_hud(rdt: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	var cx := vs.x * 0.5
 	(ui["guide"] as Label).position = Vector2(24, vs.y - 136)
-	(ui["br"] as Label).position = Vector2(vs.x - 334, vs.y - 84)
+	(ui["br"] as Label).position = Vector2(vs.x - 444, vs.y - 84)
 	(ui["leg"] as Label).position = Vector2(vs.x - 334, 16)
 	(ui["btns"] as HBoxContainer).position = Vector2(vs.x - 290, 86)
 	(ui["mid"] as Label).position = Vector2(cx - 300, 92)
@@ -1728,10 +1776,10 @@ func _update_hud(rdt: float) -> void:
 	pf.position = Vector2(cx - w * 0.5, 56)
 	pf.color = Color(1.0, 0.45, 0.2) if (ff and ff.state == "broken") else Color(1.0, 0.72, 0.25)
 	(ui["emp"] as Label).text = "다음 공격 강화!" if now_s <= p_empower_until else ""
-	(ui["br"] as Label).text = "Q 돌진 베기  %s\nE 반격 자세  %s\n몬스터 %d마리 · 적 공격 %s · 카메라 %d°" % [
+	(ui["br"] as Label).text = "Q 돌진 베기  %s\nE 반격 자세  %s\n몬스터 %d마리 · 보조 조준 %s (G) · 적 공격 %s · 카메라 %d°" % [
 		"준비" if p_dash_cd <= 0.0 else "%.1f초" % p_dash_cd,
 		"준비" if p_stance_cd <= 0.0 else "%.1f초" % p_stance_cd,
-		foes.size(), "멈춤" if e_passive else "켜짐", int(cam_pitch)]
+		foes.size(), "켬" if assist_on else "끔", "멈춤" if e_passive else "켜짐", int(cam_pitch)]
 	var mt: float = ui["mid_t"]
 	mt = maxf(0.0, mt - rdt)
 	ui["mid_t"] = mt
@@ -1821,6 +1869,23 @@ func _run_test() -> void:
 	_check("기력 동그라미 보임 (%.2f, 기력 %.0f)" % [stam_ring.alpha, p_stam], stam_ring.alpha > 0.5)
 	_check("머리 위 미니 균형 막대 참 (%.1f)" % e.bar_post.size.x, e.bar_post.size.x > 10.0)
 	await _shot("3_stamring")
+	# 3-2) 보조 조준: 마우스가 적에서 30도 비켜나 있어도 벰 / 90도면 못 벰
+	e.hp = T["e_hp"]
+	var to_e := (e.pos - p_pos).normalized()
+	mouse_g = p_pos + to_e.rotated(Vector3.UP, deg_to_rad(30.0)) * 3.0
+	await _wait(0.6)
+	hp0 = e.hp
+	_lmb_down(); _lmb_up()
+	await _wait(0.6)
+	_check("보조 조준 30도 비켜도 맞음 (피해 %.0f, 고리 %s)" % [hp0 - e.hp, assist_ring.visible], hp0 - e.hp > 9.0)
+	await _shot("3b_assist")
+	await _wait(0.6)
+	mouse_g = p_pos + to_e.rotated(Vector3.UP, deg_to_rad(90.0)) * 3.0
+	hp0 = e.hp
+	_lmb_down(); _lmb_up()
+	await _wait(0.6)
+	_check("90도 비키면 안 쏠림 (피해 %.0f)" % (hp0 - e.hp), hp0 - e.hp < 0.5)
+	await _wait(0.6)
 	# 4) 락온: 마우스가 반대쪽이어도 적을 벰
 	e.hp = T["e_hp"]; e.post = 0.0
 	mouse_g = p_pos + Vector3(0, 0, 6)
