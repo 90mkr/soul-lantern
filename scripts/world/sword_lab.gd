@@ -227,7 +227,12 @@ var p_combo_until := 0.0
 var p_press_ms := -1
 var p_press_s := 0.0          # 왼쪽 누른 게임 시각 (모으기는 누른 순간부터 잼)
 var p_lmb := false
-var p_rmb := false
+var p_rmb := false          # 막기 누르는 중 (키보드 모드 = 오른쪽 클릭, 마우스 모드 = E)
+var mouse_mode := false      # (12-06 23:48 팀장님) 마우스 모드: 오른쪽 클릭 이동 · 왼쪽 공격 · E 막기
+var move_target := Vector3.ZERO
+var move_active := false
+var move_held := false
+var move_marker: MeshInstance3D
 var p_parry_ms := -100000
 var p_parry_used := true
 var p_last_press_ms := -100000
@@ -443,6 +448,11 @@ func _build_fx() -> void:
 	cursor.mesh = _ring_mesh(0.22, 0.28, 24)
 	cursor.material_override = _flat_mat(Color(1, 1, 1, 0.35))
 	add_child(cursor)
+	move_marker = MeshInstance3D.new()
+	move_marker.mesh = _ring_mesh(0.3, 0.4, 32)
+	move_marker.material_override = _flat_mat(Color(0.55, 0.95, 0.55, 0.6))
+	move_marker.visible = false
+	add_child(move_marker)
 	lock_ring = MeshInstance3D.new()
 	lock_ring.mesh = _ring_mesh(0.75, 0.86, 40)
 	lock_ring.material_override = _flat_mat(Color(1.0, 0.92, 0.7, 0.75))
@@ -677,7 +687,7 @@ func _build_hud() -> void:
 	ui["mid"] = mid
 	ui["mid_t"] = 0.0
 	var guide := _label(root, Vector2(24, 0), "", 13, Color(0.85, 0.85, 0.82))
-	guide.text = "WASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\n휠 클릭  락온  ·  탭  마우스 근처 적으로 바꾸기  ·  ESC  일시정지"
+	guide.text = _guide_text()
 	ui["guide"] = guide
 	var br := _label(root, Vector2(0, 0), "", 14)
 	br.size = Vector2(420, 70)
@@ -692,6 +702,7 @@ func _build_hud() -> void:
 	box.add_theme_constant_override("separation", 8)
 	root.add_child(box)
 	ui["btns"] = box
+	ui["modebtn"] = _button(box, "조작: 키보드 모드", _toggle_mode)
 	_button(box, "－ 몬스터", _remove_one)
 	_button(box, "＋ 몬스터 추가", _spawn_more)
 	var hurt := ColorRect.new()
@@ -792,7 +803,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 			else:
 				_lmb_up()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			if mb.pressed:
+			if mouse_mode:
+				move_held = mb.pressed
+				if mb.pressed:
+					_set_move_target(mouse_g)
+			elif mb.pressed:
 				_rmb_down()
 			else:
 				p_rmb = false
@@ -802,8 +817,29 @@ func _unhandled_input(ev: InputEvent) -> void:
 			cam_size = clampf(cam_size - 0.8, 6.0, 16.0)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			cam_size = clampf(cam_size + 0.8, 6.0, 16.0)
+	elif ev is InputEventKey and not ev.pressed:
+		if mouse_mode and (ev as InputEventKey).physical_keycode == KEY_E:
+			p_rmb = false
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
-		match (ev as InputEventKey).physical_keycode:
+		var kc := (ev as InputEventKey).physical_keycode
+		if kc == KEY_F1:
+			_toggle_mode()
+			return
+		if mouse_mode:
+			match kc:
+				KEY_E:
+					_rmb_down()
+					return
+				KEY_W:
+					_stance()
+					return
+				KEY_SPACE:
+					_dodge()
+					return
+				KEY_S:
+					move_active = false
+					return
+		match kc:
 			KEY_SHIFT: _dodge()
 			KEY_Q: _dash()
 			KEY_E: _stance()
@@ -831,7 +867,38 @@ func _toggle_pause() -> void:
 	else:
 		Engine.time_scale = 1.0
 
+## 마우스 모드: 찍은 곳까지 걸어감
+func _set_move_target(at: Vector3) -> void:
+	var fl := Vector2(at.x, at.z)
+	if fl.length() > 12.0:
+		fl = fl.normalized() * 12.0
+	move_target = Vector3(fl.x, 0, fl.y)
+	move_active = true
+
+func _toggle_mode() -> void:
+	mouse_mode = not mouse_mode
+	move_active = false
+	move_held = false
+	p_rmb = false
+	(ui["modebtn"] as Button).text = "조작: 마우스 모드" if mouse_mode else "조작: 키보드 모드"
+	(ui["guide"] as Label).text = _guide_text()
+	_say("마우스 모드 — 오른쪽 클릭 이동 · E 막기" if mouse_mode else "키보드 모드 — WASD 이동 · 오른쪽 막기", Color(0.8, 0.95, 1.0), 1.4)
+
+func _guide_text() -> String:
+	if mouse_mode:
+		return "마우스 모드 (F1 바꾸기)\n오른쪽 클릭  이동 (누르고 있으면 계속 따라감)  ·  S  멈추기\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기) — 마우스 쪽 적에게 쏠림\nE 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n스페이스  구르기 (마우스 쪽으로)  ·  Q 돌진 베기  ·  W 반격 자세  ·  F 처형\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
+	return "키보드 모드 (F1 바꾸기)\nWASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기  ·  Q 돌진 베기  ·  E 반격 자세  ·  F 처형\n휠 클릭  락온  ·  탭  마우스 근처 적으로  ·  ESC  일시정지"
+
 func _move_input() -> Vector3:
+	if mouse_mode:
+		if not move_active:
+			return Vector3.ZERO
+		var to := move_target - p_pos
+		to.y = 0
+		if to.length() < 0.15:
+			move_active = false
+			return Vector3.ZERO
+		return to.normalized()
 	var x := 0.0
 	var y := 0.0
 	if Input.is_physical_key_pressed(KEY_D): x += 1.0
@@ -1024,6 +1091,8 @@ func _start_attack(key: String) -> void:
 		return
 	p_atk = a
 	p_atk_key = key
+	if mouse_mode:
+		move_active = false   # 마우스 모드: 공격은 제자리에서
 	p_hit_done = false
 	p_buffer = false
 	_set_p("attack")
@@ -1049,7 +1118,12 @@ func _dodge() -> void:
 		return
 	var d := _move_input()
 	var back := false
-	if d == Vector3.ZERO:
+	if mouse_mode:
+		d = mouse_g - p_pos
+		d.y = 0
+		d = d.normalized() if d.length() > 0.05 else pb.fwd()
+		move_active = false
+	elif d == Vector3.ZERO:
 		d = -pb.fwd()
 		back = true
 	p_dodge_dir = d
@@ -1162,7 +1236,7 @@ func _p_update(dt: float) -> void:
 					return
 			if p_rmb:
 				pb.face(aim)
-				p_pos += mv * T["move"] * T["block_move"] * dt
+				_apply_move(mv, T["move"] * T["block_move"], dt)
 				if pb.cur != "Blocking" and pb.cur != "Block_Hit":
 					pb.play("Blocking", 0.1)
 				elif pb.cur == "Block_Hit" and not pb.ap.is_playing():
@@ -1183,10 +1257,10 @@ func _p_update(dt: float) -> void:
 						pb.loop("Running_Strafe_Left" if sdot < 0.0 else "Running_Strafe_Right", 1.0)
 					else:
 						pb.loop("Running_A", 1.1)
-					p_pos += mv * spd * dt
+					_apply_move(mv, spd, dt)
 				else:
 					pb.face(mv)
-					p_pos += mv * T["move"] * dt
+					_apply_move(mv, T["move"], dt)
 					pb.loop("Running_A", 1.1)
 			else:
 				if lock != null:
@@ -1194,7 +1268,7 @@ func _p_update(dt: float) -> void:
 				pb.loop("Idle")
 		"charge":
 			pb.face(aim)
-			p_pos += mv * T["move"] * T["charge_move"] * dt
+			_apply_move(mv, T["move"] * T["charge_move"], dt)
 			var k := clampf((now_s - p_press_s) / T["charge_full"], 0.0, 1.0)
 			charge_ring.scale = Vector3.ONE * (1.6 - 0.6 * k)
 			(charge_ring.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.85, 0.4, 0.25 + 0.6 * k) if k < 1.0 else Color(1.0, 1.0, 0.7, 0.95)
@@ -1276,6 +1350,18 @@ func _p_update(dt: float) -> void:
 			dd.y = 0
 			if dd.length() < 0.95:
 				p_pos = f.pos + (dd.normalized() if dd.length() > 0.01 else Vector3.BACK) * 0.95
+
+## 이동 한 걸음 — 마우스 모드는 찍은 곳을 지나치지 않게 남은 거리까지만
+func _apply_move(mv: Vector3, spd: float, dt: float) -> void:
+	var step := mv * spd * dt
+	if mouse_mode and move_active:
+		var rem := move_target - p_pos
+		rem.y = 0
+		if step.length() >= rem.length():
+			p_pos += rem
+			move_active = false
+			return
+	p_pos += step
 
 func _iframe() -> bool:
 	return p_state == "dodge" and Time.get_ticks_msec() - p_dodge_ms <= int(T["dodge_iframe"] * 1000.0)
@@ -1670,6 +1756,12 @@ func _process(delta: float) -> void:
 	if absf(n.y) > 0.001:
 		mouse_g = o + n * (-o.y / n.y)
 	cursor.position = mouse_g + Vector3(0, 0.02, 0)
+	if mouse_mode and move_held and not paused:
+		_set_move_target(mouse_g)
+	move_marker.visible = mouse_mode and move_active
+	if move_active:
+		move_marker.position = move_target + Vector3(0, 0.03, 0)
+		move_marker.scale = Vector3.ONE * (1.0 + 0.12 * sin(now_s * 10.0))
 	_p_update(dt)
 	for f: Foe in foes:
 		_e_update(f, dt)
@@ -1736,7 +1828,8 @@ func _update_hud(rdt: float) -> void:
 	(ui["guide"] as Label).position = Vector2(24, vs.y - 136)
 	(ui["br"] as Label).position = Vector2(vs.x - 444, vs.y - 84)
 	(ui["leg"] as Label).position = Vector2(vs.x - 334, 16)
-	(ui["btns"] as HBoxContainer).position = Vector2(vs.x - 290, 86)
+	var bx := ui["btns"] as HBoxContainer
+	bx.position = Vector2(vs.x - 24 - bx.size.x, 86)
 	(ui["mid"] as Label).position = Vector2(cx - 300, 92)
 	_set_bar(ui["hp"], p_hp / T["hp"])
 	# 기력 동그라미: 캐릭터 오른쪽 위, 가득 차고 1초 지나면 사라짐
@@ -1776,8 +1869,9 @@ func _update_hud(rdt: float) -> void:
 	pf.position = Vector2(cx - w * 0.5, 56)
 	pf.color = Color(1.0, 0.45, 0.2) if (ff and ff.state == "broken") else Color(1.0, 0.72, 0.25)
 	(ui["emp"] as Label).text = "다음 공격 강화!" if now_s <= p_empower_until else ""
-	(ui["br"] as Label).text = "Q 돌진 베기  %s\nE 반격 자세  %s\n몬스터 %d마리 · 보조 조준 %s (G) · 적 공격 %s · 카메라 %d°" % [
+	(ui["br"] as Label).text = "Q 돌진 베기  %s\n%s 반격 자세  %s\n몬스터 %d마리 · 보조 조준 %s (G) · 적 공격 %s · 카메라 %d°" % [
 		"준비" if p_dash_cd <= 0.0 else "%.1f초" % p_dash_cd,
+		"W" if mouse_mode else "E",
 		"준비" if p_stance_cd <= 0.0 else "%.1f초" % p_stance_cd,
 		foes.size(), "켬" if assist_on else "끔", "멈춤" if e_passive else "켜짐", int(cam_pitch)]
 	var mt: float = ui["mid_t"]
@@ -1972,6 +2066,50 @@ func _run_test() -> void:
 	_execute()
 	await _wait(1.3)
 	_check("처형 피해 %.0f (기대 135)" % (hp0 - e.hp), absf(hp0 - e.hp - 135.0) < 0.5)
+	# 11) 마우스 모드
+	await _wait(1.0)
+	_toggle_mode()
+	_set_p("free")
+	e.hp = T["e_hp"]; e.post = 0.0; p_hp = 100.0; p_stam = 100.0
+	_set_e(e, "chase")
+	p_pos = Vector3(0, 0, 5)
+	e.pos = Vector3(0, 0, -3)
+	var start := p_pos
+	_set_move_target(p_pos + Vector3(3, 0, 0))
+	await _wait(1.0)
+	_check("마우스 모드 이동 (%.2f m 이동, 도착 %s)" % [p_pos.distance_to(start), not move_active], p_pos.distance_to(start + Vector3(3, 0, 0)) < 0.3)
+	await _shot("10_mouse_move")
+	# E 막기
+	p_pos = e.pos + Vector3(0, 0, 1.6)
+	p_hp = 100.0
+	pb.face(e.pos - p_pos, true)
+	mouse_g = e.pos
+	await _wait(0.2)
+	var kev := InputEventKey.new()
+	kev.physical_keycode = KEY_E
+	kev.pressed = true
+	_unhandled_input(kev)
+	p_parry_used = true
+	_force_pattern(e, "quick")
+	await _wait(1.3)
+	kev = InputEventKey.new()
+	kev.physical_keycode = KEY_E
+	kev.pressed = false
+	_unhandled_input(kev)
+	_check("마우스 모드 E 막기 (체력 %.0f, 기대 92.8, 막기 뗌 %s)" % [p_hp, not p_rmb], absf(p_hp - 92.8) < 0.6 and not p_rmb)
+	# 스페이스 구르기 = 마우스 쪽
+	await _wait(1.0)
+	_set_p("free")
+	var from := p_pos
+	mouse_g = p_pos + Vector3(-5, 0, 0)
+	kev = InputEventKey.new()
+	kev.physical_keycode = KEY_SPACE
+	kev.pressed = true
+	_unhandled_input(kev)
+	await _wait(0.5)
+	_check("마우스 모드 스페이스 구르기 = 마우스 쪽 (x %.2f → %.2f)" % [from.x, p_pos.x], p_pos.x < from.x - 2.5)
+	_toggle_mode()
+	_check("키보드 모드로 돌아감 (%s)" % (not mouse_mode), not mouse_mode)
 	print("EVENTS ", events)
 	Engine.time_scale = 1.0
 	get_tree().quit()
