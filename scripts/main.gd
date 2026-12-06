@@ -41,6 +41,11 @@ var marker_pos := Vector3.ZERO
 var marker_t := 9.0
 
 func _ready() -> void:
+	# (시험, 12-06) 검 전투 시험장: ?swordlab=1 · --swordlab — 본 게임 대신 시험장만 연다
+	if SwordLab.wanted():
+		get_tree().root.add_child.call_deferred(SwordLab.new())
+		queue_free()
+		return
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	_build_view()
 	sfx = Sfx.new()
