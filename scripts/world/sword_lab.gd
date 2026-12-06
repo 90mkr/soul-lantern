@@ -3,7 +3,7 @@ extends Node3D
 ## (시험, 12-06 팀장님 「검으로 전투 시스템 확인」) 검 전투 시험장 — 이슈 #39
 ## 본 게임과 따로 돌아간다. 웹 주소 ?swordlab=1 · 실행 인자 --swordlab
 ## 조작: WASD 이동 · 왼쪽 클릭 공격(3연타, 길게 = 모아 베기) · 오른쪽 막기(맞기 직전 = 패링)
-##       쉬프트 구르기 · Q 돌진 베기 · E 반격 자세 · F 처형 · 휠 클릭 락온 · 탭 다음 적
+##       쉬프트 구르기 · Q 돌진 베기 · E 반격 자세 · F 처형 · 휠 클릭 락온 · 탭 마우스 근처 적으로
 ##       ESC 일시정지 · G 보조 조준 끄기/켜기 · P 적 공격 멈춤 · V 카메라 각도 · R 다시
 
 const CHARS := "res://assets/models/chars/"
@@ -677,7 +677,7 @@ func _build_hud() -> void:
 	ui["mid"] = mid
 	ui["mid_t"] = 0.0
 	var guide := _label(root, Vector2(24, 0), "", 13, Color(0.85, 0.85, 0.82))
-	guide.text = "WASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\n휠 클릭  락온  ·  탭  다음 적  ·  ESC  일시정지"
+	guide.text = "WASD 이동  ·  공격은 마우스 쪽 가까운 적에게 자동으로 쏠림 (G 끄기)\n왼쪽 클릭  공격 (3연타 · 길게 누르면 모아 베기)\n오른쪽 누르고 있기  막기  ·  맞기 직전에 누르기  패링\n쉬프트  구르기 (맞기 직전에 피하면 완벽 회피)\nQ 돌진 베기  ·  E 반격 자세  ·  F 처형 (적이 무너졌을 때)\n휠 클릭  락온  ·  탭  마우스 근처 적으로 바꾸기  ·  ESC  일시정지"
 	ui["guide"] = guide
 	var br := _label(root, Vector2(0, 0), "", 14)
 	br.size = Vector2(420, 70)
@@ -922,15 +922,15 @@ func _next_lock() -> void:
 	if lock == null:
 		_toggle_lock()
 		return
-	var base := atan2(lock.pos.x - p_pos.x, lock.pos.z - p_pos.z)
+	# (12-06 23:25 팀장님) 지금 대상을 빼고 마우스에 가장 가까운 적으로
 	var best: Foe = null
-	var bd := 99.0
+	var bd := 999.0
 	for f: Foe in cands:
 		if f == lock:
 			continue
-		var a := wrapf(atan2(f.pos.x - p_pos.x, f.pos.z - p_pos.z) - base, 0.0, TAU)
-		if a < bd:
-			bd = a
+		var d := f.pos.distance_to(mouse_g)
+		if d < bd:
+			bd = d
 			best = f
 	if best:
 		lock = best
@@ -1901,7 +1901,15 @@ func _run_test() -> void:
 	await _wait(0.3)
 	var f2: Foe = foes[1]
 	f2.pos = p_pos + Vector3(3, 0, 0)
+	_spawn_more()
+	var f3: Foe = foes[2]
+	f3.pos = p_pos + Vector3(-3, 0, 0)
 	await _wait(0.1)
+	mouse_g = f3.pos + Vector3(0.5, 0, 0.3)
+	_next_lock()
+	_check("탭 = 마우스 근처 적으로 (대상 %d, 기대 %d)" % [lock.id if lock else -1, f3.id], lock == f3)
+	_remove_one()
+	mouse_g = f2.pos
 	_next_lock()
 	_check("몬스터 2마리 · 탭으로 다음 적 (%d마리, 대상 %d)" % [foes.size(), lock.id if lock else -1], foes.size() == 2 and lock == f2)
 	await _wait(0.2)
