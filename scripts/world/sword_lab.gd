@@ -32,6 +32,10 @@ const T := {
 	# 방패 (12-07 팀장님 「방패 보조 무기, E = 방패 기술」)
 	"shield_cut": 0.85, "shield_stam_mul": 1.0, "guard_ang": 75.0, "shield_ang": 90.0, "whiff": 0.3, "bow_assist_ang": 20.0, "bow_assist_dist": 16.0,
 	"multi_cd": 5.0, "multi_stam": 15.0, "multi_spread": 12.0,
+	# 엘든링식 규칙 (12-16 팀장님 「쿼터뷰 엘든링 느낌」) — elden 이 켜진 판에서만 씀
+	"fp": 100.0, "dash_fp": 20.0, "stance_fp": 15.0, "multi_fp": 20.0, "fp_hit": 4.0, "fp_parry": 12.0,
+	"flasks": 4, "flask_heal": 45.0, "flask_time": 1.0, "flask_at": 0.6, "flask_move": 0.4,
+	"back_mul": 1.5, "back_ang": 60.0, "glint_lead": 0.22,
 }
 
 ## 플레이어 공격: anim 동작 · a_from 시작 · a_hit 동작 속 맞는 순간 · a_end 끝 · hit/dur 실제 시간(초)
@@ -176,6 +180,7 @@ class Foe:
 	var step := 0
 	var cd := 1.0
 	var hit_done := false
+	var glinted := false
 	var tele_o: MeshInstance3D
 	var tele_f: MeshInstance3D
 	var mat_o: StandardMaterial3D
@@ -299,6 +304,18 @@ var sword_len := 1.0
 var floaters: Array = []
 var events: Array = []
 var test_mode := false
+## 엘든링식 규칙 (새 게임 시험판이 켬): 기술은 집중력 · 회복 병 · 바닥 범위 표시 없음 · 피해 숫자 끔 · 등 뒤 치명타 · 휘두르면 끝까지
+var elden := false
+var show_numbers := true
+var p_fp := 100.0
+var flasks := 4
+var p_drank := false
+var arena_r := 12.0
+var foe_height := 1.6
+var amb_path := "res://assets/audio/amb/amb_dungeon.ogg"
+var glints: Array = []
+var glint_tex: ImageTexture
+var glint_hold := -1.0     # 점검용: 0 이상이면 번쩍임을 그 시점에 붙잡아 둠 (사진 찍기)
 
 # ───────── 만들기 ─────────
 func _ready() -> void:
@@ -310,12 +327,13 @@ func _ready() -> void:
 	pb = Body.new(self, CHARS + "Knight.glb", 1.8, ["1H_Sword", "Round_Shield"], ["Idle", "Running_A", "Blocking", "Walking_A", "Walking_Backwards", "Running_Strafe_Left", "Running_Strafe_Right"])
 	pb.play("Idle")
 	pb.face(Vector3(0, 0, -1), true)
+	_style_body(pb, false)
 	_find_sword()
 	_build_bow()
 	_build_fx()
 	_build_hud()
 	var amb := AudioStreamPlayer.new()
-	var st = load("res://assets/audio/amb/amb_dungeon.ogg")
+	var st = load(amb_path)
 	if st is AudioStreamOggVorbis:
 		(st as AudioStreamOggVorbis).loop = true
 		amb.stream = st
@@ -325,6 +343,16 @@ func _ready() -> void:
 	_reset()
 	if test_mode:
 		_run_test.call_deferred()
+
+## 새 판(새 게임 시험판)이 바꿔 끼우는 자리들
+func _style_body(_b: Body, _foe: bool) -> void:
+	pass
+
+func _title() -> String:
+	return "검 전투 시험장"
+
+func _respawn_pos() -> Vector3:
+	return Vector3(0, 0, 5)
 
 func _build_world() -> void:
 	cam = Camera3D.new()
@@ -626,15 +654,19 @@ func _update_shots(dt: float) -> void:
 func _multishot() -> void:
 	if p_state != "free" and p_state != "draw":
 		return
-	if p_multi_cd > 0.0:
-		_say("세 발 쏘기 재사용 %.1f초" % p_multi_cd, Color(0.8, 0.8, 0.8), 0.5)
-		return
 	if arrows < 3:
 		_say("화살이 모자람", Color(1.0, 0.6, 0.4), 0.6)
 		return
-	if not _spend(T["multi_stam"]):
-		return
-	p_multi_cd = T["multi_cd"]
+	if elden:
+		if not _spend_fp(T["multi_fp"], T["multi_stam"]):
+			return
+	else:
+		if p_multi_cd > 0.0:
+			_say("세 발 쏘기 재사용 %.1f초" % p_multi_cd, Color(0.8, 0.8, 0.8), 0.5)
+			return
+		if not _spend(T["multi_stam"]):
+			return
+		p_multi_cd = T["multi_cd"]
 	var d := _aim_dir()
 	for i in 3:
 		_fire_arrow(d.rotated(Vector3.UP, deg_to_rad(T["multi_spread"] * float(i - 1))), 14.0, 6.0, false)
@@ -742,8 +774,9 @@ func _add_foe(at: Vector3) -> Foe:
 	f.id = next_id
 	next_id += 1
 	f.orbit = 1.0 if f.id % 2 == 0 else -1.0
-	f.b = Body.new(self, CHARS + "Goblin_Warrior.glb", 1.6, [], ["Idle", "Running_A"])
+	f.b = Body.new(self, CHARS + "Goblin_Warrior.glb", foe_height, [], ["Idle", "Running_A"])
 	f.b.play("Idle")
+	_style_body(f.b, true)
 	f.pos = at
 	f.hp = T["e_hp"]
 	f.cd = 1.0 + randf() * 0.6
@@ -906,7 +939,11 @@ func _build_hud() -> void:
 	ui["foebars"] = fb
 	_label(root, Vector2(24, 18), "체력", 13)
 	ui["hp"] = _bar(root, Vector2(64, 20), Vector2(260, 16), Color(0.78, 0.22, 0.2))
-	ui["emp"] = _label(root, Vector2(64, 40), "", 13, Color(1.0, 0.85, 0.4))
+	ui["emp"] = _label(root, Vector2(64, 62 if elden else 40), "", 13, Color(1.0, 0.85, 0.4))
+	if elden:
+		_label(root, Vector2(24, 40), "집중", 13)
+		ui["fp"] = _bar(root, Vector2(64, 43), Vector2(200, 11), Color(0.28, 0.5, 0.92))
+		ui["flask"] = _label(root, Vector2(280, 38), "", 14, Color(1.0, 0.8, 0.45))
 	stam_ring = StamRing.new()
 	stam_ring.size = Vector2(36, 36)
 	stam_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -994,6 +1031,8 @@ func _say(text: String, col := Color(1, 1, 1), dur := 0.9) -> void:
 	events.append(text)
 
 func _float(pos: Vector3, text: String, col: Color, big := false) -> void:
+	if not show_numbers:
+		return
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 72 if big else 48
@@ -1005,6 +1044,58 @@ func _float(pos: Vector3, text: String, col: Color, big := false) -> void:
 	l.position = pos + Vector3(randf_range(-0.3, 0.3), 2.0, randf_range(-0.3, 0.3))
 	add_child(l)
 	floaters.append({"n": l, "t": 0.0})
+
+## 엘든링식: 바닥 범위 대신, 치기 직전 무기 쪽에서 번쩍 (흰 = 막기·패링·구르기 / 붉은 = 패링·구르기 / 노란 = 구르기만)
+func _glint(f: Foe, kind: String) -> void:
+	if glint_tex == null:
+		var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 64:
+				var u := (float(x) - 31.5) / 31.5
+				var v := (float(y) - 31.5) / 31.5
+				var r := sqrt(u * u + v * v)
+				var a := pow(clampf(1.0 - r, 0.0, 1.0), 1.5) / (1.0 + 60.0 * absf(u * v))
+				a = clampf(a * 1.6 + pow(clampf(1.0 - r * 2.2, 0.0, 1.0), 2.0), 0.0, 1.0)
+				img.set_pixel(x, y, Color(1, 1, 1, a))
+		glint_tex = ImageTexture.create_from_image(img)
+	var col := Color(1.0, 1.0, 0.95)
+	if kind == "red":
+		col = Color(1.0, 0.28, 0.18)
+	elif kind == "yellow":
+		col = Color(1.0, 0.85, 0.2)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = true
+	m.albedo_texture = glint_tex
+	m.albedo_color = col
+	var q := QuadMesh.new()
+	q.size = Vector2(2.0, 2.0)
+	var n := MeshInstance3D.new()
+	n.mesh = q
+	n.material_override = m
+	n.position = f.pos + Vector3(0, 1.55, 0) + f.b.fwd() * 0.35
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(n)
+	glints.append({"n": n, "m": m, "t": 0.0, "col": col})
+	if kind == "normal":
+		sfx.play("block", -14.0, 1.9)
+	events.append("번쩍임 " + kind)
+
+func _update_glints(rdt: float) -> void:
+	for g in glints.duplicate():
+		g["t"] = (float(g["t"]) + rdt) if glint_hold < 0.0 else glint_hold
+		var k := float(g["t"]) / 0.28
+		var n: MeshInstance3D = g["n"]
+		n.scale = Vector3.ONE * (0.5 + 1.1 * sin(minf(k, 1.0) * PI))
+		var c: Color = g["col"]
+		c.a = clampf(1.0 - k * k, 0.0, 1.0)
+		(g["m"] as StandardMaterial3D).albedo_color = c
+		if k >= 1.0:
+			n.queue_free()
+			glints.erase(g)
 
 func _sparks(pos: Vector3, col: Color, n := 18, spd := 6.0) -> void:
 	var p := CPUParticles3D.new()
@@ -1107,7 +1198,19 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_V:
 				cam_pitch = 50.0 if cam_pitch < 46.0 else 42.0
 				_say("카메라 %d°" % int(cam_pitch), Color(0.8, 0.9, 1.0))
-			KEY_R: _reset()
+			KEY_R:
+				if elden:
+					_flask()
+				else:
+					_reset()
+			KEY_N:
+				if elden:
+					show_numbers = not show_numbers
+					_say("피해 숫자 켬" if show_numbers else "피해 숫자 끔", Color(0.8, 0.9, 1.0))
+			_: _extra_key(kc)
+
+func _extra_key(_kc: int) -> void:
+	pass
 
 func _toggle_shield() -> void:
 	has_shield = not has_shield
@@ -1349,6 +1452,36 @@ func _spend(n: float) -> bool:
 	p_stam_t = 0.0
 	return true
 
+## 엘든링식: 기술은 재사용 대기 없이 집중력(푸른 막대)을 씀. 집중력은 적을 베거나 패링하면 조금 차고, 등불에서 쉬면 가득 참.
+func _spend_fp(fp: float, stam: float) -> bool:
+	if p_fp < fp:
+		_say("집중력 부족", Color(0.55, 0.75, 1.0), 0.5)
+		return false
+	if not _spend(stam):
+		return false
+	p_fp -= fp
+	return true
+
+func _gain_fp(n: float) -> void:
+	if elden:
+		p_fp = minf(T["fp"], p_fp + n)
+
+## 엘든링식: 회복 병 — 횟수 제한, 마시는 동안 느리게 걷고 무방비
+func _flask() -> void:
+	if p_state != "free":
+		return
+	if flasks <= 0:
+		_say("회복 병이 비었음 — 등불에서 쉬면 채워짐", Color(1.0, 0.6, 0.4), 0.8)
+		return
+	if p_hp >= T["hp"] - 0.01:
+		_say("체력이 가득함", Color(0.8, 0.8, 0.8), 0.5)
+		return
+	flasks -= 1
+	p_drank = false
+	_set_p("drink")
+	pb.play("Use_Item", 0.08, 1.2)
+	sfx.play("potion", -4.0)
+
 func _combo_attack(chain := false) -> void:
 	var key := "s1"
 	if chain or now_s <= p_combo_until:
@@ -1387,6 +1520,10 @@ func _dodge() -> void:
 		return
 	if p_state == "attack" and (not (p_atk.get("cancel", false) or p_hit_done) or p_atk_key == "exec"):
 		return
+	if elden and p_state == "attack" and not p_hit_done:
+		return   # 엘든링식: 휘두르기 시작하면 맞는 순간까지는 못 끊음
+	if p_state == "drink":
+		return
 	if not _spend(T["dodge_stam"]):
 		return
 	var d := _move_input()
@@ -1416,12 +1553,16 @@ func _dash() -> void:
 		return
 	if p_state != "free" and not (p_state == "attack" and (p_atk.get("cancel", false) or p_hit_done)):
 		return
-	if p_dash_cd > 0.0:
-		_say("돌진 베기 재사용 %.1f초" % p_dash_cd, Color(0.8, 0.8, 0.8), 0.5)
-		return
-	if not _spend(T["dash_stam"]):
-		return
-	p_dash_cd = T["dash_cd"]
+	if elden:
+		if not _spend_fp(T["dash_fp"], T["dash_stam"]):
+			return
+	else:
+		if p_dash_cd > 0.0:
+			_say("돌진 베기 재사용 %.1f초" % p_dash_cd, Color(0.8, 0.8, 0.8), 0.5)
+			return
+		if not _spend(T["dash_stam"]):
+			return
+		p_dash_cd = T["dash_cd"]
 	p_dash_from = p_pos
 	p_dash_dir = _aim_dir(T["assist_dash"])
 	_start_attack("dash")
@@ -1436,12 +1577,16 @@ func _stance() -> void:
 		return
 	if p_state != "free":
 		return
-	if p_stance_cd > 0.0:
-		_say("방패 반격 재사용 %.1f초" % p_stance_cd, Color(0.8, 0.8, 0.8), 0.5)
-		return
-	if not _spend(T["stance_stam"]):
-		return
-	p_stance_cd = T["stance_cd"]
+	if elden:
+		if not _spend_fp(T["stance_fp"], T["stance_stam"]):
+			return
+	else:
+		if p_stance_cd > 0.0:
+			_say("방패 반격 재사용 %.1f초" % p_stance_cd, Color(0.8, 0.8, 0.8), 0.5)
+			return
+		if not _spend(T["stance_stam"]):
+			return
+		p_stance_cd = T["stance_cd"]
 	_set_p("stance")
 	pb.face(_aim_dir(), true)
 	pb.play("Blocking", 0.08, 1.0)
@@ -1632,6 +1777,18 @@ func _p_update(dt: float) -> void:
 		"recover":
 			if p_t >= T["whiff"]:
 				_set_p("free")
+		"drink":
+			_apply_move(mv, T["move"] * T["flask_move"], dt)
+			if mv != Vector3.ZERO:
+				pb.face(mv)
+			if not p_drank and p_t >= T["flask_at"]:
+				p_drank = true
+				p_hp = minf(T["hp"], p_hp + T["flask_heal"])
+				pb.flash = 0.35
+				_sparks(p_pos + Vector3(0, 1.2, 0), Color(1.0, 0.75, 0.3), 14, 2.5)
+				events.append("회복 병")
+			if p_t >= T["flask_time"]:
+				_set_p("free")
 		"hurt":
 			if p_t >= 0.35:
 				_set_p("free")
@@ -1645,12 +1802,14 @@ func _p_update(dt: float) -> void:
 			if p_t >= 2.0:
 				p_hp = T["hp"]
 				p_stam = T["stam"]
-				p_pos = Vector3(0, 0, 5)
+				p_fp = T["fp"]
+				flasks = int(T["flasks"])
+				p_pos = _respawn_pos()
 				_set_p("free")
 				pb.play("Idle")
 	var flat := Vector2(p_pos.x, p_pos.z)
-	if flat.length() > 12.0:
-		flat = flat.normalized() * 12.0
+	if flat.length() > arena_r:
+		flat = flat.normalized() * arena_r
 		p_pos = Vector3(flat.x, 0, flat.y)
 	if not (p_state == "dodge" and _iframe()):
 		for f: Foe in foes:
@@ -1715,10 +1874,18 @@ func _player_strike() -> void:
 			dmg *= 1.5
 		var dir := f.pos - p_pos
 		dir.y = 0
+		if elden and f.state != "broken" and p_atk_key != "exec" and dir.length() > 0.01 and rad_to_deg(f.b.fwd().angle_to(dir.normalized())) <= T["back_ang"]:
+			dmg *= T["back_mul"]
+			post *= T["back_mul"]
+			_say("등 뒤!", Color(1.0, 0.85, 0.35), 0.6)
+			sfx.play("crit", -4.0)
+			events.append("등 뒤 치명타")
 		_damage_enemy(f, dmg, post, float(a["kb"]), dir.normalized(), float(a["stop"]), float(a["shake"]), emp or p_atk_key in ["s3", "heavy", "exec"])
 		if p_atk_key == "exec" and f.alive():
 			f.post = 0.0
 			f.t = maxf(f.t, T["e_broken"] - 0.6)
+	if p_atk_key in ["s1", "s2", "s3", "heavy"]:
+		_gain_fp(T["fp_hit"])
 	if p_atk_key == "exec":
 		_say("처형!", Color(1.0, 0.85, 0.35), 1.2)
 		sfx.play("crit")
@@ -1818,8 +1985,9 @@ func _begin_step(f: Foe) -> void:
 	var m := circle_mesh if kind == "yellow" else fan_mesh
 	f.tele_o.mesh = m
 	f.tele_f.mesh = m
-	f.tele_o.visible = true
-	f.tele_f.visible = true
+	f.tele_o.visible = not elden
+	f.tele_f.visible = not elden
+	f.glinted = false
 
 func _e_reach(kind: String) -> float:
 	return 3.0 if kind == "yellow" else 2.5
@@ -1883,6 +2051,9 @@ func _e_update(f: Foe, dt: float) -> void:
 			f.tele_f.scale = Vector3(r * k, 1, r * k)
 			if kind == "red" and k >= 1.0:
 				f.b.tint.a = 0.22 + 0.15 * sin(f.t * 30.0)
+			if elden and not f.glinted and f.t >= wind + hold - T["glint_lead"]:
+				f.glinted = true
+				_glint(f, kind)
 			if f.t >= wind + hold:
 				_enemy_strike(f)
 				if f.state == "windup":
@@ -2003,6 +2174,7 @@ func _enemy_strike(f: Foe) -> void:
 		_hitstop(0.14)
 		shake = maxf(shake, 0.1)
 		p_stam = minf(T["stam"], p_stam + 10.0)
+		_gain_fp(T["fp_parry"])
 		f.post = minf(T["e_post"], f.post + post)
 		f.post_t = 0.0
 		if f.post >= T["e_post"]:
@@ -2103,6 +2275,7 @@ func _process(delta: float) -> void:
 	var rdt := delta / maxf(0.01, ts)
 	_update_cam(rdt)
 	_update_hud(rdt)
+	_update_glints(rdt)
 
 ## 덕코프식 조준점: 마우스(락온이면 그 적) 위치에 가운데 점, 둘레 네 눈금이 벌어진 정도만큼 떨어져 있다
 func _update_reticle(pull: float) -> void:
@@ -2183,6 +2356,10 @@ func _update_hud(rdt: float) -> void:
 	bx.position = Vector2(vs.x - 24 - bx.size.x, 86)
 	(ui["mid"] as Label).position = Vector2(cx - 300, 92)
 	_set_bar(ui["hp"], p_hp / T["hp"])
+	if elden:
+		_set_bar(ui["fp"], p_fp / T["fp"])
+		(ui["flask"] as Label).text = "회복 병 %d / %d  (R)" % [flasks, int(T["flasks"])]
+		(ui["leg"] as Label).text = "치기 직전 번쩍임 —  흰색: 막기·패링·구르기\n붉은색: 막기 불가 (패링·구르기)  ·  노란색: 구르기만"
 	# 기력 동그라미: 캐릭터 오른쪽 위, 가득 차고 1초 지나면 사라짐
 	var sp := cam.unproject_position(p_pos + Vector3(0, 1.3, 0))
 	stam_ring.position = sp + Vector2(26, -30)
@@ -2220,11 +2397,17 @@ func _update_hud(rdt: float) -> void:
 	pf.position = Vector2(cx - w * 0.5, 56)
 	pf.color = Color(1.0, 0.45, 0.2) if (ff and ff.state == "broken") else Color(1.0, 0.72, 0.25)
 	(ui["emp"] as Label).text = ("무기: 검 (1)  ·  활 (2)" if weapon == "sword" else "무기: 활 (2)  ·  화살 %d / %d" % [arrows, int(T["arrows"])]) + ("     다음 공격 강화!" if now_s <= p_empower_until else "")
-	(ui["br"] as Label).text = "Q 돌진 베기  %s\n%s 반격 자세  %s\n몬스터 %d마리 · 보조 조준 %s (G) · 적 공격 %s · 카메라 %d°" % [
-		"준비" if p_dash_cd <= 0.0 else "%.1f초" % p_dash_cd,
-		"W" if mouse_mode else "E",
-		"준비" if p_stance_cd <= 0.0 else "%.1f초" % p_stance_cd,
-		foes.size(), "켬" if assist_on else "끔", "멈춤" if e_passive else "켜짐", int(cam_pitch)]
+	if elden:
+		(ui["br"] as Label).text = "%s  집중 %d\n%s 방패 반격  집중 %d\n몬스터 %d마리 · 적 공격 %s · 피해 숫자 %s (N)" % [
+			"Q 돌진 베기" if weapon == "sword" else "Q 세 발 쏘기", int(T["dash_fp"]) if weapon == "sword" else int(T["multi_fp"]),
+			"W" if mouse_mode else "E", int(T["stance_fp"]),
+			foes.size(), "멈춤" if e_passive else "켜짐", "켬" if show_numbers else "끔"]
+	else:
+		(ui["br"] as Label).text = "Q 돌진 베기  %s\n%s 반격 자세  %s\n몬스터 %d마리 · 보조 조준 %s (G) · 적 공격 %s · 카메라 %d°" % [
+			"준비" if p_dash_cd <= 0.0 else "%.1f초" % p_dash_cd,
+			"W" if mouse_mode else "E",
+			"준비" if p_stance_cd <= 0.0 else "%.1f초" % p_stance_cd,
+			foes.size(), "켬" if assist_on else "끔", "멈춤" if e_passive else "켜짐", int(cam_pitch)]
 	var mt: float = ui["mid_t"]
 	mt = maxf(0.0, mt - rdt)
 	ui["mid_t"] = mt
@@ -2248,6 +2431,8 @@ func _reset() -> void:
 	p_dash_cd = 0.0
 	p_stance_cd = 0.0
 	p_multi_cd = 0.0
+	p_fp = T["fp"]
+	flasks = int(T["flasks"])
 	arrows = int(T["arrows"])
 	_set_p("free")
 	pb.tint = Color(1, 1, 1, 0)
@@ -2257,7 +2442,7 @@ func _reset() -> void:
 		_remove_foe(f)
 	_add_foe(Vector3(0, 0, -1))
 	cam_target = p_pos
-	_say("검 전투 시험장", Color(0.95, 0.9, 0.8), 1.6)
+	_say(_title(), Color(0.95, 0.9, 0.8), 1.6)
 
 # ───────── 자동 점검 (--swordlab --labtest) ─────────
 func _wait(sec: float) -> void:
