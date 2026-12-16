@@ -13,7 +13,11 @@ const DUN := "res://assets/models/dungeon/"
 
 ## 규칙 숫자 (처음 값)
 const R := {
-	"lamp": 150.0, "pool": 40.0, "dusk_dps": 3.0,      # 랜턴 시간(초) · 빛 웅덩이 · 랜턴이 꺼진 뒤 초당 피해
+	"lamp": 150.0, "pool": 40.0, "dusk_dps": 1.0,      # 랜턴 시간(초) · 빛 웅덩이 · 랜턴이 꺼진 뒤 초당 피해
+	"wraith_speed": 3.3, "wraith_dmg": 30.0, "wraith_gap": 1.4,   # 황혼의 파수꾼: 빠르기(플레이어 5.0) · 닿으면 피해 · 다시 닿기까지
+	"barrel_drop": 0.6, "barrel_lamp": 0.12, "relic_chest": 0.15,  # 통을 부수면 물건 / 랜턴 불씨 확률 · 황금 상자에서 유물
+	"depth_hp": 0.25, "depth_dmg": 0.15, "depth_val": 0.3, "depth_max": 5,  # 황혼 깊이 1마다: 적 체력·피해·물건 값
+	"orb_speed": 9.0, "orb_back": 60.0,                # 주술사의 구슬 빠르기 · 되받아쳤을 때 피해
 	"bag_w": 4, "bag_h": 3,                             # 가방 칸
 	"notice": 10.0, "notice_isle": 8.0,                 # 적이 알아채는 거리
 	"drop_minion": 0.4, "drop_warrior": 0.7,            # 쓰러뜨리면 물건을 떨어뜨릴 확률
@@ -33,7 +37,24 @@ const ITEMS := {
 	"lamp": {"n": "은 랜턴", "w": 1, "h": 2, "v": 60, "i": "lantern_silver"},
 	"crown": {"n": "가라앉은 왕관", "w": 2, "h": 2, "v": 90, "i": "gold_crown"},
 	"core": {"n": "시간 조각 핵", "w": 2, "h": 2, "v": 160, "i": "elite_core"},
+	# 유물 (값은 없고, 들고 나오면 영영 내 것 — 등불에서 2개까지 장착)
+	"r_whet": {"n": "유물 · 붉은 숫돌", "w": 1, "h": 1, "v": 0, "i": "rune_destroy", "relic": "whet"},
+	"r_ring": {"n": "유물 · 시간의 반지", "w": 1, "h": 1, "v": 0, "i": "ring_time", "relic": "ring"},
+	"r_wick": {"n": "유물 · 긴 심지", "w": 1, "h": 1, "v": 0, "i": "ring_lamp", "relic": "wick"},
+	"r_seal": {"n": "유물 · 처형자의 인장", "w": 1, "h": 1, "v": 0, "i": "rune_life", "relic": "seal"},
+	"r_wind": {"n": "유물 · 바람 반지", "w": 1, "h": 1, "v": 0, "i": "ring_wind", "relic": "wind"},
+	"r_greed": {"n": "유물 · 탐욕의 룬", "w": 1, "h": 1, "v": 0, "i": "rune_fortune", "relic": "greed"},
 }
+## 유물: n 이름 · d 효과
+const RELICS := {
+	"whet": {"n": "붉은 숫돌", "d": "등 뒤 치명타 1.5배 → 2배", "i": "rune_destroy"},
+	"ring": {"n": "시간의 반지", "d": "패링하면 집중력 +25, 체력 +4", "i": "ring_time"},
+	"wick": {"n": "긴 심지", "d": "랜턴 시간 +45초", "i": "ring_lamp"},
+	"seal": {"n": "처형자의 인장", "d": "처형하면 회복 병 +1", "i": "rune_life"},
+	"wind": {"n": "바람 반지", "d": "걷기 +8%, 구르기 기력 −5", "i": "ring_wind"},
+	"greed": {"n": "탐욕의 룬", "d": "물건 값 +25%, 받는 피해 +15%", "i": "rune_fortune"},
+}
+const RELIC_SLOTS := 2
 ## 층마다 나오는 물건 [이름, 무게]
 const LOOT := [
 	[["bone", 20], ["coin", 30], ["scroll", 15], ["ring", 15], ["book", 10], ["cup", 6], ["ruby", 4]],
@@ -55,7 +76,7 @@ const SK := "res://assets/models/chars/"
 const KINDS := {
 	"minion": {"id": "minion", "name": "삭은 졸개", "file": SK + "Skeleton_Minion.glb", "height": 1.7,
 		"keep": ["Skeleton_Minion_Eyes", "Skeleton_Minion_Jaw"], "weapon": "Skeleton_Blade",
-		"hp": 110.0, "post": 70.0, "speed": 3.6, "reach": 2.0,
+		"hp": 80.0, "post": 60.0, "speed": 3.6, "reach": 2.0,
 		"anim": "1H_Melee_Attack_Slice_Diagonal", "a_hit": 0.42, "a_end": 1.0,
 		"pats": {
 			"quick": {"w": 60, "steps": [{"kind": "normal", "wind": 0.5, "dmg": 9.0}, {"kind": "normal", "wind": 0.32, "dmg": 9.0, "anim": "1H_Melee_Attack_Slice_Horizontal", "a_hit": 0.4, "a_end": 1.07}], "rec": 0.8},
@@ -63,13 +84,20 @@ const KINDS := {
 		}},
 	"warrior": {"id": "warrior", "name": "삭은 전사", "file": SK + "Skeleton_Warrior.glb", "height": 2.05,
 		"keep": ["Skeleton_Warrior_Eyes", "Skeleton_Warrior_Jaw"], "weapon": "Skeleton_Axe",
-		"hp": 240.0, "post": 100.0, "speed": 2.9, "reach": 2.2,
+		"hp": 200.0, "post": 100.0, "speed": 2.9, "reach": 2.2,
 		"anim": "1H_Melee_Attack_Slice_Diagonal", "a_hit": 0.42, "a_end": 1.0,
 		"pats": {
 			"quick": {"w": 40, "steps": [{"kind": "normal", "wind": 0.55, "dmg": 12.0}, {"kind": "normal", "wind": 0.35, "dmg": 12.0, "anim": "1H_Melee_Attack_Slice_Horizontal", "a_hit": 0.4, "a_end": 1.07}], "rec": 0.9},
 			"red": {"w": 25, "steps": [{"kind": "red", "wind": 0.9, "dmg": 26.0, "anim": "1H_Melee_Attack_Chop", "a_hit": 0.5, "a_end": 1.07}], "rec": 1.1},
 			"spin": {"w": 15, "steps": [{"kind": "yellow", "wind": 0.9, "dmg": 22.0, "anim": "2H_Melee_Attack_Spin", "a_hit": 1.0, "a_end": 2.4}], "rec": 1.1},
 			"feint": {"w": 20, "steps": [{"kind": "red", "wind": 0.9, "hold": 0.55, "dmg": 26.0, "anim": "1H_Melee_Attack_Chop", "a_hit": 0.5, "a_end": 1.07}], "rec": 1.1},
+		}},
+	"caster": {"id": "caster", "name": "삭은 주술사", "file": SK + "Skeleton_Minion.glb", "height": 1.8,
+		"keep": ["Skeleton_Minion_Eyes", "Skeleton_Minion_Jaw"], "tint": Color(0.72, 0.5, 1.0),
+		"hp": 70.0, "post": 50.0, "speed": 2.7, "reach": 8.5, "flee": 4.0,
+		"anim": "Spellcast_Shoot", "a_hit": 0.45, "a_end": 0.93,
+		"pats": {
+			"bolt": {"w": 100, "steps": [{"kind": "normal", "wind": 0.9, "dmg": 14.0, "shot": true, "rush": 0.0}], "rec": 1.7},
 		}},
 	"keeper": {"id": "keeper", "name": "1구역 문지기 — 삭은 기사", "file": SK + "Skeleton_Warrior.glb", "height": 3.3,
 		"keep": ["Skeleton_Warrior_Eyes", "Skeleton_Warrior_Jaw", "Skeleton_Warrior_Cloak"], "weapon": "Skeleton_Axe",
@@ -119,6 +147,67 @@ var menu_on := false
 var gui := {}
 var vig: ShaderMaterial
 var save_path := SAVE
+var flow := PackedInt32Array()      # 플레이어까지의 칸 거리 (적이 길을 돌아오는 데 씀)
+var flow_cell := Vector2i(-99, -99)
+var seen := PackedByteArray()       # 지도에 밝혀진 칸
+var seen_cell := Vector2i(-99, -99)
+var mini: MiniMap
+var orbs: Array = []                # 주술사의 구슬 {n, dir, dmg, life, by, back}
+var breaks: Array = []              # 부술 수 있는 통 {p, node, ob}
+var wraith: Body = null             # 황혼의 파수꾼 (랜턴이 꺼지면 나타남, 잡을 수 없음)
+var wraith_pos := Vector3.ZERO
+var wraith_cd := 0.0
+var relics: Array = []              # 가진 유물
+var equipped: Array = []            # 장착한 유물 (RELIC_SLOTS 개까지)
+var depth := 0                      # 황혼 깊이 (문지기를 잡고 나올 때마다 +1)
+var boss_run := false               # 이번 판에 문지기를 잡았는지
+var runs := 0
+var boss_met := false
+
+## 작은 지도 (화면과 같은 방향으로 45° 돌려 그림)
+class MiniMap extends Control:
+	var g = null
+	func _draw() -> void:
+		if g == null or g.zone_id != "tower" or g.seen.size() < 48 * 48:
+			return
+		var s := 3.0
+		draw_set_transform(size * 0.5, PI * 0.25, Vector2.ONE)
+		var o := Vector2(-24.0 * s, -24.0 * s)
+		draw_rect(Rect2(o, Vector2(48.0 * s, 48.0 * s)), Color(0.02, 0.04, 0.08, 0.45))
+		draw_rect(Rect2(o, Vector2(48.0 * s, 48.0 * s)), Color(0.85, 0.7, 0.4, 0.35), false, 1.0)
+		for cz in 48:
+			for cx in 48:
+				if g.seen[cz * 48 + cx] == 1:
+					draw_rect(Rect2(o + Vector2(cx * s, cz * s), Vector2(s, s)), Color(0.6, 0.7, 0.9, 0.75))
+		for it in g.inter:
+			var c: Vector2i = g._cell_of(it["p"])
+			if c.x < 0 or c.y < 0 or c.x >= 48 or c.y >= 48 or g.seen[c.y * 48 + c.x] != 1:
+				continue
+			var col := Color(0, 0, 0, 0)
+			var r := 3.0
+			match String(it["k"]):
+				"anchor":
+					col = Color(1.0, 0.8, 0.3)
+					r = 4.5
+				"stairs":
+					col = Color(0.3, 0.9, 1.0)
+					r = 4.5
+				"pool":
+					col = Color(0.8, 1.0, 1.0)
+				"chest", "lostbag":
+					col = Color(1.0, 0.6, 0.2)
+					r = 2.5
+			if col.a > 0.0:
+				draw_circle(o + Vector2(c) * s + Vector2(s, s) * 0.5, r, col)
+		for f in g.foes:
+			if f.alive() and f.awake:
+				var fc: Vector2i = g._cell_of(f.pos)
+				draw_circle(o + Vector2(fc) * s + Vector2(s, s) * 0.5, 2.2, Color(1.0, 0.3, 0.3))
+		if g.wraith != null:
+			var wc: Vector2i = g._cell_of(g.wraith_pos)
+			draw_circle(o + Vector2(wc) * s + Vector2(s, s) * 0.5, 4.0, Color(0.8, 0.3, 1.0))
+		var pc: Vector2i = g._cell_of(g.p_pos)
+		draw_circle(o + Vector2(pc) * s + Vector2(s, s) * 0.5, 3.2, Color(1, 1, 1))
 
 static func game_wanted() -> bool:
 	if OS.get_cmdline_user_args().has("--tidegame"):
@@ -132,6 +221,7 @@ func _init() -> void:
 	super._init()
 	foe_respawn = false
 	shrine_prompt = false
+	show_foe_id = false
 
 func _title() -> String:
 	return "이끼숲 섬"
@@ -145,11 +235,24 @@ func _guide_text() -> String:
 func _foe_kind(id: String) -> Dictionary:
 	if KINDS.has(id):
 		return KINDS[id]
-	return super._foe_kind(id)
+	var d := super._foe_kind(id)
+	d["hp"] = 180.0      # 섬의 고블린은 손 풀기 상대
+	return d
 
 func _add_foe(at: Vector3, kind_id := "") -> Foe:
 	var f := super._add_foe(at, kind_id)
 	f.awake = false
+	if zone_id == "tower" and depth > 0:
+		f.max_hp *= 1.0 + float(R["depth_hp"]) * float(depth)
+		f.hp = f.max_hp
+	if f.kind.has("tint"):
+		for mi: MeshInstance3D in f.b.meshes:
+			if mi.mesh == null:
+				continue
+			for s in mi.mesh.get_surface_count():
+				var sm := mi.get_surface_override_material(s) as ShaderMaterial
+				if sm != null:
+					sm.set_shader_parameter("tint", f.kind["tint"])
 	var sc := maxf(0.001, f.b.model.scale.x)
 	if f.kind.has("weapon"):
 		var sk := f.b.model.find_child("Skeleton3D", true, false) as Skeleton3D
@@ -192,6 +295,230 @@ func _foe_notice(f: Foe, dist: float) -> bool:
 		return boss_room.has_point(c)
 	return dist <= R["notice"] and _los(f.pos, p_pos)
 
+func _chase_dir(f: Foe, dirp: Vector3) -> Vector3:
+	if zone_id != "tower":
+		return dirp
+	# 몸이 지나갈 만큼 넓게 트여 있을 때만 곧장 간다
+	var side := Vector3(-dirp.z, 0, dirp.x) * 0.45
+	if _los(f.pos, p_pos) and _los(f.pos + side, p_pos + side) and _los(f.pos - side, p_pos - side):
+		return dirp
+	_flow_update()
+	var c := _cell_of(f.pos)
+	if not _walk(c.x, c.y) or flow.size() < GW * GW:
+		return dirp
+	var best := flow[c.y * GW + c.x]
+	var out := Vector3.ZERO
+	for e in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+		var nb: Vector2i = c + e
+		if not _walk(nb.x, nb.y):
+			continue
+		if e.x != 0 and e.y != 0 and not (_walk(c.x + e.x, c.y) and _walk(c.x, c.y + e.y)):
+			continue   # 모서리를 가로지르지 않음
+		var v := flow[nb.y * GW + nb.x]
+		if v < best:
+			best = v
+			out = _cell_pos(nb) - f.pos
+	out.y = 0
+	return out.normalized() if out.length() > 0.01 else dirp
+
+func _flow_update() -> void:
+	var pc := _cell_of(p_pos)
+	if pc == flow_cell or not _walk(pc.x, pc.y):
+		return
+	flow_cell = pc
+	flow.resize(GW * GW)
+	flow.fill(9999)
+	var q := PackedInt32Array([pc.y * GW + pc.x])
+	flow[q[0]] = 0
+	var head := 0
+	while head < q.size():
+		var i := q[head]
+		head += 1
+		var d := flow[i] + 1
+		if d > 400:
+			continue
+		var cx := i % GW
+		var cz := i / GW
+		for e in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = cx + e.x
+			var nz: int = cz + e.y
+			if _walk(nx, nz) and flow[nz * GW + nx] > d:
+				flow[nz * GW + nx] = d
+				q.append(nz * GW + nx)
+
+func _blocked_view(f: Foe) -> bool:
+	return zone_id == "tower" and f.kind.has("flee") and not _los(f.pos, p_pos)
+
+func _shot_blocked(_from: Vector3, to: Vector3) -> bool:
+	if zone_id != "tower":
+		return false
+	var c := _cell_of(to)
+	return not _walk(c.x, c.y)
+
+## 주술사의 구슬: 구르기로 피하거나, 막거나, 패링하면 되받아친다
+func _foe_shoot(f: Foe, st: Dictionary) -> void:
+	var dir := p_pos - f.pos
+	dir.y = 0
+	dir = dir.normalized() if dir.length() > 0.01 else f.b.fwd()
+	var n := _mesh(zone, unit_sphere, _glow_mat(Color(0.75, 0.4, 1.0), 3.0), f.pos + Vector3(0, 1.25, 0) + dir * 0.6, Vector3.ONE * 0.24, Vector3.ZERO, false)
+	orbs.append({"n": n, "dir": dir, "dmg": float(st["dmg"]) * foe_dmg_mul, "life": 3.0, "by": f, "back": false})
+	sfx.play("laser", -8.0, 1.2)
+	events.append("구슬")
+
+func _update_orbs(dt: float) -> void:
+	for o in orbs.duplicate():
+		var n: MeshInstance3D = o["n"]
+		if not is_instance_valid(n):
+			orbs.erase(o)
+			continue
+		var back: bool = o["back"]
+		n.position += (o["dir"] as Vector3) * float(R["orb_speed"]) * (1.8 if back else 1.0) * dt
+		o["life"] = float(o["life"]) - dt
+		var flat := Vector3(n.position.x, 0, n.position.z)
+		var c := _cell_of(flat)
+		var gone := float(o["life"]) <= 0.0 or (zone_id == "tower" and not _walk(c.x, c.y))
+		if not gone and back:
+			for f: Foe in foes:
+				if f.alive() and flat.distance_to(f.pos) < 0.95:
+					_damage_enemy(f, float(R["orb_back"]), 50.0, 1.5, o["dir"], 0.07, 0.12, true)
+					gone = true
+					break
+		elif not gone and p_state != "dead" and flat.distance_to(p_pos) < 0.75 and not _iframe():
+			gone = true
+			var now := Time.get_ticks_msec()
+			var from_dir := -(o["dir"] as Vector3)
+			if weapon == "sword" and not p_parry_used and now - p_parry_ms <= int(T["parry_win"] * 1000.0) and p_state in ["free", "attack", "charge", "blockhit"]:
+				p_parry_used = true
+				gone = false
+				o["back"] = true
+				o["life"] = 3.0
+				var by: Foe = o["by"]
+				var bd: Vector3 = (by.pos - p_pos) if (by != null and foes.has(by)) else from_dir
+				bd.y = 0
+				o["dir"] = bd.normalized() if bd.length() > 0.01 else from_dir
+				n.material_override = _glow_mat(Color(1.0, 0.85, 0.4), 3.0)
+				pb.face(from_dir, true)
+				pb.play("Block_Hit", 0.02, 1.6)
+				_say("되받아쳤다!", Color(1.0, 0.95, 0.6))
+				_sparks(p_pos + Vector3(0, 1.2, 0), Color(1.0, 0.85, 0.4), 26, 8.0)
+				sfx.play("block", 2.0, 1.25)
+				sfx.play("perfect", -4.0)
+				_hitstop(0.1)
+				_gain_fp(fp_parry)
+				_on_parry(null)
+				events.append("되받아침")
+			elif p_state == "free" and _guarding() and rad_to_deg(pb.fwd().angle_to(from_dir)) <= float(T["shield_ang"] if has_shield else T["guard_ang"]):
+				p_stam = maxf(0.0, p_stam - float(o["dmg"]) * 1.2)
+				p_stam_t = 0.0
+				pb.play("Block_Hit", 0.03, 1.4)
+				sfx.play("block", 0.0)
+				events.append("구슬 막음")
+			else:
+				_hurt_player(float(o["dmg"]), flat - (o["dir"] as Vector3))
+		if gone:
+			_sparks(n.position, Color(0.75, 0.45, 1.0) if not back else Color(1.0, 0.85, 0.4), 14, 4.0)
+			n.queue_free()
+			orbs.erase(o)
+
+func _on_parry(_f: Foe) -> void:
+	if equipped.has("ring"):
+		p_hp = minf(max_hp, p_hp + 4.0)
+
+func _on_execute() -> void:
+	if equipped.has("seal") and flasks < max_flasks:
+		flasks += 1
+		_say("처형자의 인장 — 회복 병 +1", Color(1.0, 0.86, 0.5), 1.0)
+
+## 휘두른 범위 안의 통을 부순다
+func _after_strike(a: Dictionary) -> void:
+	for b in breaks.duplicate():
+		var to: Vector3 = b["p"] - p_pos
+		to.y = 0
+		if to.length() <= float(a.get("range", 2.3)) + 0.3 and rad_to_deg(pb.fwd().angle_to(to.normalized())) <= float(a.get("arc", 120.0)) * 0.5 + 10.0:
+			_break(b)
+
+func _break(b: Dictionary) -> void:
+	breaks.erase(b)
+	obstacles.erase(b["ob"])
+	if is_instance_valid(b["node"]):
+		(b["node"] as Node).queue_free()
+	var bp: Vector3 = b["p"]
+	_sparks(bp + Vector3(0, 0.5, 0), Color(0.75, 0.5, 0.3), 22, 5.0)
+	sfx.play("drop", 0.0, 0.8)
+	sfx.play("hit_heavy", -8.0)
+	shake = maxf(shake, 0.06)
+	events.append("통 부숨")
+	var r := randf()
+	if r < float(R["barrel_lamp"]):
+		lamp_t = minf(lamp_max, lamp_t + 10.0)
+		_say("랜턴 불씨 +10초", Color(1.0, 0.8, 0.45), 0.9)
+		_sparks(bp + Vector3(0, 0.6, 0), Color(1.0, 0.8, 0.4), 16, 3.0)
+		sfx.play("lantern_up", -6.0)
+	elif r < float(R["barrel_lamp"]) + float(R["barrel_drop"]):
+		_drop_item(["bone", "coin", "coin", "coin", "scroll", "ring"][randi() % 6], bp)
+
+func _add_barrels(at: Vector3) -> void:
+	var n := frng.randi_range(2, 3)
+	for i in n:
+		var bp := at + Vector3(frng.randf_range(-0.9, 0.9), 0, frng.randf_range(-0.9, 0.9))
+		if i == 0:
+			bp = at
+		var c := _cell_of(bp)
+		if not _walk(c.x, c.y):
+			continue
+		var node := _prop("barrel_small", bp, 0.6, frng.randf() * TAU)
+		var ob := {"p": bp, "r": 0.42}
+		obstacles.append(ob)
+		breaks.append({"p": bp, "node": node, "ob": ob})
+
+# ───────── 황혼의 파수꾼 ─────────
+func _wraith_on() -> void:
+	if wraith != null:
+		return
+	wraith = Body.new(self, SK + "Rogue_Hooded.glb", 3.0, [], ["Idle", "Walking_A"])
+	var sc := maxf(0.001, wraith.model.scale.x)
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.albedo_color = Color(0.05, 0.02, 0.1)
+	dm.next_pass = _smat("outline", {"width": 0.05 / sc, "color": Color(0.7, 0.25, 1.0)})
+	for mi: MeshInstance3D in wraith.meshes:
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(s, dm)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var a := randf() * TAU
+	wraith_pos = p_pos + Vector3(cos(a), 0, sin(a)) * 13.0
+	wraith.root.position = wraith_pos
+	wraith_cd = 1.0
+	sfx.play("wraith", 2.0)
+	_say("황혼의 파수꾼이 깨어났다 — 달아나라", Color(0.85, 0.5, 1.0), 3.0)
+	events.append("파수꾼")
+
+func _wraith_off() -> void:
+	if wraith != null:
+		wraith.free_all()
+		wraith = null
+
+func _update_wraith(dt: float, rdt: float) -> void:
+	if wraith == null:
+		return
+	var to := p_pos - wraith_pos
+	to.y = 0
+	var dist := to.length()
+	if dist > 0.05:
+		wraith_pos += to.normalized() * float(R["wraith_speed"]) * dt
+		wraith.face(to.normalized())
+	wraith.root.position = wraith_pos + Vector3(0, 0.25 + 0.12 * sin(now_s * 2.2), 0)
+	wraith.loop("Walking_A", 0.8)
+	wraith.tick(dt, rdt)
+	wraith_cd = maxf(0.0, wraith_cd - dt)
+	if dist < 1.35 and wraith_cd <= 0.0 and p_state != "dead" and not _iframe():
+		wraith_cd = float(R["wraith_gap"])
+		_hurt_player(float(R["wraith_dmg"]), wraith_pos, "파수꾼에게 닿았다")
+		sfx.play("wraith", 0.0, 1.3)
+		shake = maxf(shake, 0.3)
+
 func _on_phase(f: Foe) -> void:
 	_say("문지기의 눈이 타오른다!", Color(1.0, 0.45, 0.3), 1.8)
 	f.pat = {"stag": 1.2}
@@ -204,8 +531,15 @@ func _on_phase(f: Foe) -> void:
 
 func _on_foe_dead(f: Foe) -> void:
 	var id := String(f.kind.get("id", "goblin"))
+	_sparks(f.pos + Vector3(0, 1.0, 0), Color(0.5, 0.9, 1.0) if zone_id == "tower" else Color(1.0, 0.85, 0.5), 22, 4.0)
+	sfx.play("kill", -4.0)
+	_gain_fp(10.0)      # 쓰러뜨리면 집중력 +10
 	if id == "keeper":
 		boss_done = true
+		boss_run = true
+		var nr := _new_relic()
+		if nr != "":
+			_drop_item("r_" + nr, f.pos + Vector3(0.0, 0, 1.4))
 		_drop_item("core", f.pos + Vector3(1.0, 0, 0.6))
 		_drop_item(_roll_loot(2), f.pos + Vector3(-1.0, 0, 0.4))
 		var c := _cell_pos(boss_room.get_center())
@@ -264,6 +598,8 @@ func _reset() -> void:
 	p_pos = Vector3(_path_x(12.6), 0, 12.6)
 	cam_target = p_pos
 	pb.face(Vector3(0, 0, -1), true)
+	if title_on:
+		_music("title")
 
 func _respawn_pos() -> Vector3:
 	return SHRINE + Vector3(-1.7, 0, -0.5)
@@ -273,6 +609,49 @@ func _apply_ups() -> void:
 	lamp_max = float(R["lamp"]) + 30.0 * float(ups["lamp"])
 	max_hp = 100.0 + 15.0 * float(ups["hp"])
 	dmg_mul = 1.0 + 0.1 * float(ups["edge"])
+	back_mul = 2.0 if equipped.has("whet") else 1.5
+	fp_parry = 25.0 if equipped.has("ring") else 12.0
+	if equipped.has("wick"):
+		lamp_max += 45.0
+	hurt_mul = 1.15 if equipped.has("greed") else 1.0
+	dead_msg = "쓰러졌다…"
+	_weigh()
+
+## 가방이 찰수록 구르기가 무거워진다 (절반 이상 +5, 8할 이상 +10 · 걷기 −6%)
+func _weigh() -> void:
+	var ratio := float(_bag_cells()) / float(int(R["bag_w"]) * _bag_h())
+	dodge_extra = 10.0 if ratio >= 0.8 else (5.0 if ratio >= 0.5 else 0.0)
+	move_mul = 0.94 if ratio >= 0.8 else 1.0
+	if equipped.has("wind"):
+		dodge_extra -= 5.0
+		move_mul *= 1.08
+
+## 아직 없는 유물 하나 (가방 속에 든 것도 뺌)
+func _new_relic() -> String:
+	var cand: Array = []
+	for k in RELICS.keys():
+		var held := false
+		for it in bag:
+			if String(it["id"]) == "r_" + String(k):
+				held = true
+		if not relics.has(k) and not held:
+			cand.append(k)
+	return String(cand[randi() % cand.size()]) if not cand.is_empty() else ""
+
+func _toggle_relic(k: String) -> void:
+	if equipped.has(k):
+		equipped.erase(k)
+		sfx.play("ui_close", -4.0)
+	elif equipped.size() >= RELIC_SLOTS:
+		_say("유물은 %d개까지 — 먼저 하나를 빼기" % RELIC_SLOTS, Color(1.0, 0.6, 0.4), 1.2)
+		sfx.play("ui_deny", -4.0)
+		return
+	else:
+		equipped.append(k)
+		sfx.play("equip", -4.0)
+	_apply_ups()
+	_save()
+	_menu_refresh()
 
 func _bag_h() -> int:
 	return int(R["bag_h"]) + int(ups["bag"])
@@ -292,6 +671,9 @@ func _clear_zone() -> void:
 	obstacles.clear()
 	grass_mats.clear()
 	inter.clear()
+	orbs.clear()
+	breaks.clear()
+	_wraith_off()
 
 ## 섬에 살필 것·적을 놓는다. fresh 가 아니면 섬을 새로 짓는다 (탑에서 돌아올 때).
 func _setup_isle(fresh := false) -> void:
@@ -304,8 +686,11 @@ func _setup_isle(fresh := false) -> void:
 	zone_id = "isle"
 	floor_n = 0
 	moss_k = 1.0
+	cam_size = 8.0
 	arena_r = 12.0
 	dusk = false
+	foe_dmg_mul = 1.0
+	_wraith_off()
 	lamp.visible = false
 	inter.append({"k": "shrine", "p": SHRINE, "r": 2.6, "label": "등불에서 쉬기 · 강화"})
 	inter.append({"k": "gate", "p": GATE + Vector3(0, 0, 1.4), "r": 2.6, "label": "시간의 탑으로 내려가기"})
@@ -337,6 +722,8 @@ func _start_run() -> void:
 	run_seed = randi() % 100000 + 1
 	lamp_t = lamp_max
 	dusk = false
+	boss_run = false
+	sfx.play("enter", -2.0)
 	_goto_floor(1)
 
 func _goto_floor(n: int, seed_override := -1) -> void:
@@ -346,6 +733,14 @@ func _goto_floor(n: int, seed_override := -1) -> void:
 	best_floor = maxi(best_floor, n)
 	arena_r = 999.0
 	moss_k = 0.12
+	foe_dmg_mul = 1.0 + float(R["depth_dmg"]) * float(depth)
+	boss_met = false
+	cam_size = 8.5
+	seen = PackedByteArray()
+	seen.resize(GW * GW)
+	seen.fill(0)
+	seen_cell = Vector2i(-99, -99)
+	flow_cell = Vector2i(-99, -99)
 	_env_tower()
 	_gen_floor(n, (run_seed * 7 + n * 131) if seed_override < 0 else seed_override)
 	_build_floor()
@@ -355,9 +750,10 @@ func _goto_floor(n: int, seed_override := -1) -> void:
 	cam_target = p_pos
 	lamp.visible = true
 	_set_p("free")
-	_say("시간의 탑 1구역 · %d층" % n, Color(0.75, 0.9, 1.0), 2.0)
-	_music("boss" if n == 3 else "dungeon_a")
-	sfx.play("awaken", -6.0)
+	_say(("시간의 탑 1구역 · %d층" % n) + ("  (황혼 깊이 %d)" % depth if depth > 0 else ""), Color(0.75, 0.9, 1.0), 2.0)
+	_music("dungeon_b" if n == 2 else "dungeon_a")
+	if dusk:
+		_wraith_on()
 
 # ───────── 탑 층 만들기 ─────────
 func _walk(cx: int, cz: int) -> bool:
@@ -433,8 +829,15 @@ func _gen_floor(n: int, sd: int) -> void:
 			_carve(Rect2i(mini(a.x, b.x) - 1, b.y - 1, absi(a.x - b.x) + 3, 3))
 
 func _build_floor() -> void:
+	# 층마다 색이 다르다: 1층 푸른 돌 · 2층 물에 잠긴 청록 · 3층 보랏빛
 	var fmat := _smat("tower_floor")
 	var wmat := _smat("tower_wall")
+	if floor_n == 2:
+		fmat = _smat("tower_floor", {"col_a": Color(0.3, 0.5, 0.5), "col_b": Color(0.22, 0.4, 0.42), "moss": Color(0.22, 0.58, 0.4), "rune": Color(0.4, 1.0, 0.7)})
+		wmat = _smat("tower_wall", {"brick_a": Color(0.28, 0.45, 0.47), "brick_b": Color(0.2, 0.34, 0.39), "top": Color(0.12, 0.22, 0.26)})
+	elif floor_n >= 3:
+		fmat = _smat("tower_floor", {"col_a": Color(0.47, 0.39, 0.57), "col_b": Color(0.36, 0.29, 0.47), "moss": Color(0.4, 0.3, 0.5), "rune": Color(1.0, 0.5, 0.4)})
+		wmat = _smat("tower_wall", {"brick_a": Color(0.43, 0.35, 0.53), "brick_b": Color(0.32, 0.25, 0.43), "top": Color(0.2, 0.15, 0.28)})
 	var tall := BoxMesh.new()
 	tall.size = Vector3(1, 2.4, 1)
 	var low := BoxMesh.new()
@@ -542,6 +945,10 @@ func _add_chest(at: Vector3, gold: bool) -> void:
 	var items: Array = []
 	for i in (3 if gold else 2):
 		items.append(_roll_loot(mini(2, floor_n if gold else floor_n - 1)))
+	if gold and frng.randf() < float(R["relic_chest"]):
+		var nr := _new_relic()
+		if nr != "":
+			items[0] = "r_" + nr
 	obstacles.append({"p": at, "r": 0.6})
 	inter.append({"k": "chest", "p": at, "r": 2.1, "label": "황금 상자 열기" if gold else "상자 열기", "items": items, "node": node, "glow": glow})
 
@@ -562,6 +969,7 @@ func _populate_floor() -> void:
 		_brazier(_cell_pos(Vector2i(br.position.x + 1, br.position.y + 1)))
 		_brazier(_cell_pos(Vector2i(br.end.x - 2, br.position.y + 1)))
 		_brazier(_cell_pos(Vector2i(br.position.x + 1, br.end.y - 2)))
+		_add_barrels(start + Vector3(3.0, 0, -2.0))
 		_add_foe(_cell_pos(br.get_center()) + Vector3(0, 0, -2.0), "keeper")
 		return
 	var mid := rooms.size() / 2
@@ -569,10 +977,13 @@ func _populate_floor() -> void:
 		var r: Rect2i = rooms[i]
 		var c := _cell_pos(r.get_center())
 		_brazier(_cell_pos(Vector2i(r.position.x + 1, r.position.y + 1)))
-		if frng.randf() < 0.7:
+		if frng.randf() < 0.6:
 			var pp := _cell_pos(Vector2i(r.end.x - 2, r.position.y + 1))
-			_prop("crates_stacked" if frng.randf() < 0.5 else "barrel_small", pp, 0.6, frng.randf() * TAU)
+			_prop("crates_stacked", pp, 0.6, frng.randf() * TAU)
 			obstacles.append({"p": pp, "r": 0.5})
+		_add_barrels(_cell_pos(Vector2i(r.end.x - 3, r.end.y - 3)))
+		if r.size.x >= 10 and frng.randf() < 0.6:
+			_add_barrels(_cell_pos(Vector2i(r.position.x + 4, r.position.y + 2)))
 		if i == 0:
 			continue
 		if i == mid:
@@ -597,7 +1008,10 @@ func _populate_floor() -> void:
 		var cnt := 0
 		while budget > 0 and cnt < 1 + n:
 			var kind := "warrior" if (budget >= 2 and frng.randf() < 0.55) else "minion"
-			budget -= 2 if kind == "warrior" else 1
+			# 주술사(멀리서 구슬): 1층은 안쪽 방에만 가끔, 2층부터 자주
+			if budget >= 2 and frng.randf() < (0.35 if n >= 2 else (0.3 if i >= 3 else 0.0)):
+				kind = "caster"
+			budget -= 1 if kind == "minion" else 2
 			cnt += 1
 			var sp := _room_spot(r)
 			var guard := 0
@@ -749,6 +1163,7 @@ func _interact() -> void:
 		"gate":
 			_start_run()
 		"stairs":
+			sfx.play("stairs", -2.0)
 			_goto_floor(floor_n + 1)
 		"anchor":
 			_extract()
@@ -756,7 +1171,8 @@ func _interact() -> void:
 			lamp_t = minf(lamp_max, lamp_t + float(R["pool"]))
 			dusk = false
 			_say("랜턴 +%d초" % int(R["pool"]), Color(0.6, 0.95, 1.0), 1.2)
-			sfx.play("empower", -2.0)
+			sfx.play("lantern_up", 0.0)
+			_wraith_off()
 			_sparks(it["p"] + Vector3(0, 1.0, 0), Color(0.6, 0.95, 1.0), 26, 3.0)
 			_free_inter(it)
 		"item":
@@ -767,7 +1183,7 @@ func _interact() -> void:
 				_free_inter(it)
 				_save()
 			elif _bag_add(String(it["id"])):
-				sfx.play("item", -4.0)
+				sfx.play("pickup", -2.0)
 				_say(String(ITEMS[String(it["id"])]["n"]), Color(1.0, 0.92, 0.7), 0.7)
 				_free_inter(it)
 			else:
@@ -782,8 +1198,14 @@ func _interact() -> void:
 				else:
 					left.append(id)
 			if got > 0:
-				sfx.play("item", -2.0)
+				sfx.play("chest" if String(it["k"]) == "chest" else "pickup", 0.0)
 				_sparks(it["p"] + Vector3(0, 0.8, 0), Color(1.0, 0.85, 0.4), 20, 3.0)
+				if it.has("node") and is_instance_valid(it["node"]) and String(it["k"]) == "chest":
+					var cn: Node3D = it["node"]
+					var bs := cn.scale
+					var tw := create_tween()
+					tw.tween_property(cn, "scale", bs * Vector3(1.2, 0.75, 1.2), 0.07)
+					tw.tween_property(cn, "scale", bs, 0.16)
 			if String(it["k"]) == "lostbag":
 				lost_bag = {} if left.is_empty() else {"floor": floor_n, "items": left}
 				_save()
@@ -817,11 +1239,23 @@ func _rest_game() -> void:
 	_sparks(SHRINE + Vector3(0.4, 1.4, -0.2), Color(1.0, 0.75, 0.35), 26, 2.2)
 	events.append("쉼")
 
-## 귀환 등불: 가방 속 물건이 시간 조각이 되고 섬으로 돌아온다
+## 귀환 등불: 가방 속 물건이 시간 조각이 되고(유물은 내 것이 되고) 섬으로 돌아온다
 func _extract() -> void:
-	var v := _bag_value()
+	var mul := (1.0 + float(R["depth_val"]) * float(depth)) * (1.25 if equipped.has("greed") else 1.0)
+	var v := int(round(float(_bag_value()) * mul))
 	var n := bag.size()
+	var got: Array = []
+	for it in bag:
+		var d: Dictionary = ITEMS[String(it["id"])]
+		if d.has("relic") and not relics.has(d["relic"]):
+			relics.append(d["relic"])
+			got.append(String(RELICS[d["relic"]]["n"]))
 	shards += v
+	runs += 1
+	var deeper := boss_run and depth < int(R["depth_max"])
+	if deeper:
+		depth += 1
+	boss_run = false
 	bag.clear()
 	_bag_refresh()
 	_setup_isle()
@@ -830,14 +1264,22 @@ func _extract() -> void:
 	p_hp = max_hp
 	flasks = max_flasks
 	p_fp = T["fp"]
+	_apply_ups()
 	_save()
-	sfx.play("levelup", -4.0)
-	_say("건져 왔다 — 물건 %d개 · 시간 조각 +%d" % [n, v], Color(1.0, 0.86, 0.5), 3.2)
+	sfx.play("extract", 0.0)
+	var msg := "건져 왔다 — 물건 %d개 · 시간 조각 +%d" % [n, v]
+	if not got.is_empty():
+		msg += "\n유물 「%s」 — 등불에서 장착" % " · ".join(got)
+	if deeper:
+		msg += "\n탑이 더 깊어졌다 (황혼 깊이 %d: 적이 세지고 값이 오른다)" % depth
+	_say(msg, Color(1.0, 0.86, 0.5), 4.5)
 	events.append("귀환 %d" % v)
 
 ## 쓰러진 뒤: 탑이었다면 가방을 그 층에 두고 섬 등불 옆에서 깨어난다 (다음에 한 번 되찾을 수 있음)
 func _after_respawn() -> void:
 	if zone_id == "tower":
+		runs += 1
+		boss_run = false
 		if not bag.is_empty():
 			var ids: Array = []
 			for it in bag:
@@ -868,6 +1310,7 @@ func _buy(id: String) -> bool:
 		return false
 	if shards < c:
 		_say("시간 조각이 모자라다 (%d / %d)" % [shards, c], Color(1.0, 0.6, 0.4), 1.0)
+		sfx.play("ui_deny", -4.0)
 		return false
 	shards -= c
 	ups[id] = int(ups[id]) + 1
@@ -884,7 +1327,8 @@ func _buy(id: String) -> bool:
 func _save() -> void:
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"shards": shards, "ups": ups, "lost": lost_bag, "boss": boss_done, "best": best_floor}))
+		f.store_string(JSON.stringify({"shards": shards, "ups": ups, "lost": lost_bag, "boss": boss_done, "best": best_floor,
+			"relics": relics, "equipped": equipped, "depth": depth, "runs": runs}))
 
 func _load() -> void:
 	if not FileAccess.file_exists(save_path):
@@ -903,6 +1347,16 @@ func _load() -> void:
 		lost_bag = {"floor": int(lb.get("floor", 0)), "items": lb["items"]}
 	boss_done = bool(d.get("boss", false))
 	best_floor = int(d.get("best", 0))
+	relics = []
+	equipped = []
+	for k in (d.get("relics", []) as Array):
+		if RELICS.has(k) and not relics.has(k):
+			relics.append(String(k))
+	for k in (d.get("equipped", []) as Array):
+		if relics.has(k) and equipped.size() < RELIC_SLOTS:
+			equipped.append(String(k))
+	depth = clampi(int(d.get("depth", 0)), 0, int(R["depth_max"]))
+	runs = int(d.get("runs", 0))
 
 # ───────── 화면 ─────────
 func _panel(size: Vector2) -> Panel:
@@ -949,6 +1403,21 @@ func _build_hud() -> void:
 	pr.add_theme_constant_override("outline_size", 7)
 	root.add_child(pr)
 	gui["prompt"] = pr
+	var tip := Label.new()
+	tip.size = Vector2(900, 30)
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip.add_theme_font_size_override("font_size", 16)
+	tip.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	tip.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	tip.add_theme_constant_override("outline_size", 6)
+	root.add_child(tip)
+	gui["tip"] = tip
+	mini = MiniMap.new()
+	mini.g = self
+	mini.size = Vector2(210, 210)
+	mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(mini)
 	# 가방
 	var bp := _panel(Vector2(100, 100))
 	gui["bag"] = bp
@@ -971,13 +1440,17 @@ func _build_hud() -> void:
 		mp.add_child(b)
 		gui["menu_btn"][id] = b
 		y += 42.0
+	var rel := Control.new()
+	rel.position = Vector2(22, y + 6)
+	mp.add_child(rel)
+	gui["menu_rel"] = rel
 	var cl := Button.new()
 	cl.text = "닫기 (X)"
-	cl.position = Vector2(318, 290)
 	cl.size = Vector2(100, 30)
 	cl.focus_mode = Control.FOCUS_NONE
 	cl.pressed.connect(_menu.bind(false))
 	mp.add_child(cl)
+	gui["menu_close"] = cl
 	# 첫 화면
 	var tr := ColorRect.new()
 	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1003,6 +1476,7 @@ func _build_hud() -> void:
 		tr.add_child(l)
 
 func _bag_refresh() -> void:
+	_weigh()
 	if not gui.has("bag"):
 		return
 	var bp: Panel = gui["bag"]
@@ -1028,7 +1502,7 @@ func _bag_refresh() -> void:
 		b.position = Vector2(14 + int(it["x"]) * cs + 2, 40 + int(it["y"]) * cs + 2)
 		b.size = Vector2(int(it["w"]) * cs - 4, int(it["h"]) * cs - 4)
 		b.focus_mode = Control.FOCUS_NONE
-		b.tooltip_text = "%s · 값 %d · 누르면 버림" % [String(d["n"]), int(d["v"])]
+		b.tooltip_text = ("%s · 들고 나오면 내 것 · 누르면 버림" % String(d["n"])) if d.has("relic") else ("%s · 값 %d · 누르면 버림" % [String(d["n"]), int(d["v"])])
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.32, 0.26, 0.16, 0.95)
 		sb.border_color = Color(0.9, 0.75, 0.42, 0.8)
@@ -1047,7 +1521,7 @@ func _bag_refresh() -> void:
 		tx.size = b.size - Vector2(6, 6)
 		tx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(tx)
-		var vl := _label(b, Vector2(4, b.size.y - 19), "%d" % int(d["v"]), 12, Color(1.0, 0.92, 0.7))
+		var vl := _label(b, Vector2(4, b.size.y - 19), "유물" if d.has("relic") else "%d" % int(d["v"]), 12, Color(0.7, 0.95, 1.0) if d.has("relic") else Color(1.0, 0.92, 0.7))
 		vl.size = Vector2(b.size.x - 8, 16)
 		b.pressed.connect(_bag_drop.bind(it))
 		bp.add_child(b)
@@ -1069,6 +1543,8 @@ func _bag_drop(it: Dictionary) -> void:
 	_bag_refresh()
 
 func _menu(on: bool) -> void:
+	if on != menu_on:
+		sfx.play("ui_open" if on else "ui_close", -4.0)
 	menu_on = on
 	(gui["menu"] as Panel).visible = on
 	if on:
@@ -1083,6 +1559,31 @@ func _menu_refresh() -> void:
 		var mx: int = (UPS[id]["cost"] as Array).size()
 		b.text = "  %s    %d / %d단계    %s" % [String(UPS[id]["n"]), lv, mx, ("조각 %d" % c) if c >= 0 else "끝"]
 		b.disabled = c < 0 or shards < c
+	# 유물: 가진 것을 눌러 장착·해제 (2개까지)
+	var rel: Control = gui["menu_rel"]
+	for c2 in rel.get_children():
+		c2.queue_free()
+	var mp: Panel = gui["menu"]
+	var ry := 0.0
+	if not relics.is_empty():
+		var hl := _label(rel, Vector2(0, 0), "유물  %d / %d 장착  (눌러서 끼우고 빼기)" % [equipped.size(), RELIC_SLOTS], 14, Color(0.7, 0.95, 1.0))
+		hl.size = Vector2(396, 20)
+		ry = 26.0
+		for k in relics:
+			var rb := Button.new()
+			rb.position = Vector2(0, ry)
+			rb.size = Vector2(396, 32)
+			rb.focus_mode = Control.FOCUS_NONE
+			rb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			rb.add_theme_font_size_override("font_size", 14)
+			rb.text = "  %s %s — %s" % ["◆" if equipped.has(k) else "◇", String(RELICS[k]["n"]), String(RELICS[k]["d"])]
+			if equipped.has(k):
+				rb.add_theme_color_override("font_color", Color(0.6, 0.95, 1.0))
+			rb.pressed.connect(_toggle_relic.bind(String(k)))
+			rel.add_child(rb)
+			ry += 36.0
+	mp.size.y = 78.0 + 42.0 * UP_ORDER.size() + 12.0 + ry + 46.0
+	(gui["menu_close"] as Button).position = Vector2(318, mp.size.y - 40.0)
 
 func _update_hud(rdt: float) -> void:
 	super._update_hud(rdt)
@@ -1091,7 +1592,18 @@ func _update_hud(rdt: float) -> void:
 	(ui["emp"] as Label).visible = false
 	(gui["shards"] as Label).text = "시간 조각 %d" % shards
 	var tower := zone_id == "tower"
-	(gui["zone"] as Label).text = ("시간의 탑 1구역 · %d층" % floor_n) if tower else "이끼숲 섬"
+	var zt := ("시간의 탑 1구역 · %d층" % floor_n) if tower else "이끼숲 섬"
+	if depth > 0:
+		zt += "  ·  황혼 깊이 %d" % depth
+	if dodge_extra >= 5.0:
+		zt += "  ·  가방 무거움 (구르기 기력 +%d)" % int(dodge_extra)
+	(gui["zone"] as Label).text = zt
+	mini.visible = tower and not title_on
+	mini.position = Vector2(vs.x - 226, vs.y - 290)
+	var tip: Label = gui["tip"]
+	tip.text = _tip_text()
+	tip.visible = tip.text != "" and not title_on and not menu_on
+	tip.position = Vector2(vs.x * 0.5 - 450, vs.y - 212)
 	(gui["lamp_l"] as Label).visible = tower
 	var lb: Array = gui["lamp"]
 	(lb[0] as ColorRect).visible = tower
@@ -1116,14 +1628,42 @@ func _update_hud(rdt: float) -> void:
 	bp.visible = bag_on
 	bp.position = Vector2(vs.x - bp.size.x - 24, 110)
 	var mp: Panel = gui["menu"]
-	mp.position = Vector2(vs.x * 0.5 - 220, vs.y * 0.5 - 150)
+	mp.position = Vector2(vs.x * 0.5 - 220, vs.y * 0.5 - mp.size.y * 0.5)
 	if menu_on and p_pos.distance_to(SHRINE) > 3.2:
 		_menu(false)
 	var amt := 0.0
 	if tower:
-		amt = 0.35 + 0.65 * (1.0 - clampf(lamp_t / 60.0, 0.0, 1.0))
+		amt = 0.35 + 0.45 * (1.0 - clampf(lamp_t / 60.0, 0.0, 1.0))
+	var vcol := Vector3(0.06, 0.02, 0.14) if not dusk else Vector3(0.2, 0.03, 0.22)
+	if p_hp < max_hp * 0.3 and p_state != "dead":
+		# 체력이 낮으면 가장자리가 붉게 맥박친다
+		amt = maxf(amt, 0.55 + 0.2 * sin(now_s * 6.0))
+		vcol = Vector3(0.35, 0.02, 0.04)
 	vig.set_shader_parameter("amt", amt)
-	vig.set_shader_parameter("col", Vector3(0.06, 0.02, 0.14) if not dusk else Vector3(0.2, 0.03, 0.22))
+	vig.set_shader_parameter("col", vcol)
+
+## 처음 하는 사람에게 그때그때 한 줄씩 (한 판을 마치면 안 나옴)
+func _tip_text() -> String:
+	if runs > 0 or boss_done:
+		return ""
+	if zone_id == "isle":
+		for f: Foe in foes:
+			if f.alive() and f.awake and f.pos.distance_to(p_pos) < 7.0:
+				return "왼쪽 클릭 공격  ·  오른쪽 클릭 막기 — 맞기 직전에 누르면 패링  ·  쉬프트 구르기"
+		if p_hp < max_hp * 0.6 and flasks > 0:
+			return "R  회복 병을 마신다"
+		if p_pos.distance_to(SHRINE) < 5.0:
+			return "등불에서는 쉬고(X), 건져 온 시간 조각으로 강화한다"
+		if p_pos.distance_to(GATE) < 6.5:
+			return "탑 안에서는 랜턴이 꺼지기 전에 「귀환 등불」을 찾아 나와야 건진 것이 내 것이 된다"
+		if p_pos.z > 6.0:
+			return "WASD 로 움직인다  ·  길을 따라 북쪽 돌문으로"
+		return ""
+	if floor_n == 1 and bag.is_empty():
+		return "상자(X)와 통(베기)에서 물건을 모으고, 금빛 「귀환 등불」에서 나가면 내 것이 된다  ·  B 가방"
+	if dusk:
+		return "랜턴이 꺼졌다 — 파수꾼은 잡을 수 없다. 빛 웅덩이나 귀환 등불로!"
+	return ""
 
 func _unhandled_input(ev: InputEvent) -> void:
 	if title_on:
@@ -1132,6 +1672,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			(gui["title"] as Control).visible = false
 			get_viewport().set_input_as_handled()
 			sfx.play("awaken", -6.0)
+			_music("home")
 			_say("이끼숲 섬", Color(0.95, 0.9, 0.8), 2.0)
 		return
 	super._unhandled_input(ev)
@@ -1145,6 +1686,7 @@ func _extra_key(kc: int) -> void:
 				_interact()
 		KEY_B:
 			bag_on = not bag_on
+			sfx.play("ui_open" if bag_on else "ui_close", -4.0)
 			_bag_refresh()
 		KEY_H:
 			help_on = not help_on
@@ -1163,12 +1705,46 @@ func _process(delta: float) -> void:
 			if lamp_t <= 0.0:
 				if not dusk:
 					dusk = true
+					sfx.play("lantern_out", 0.0)
 					_say("랜턴이 꺼졌다 — 황혼이 스며든다", Color(0.85, 0.5, 1.0), 2.5)
-					sfx.play("omen", 0.0)
+				_wraith_on()
 				p_hp -= float(R["dusk_dps"]) * delta
 				if p_hp <= 0.0:
 					p_hp = 0.0
 					_hurt_player(1.0, p_pos + Vector3(0, 0, 1))
+			elif dusk:
+				dusk = false
+				_wraith_off()
+		# 지도: 지나간 곳과 들어선 방을 밝힌다
+		var pc := _cell_of(p_pos)
+		if pc != seen_cell and seen.size() == GW * GW:
+			seen_cell = pc
+			for dz in range(-6, 7):
+				for dx in range(-6, 7):
+					if dx * dx + dz * dz <= 40 and _walk(pc.x + dx, pc.y + dz):
+						seen[(pc.y + dz) * GW + pc.x + dx] = 1
+			for r: Rect2i in rooms:
+				if r.has_point(pc):
+					for z in range(r.position.y, r.end.y):
+						for x in range(r.position.x, r.end.x):
+							seen[z * GW + x] = 1
+			mini.queue_redraw()
+		elif wraith != null or Engine.get_process_frames() % 20 == 0:
+			mini.queue_redraw()
+		# 문지기와 처음 마주침
+		if not boss_met:
+			for f: Foe in foes:
+				if f.kind.get("boss", false) and f.awake and f.alive():
+					boss_met = true
+					_say(String(f.kind["name"]), Color(1.0, 0.5, 0.35), 3.0)
+					sfx.play("boss_roar", 2.0)
+					shake = maxf(shake, 0.3)
+					f.b.play("Taunt", 0.1, 1.0)
+					f.cd = maxf(f.cd, 1.8)
+					cam_size = 10.0
+					_music("boss")
+	_update_orbs(delta)
+	_update_wraith(delta, 6.0)
 	for it in inter:
 		if it.has("node") and is_instance_valid(it["node"]) and String(it["k"]) in ["item", "pool"]:
 			(it["node"] as Node3D).position.y = (0.6 if String(it["k"]) == "item" else 1.1) + 0.08 * sin(now_s * 2.4 + float(it["p"].x))
@@ -1264,6 +1840,11 @@ func _run_test() -> void:
 	var a4 := _bag_add("bar")
 	var a5 := _bag_add("crown")
 	_check("가방 4×3: 왕관 2 + 금괴 2 = 12칸 꽉 참, 더는 안 들어감 (%s %s %s %s %s, %d칸)" % [a1, a2, a3, a4, a5, _bag_cells()], a1 and a2 and a3 and a4 and not a5 and _bag_cells() == 12)
+	_check("가방이 꽉 차면 구르기 기력 +10 · 걷기 −6%% (%.0f, %.2f)" % [dodge_extra, move_mul], dodge_extra == 10.0 and absf(move_mul - 0.94) < 0.001)
+	var sc0 := 0
+	for b0 in seen:
+		sc0 += int(b0)
+	_check("지도: 지나간 곳이 밝혀짐 (%d칸)" % sc0, sc0 > 40 and mini.visible)
 	bag_on = true
 	_bag_refresh()
 	await _wait(0.3)
@@ -1310,6 +1891,61 @@ func _run_test() -> void:
 	await _shot("game_4b_attack")
 	p_hp = max_hp
 	await _wait(1.5)
+	# 7-3) 벽에 가려도 길을 따라 돌아온다
+	var ghost := Foe.new()
+	ghost.pos = _cell_pos(rooms[rooms.size() - 1].get_center())
+	p_pos = _cell_pos(rooms[0].get_center())
+	await _wait(0.1)
+	var steps := 0
+	while steps < 600 and ghost.pos.distance_to(p_pos) > 2.0:
+		var straight := (p_pos - ghost.pos)
+		straight.y = 0
+		ghost.pos = _push_out(ghost.pos + _chase_dir(ghost, straight.normalized()) * 0.4, 0.45)
+		steps += 1
+	_check("맨 끝 방에서 첫 방까지 길을 따라 옴 (%d걸음, 남은 거리 %.1f)" % [steps, ghost.pos.distance_to(p_pos)], ghost.pos.distance_to(p_pos) <= 2.0)
+	var wr: Rect2i = rooms[0]
+	_check("화살은 벽에 막힘", _shot_blocked(Vector3.ZERO, _cell_pos(Vector2i(wr.position.x - 2, wr.position.y - 2))) and not _shot_blocked(Vector3.ZERO, _cell_pos(wr.get_center())))
+	# 7-4) 통 부수기
+	var nb := breaks.size()
+	var bar: Dictionary = breaks[0]
+	p_pos = bar["p"] + Vector3(1.3, 0, 0)
+	lock = null
+	p_focus = null
+	await _wait(0.3)
+	mouse_g = bar["p"]
+	_lmb_down(); _lmb_up()
+	await _wait(0.7)
+	_check("통을 베면 부서짐 (%d → %d)" % [nb, breaks.size()], breaks.size() < nb and events.has("통 부숨"))
+	# 7-5) 주술사: 구슬을 쏘고, 패링하면 되받아친다
+	var cc := _cell_pos(rooms[0].get_center())
+	for f: Foe in foes.duplicate():
+		if f.pos.distance_to(cc) < 12.0:
+			_remove_foe(f)
+	var cf := _add_foe(cc + Vector3(-3.0, 0, 0), "caster")
+	p_pos = cc + Vector3(3.0, 0, 0)
+	p_hp = max_hp
+	cf.awake = true
+	cf.cd = 0.0
+	e_passive = false
+	waited = 0.0
+	while waited < 5.0 and orbs.is_empty():
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+		p_pos = cc + Vector3(3.0, 0, 0)
+	e_passive = true
+	_check("주술사가 구슬을 쏨 (%.1f초)" % waited, not orbs.is_empty())
+	await _shot("game_4c_orb")
+	var guard2 := 0
+	while not orbs.is_empty() and guard2 < 400 and not events.has("되받아침"):
+		var on: MeshInstance3D = orbs[0]["n"]
+		if is_instance_valid(on) and Vector3(on.position.x, 0, on.position.z).distance_to(p_pos) < 2.2:
+			p_parry_ms = Time.get_ticks_msec()
+			p_parry_used = false
+		await get_tree().process_frame
+		guard2 += 1
+	await _wait(1.0)
+	_check("패링하면 구슬을 되받아쳐 주술사가 맞음 (체력 %.0f / %.0f)" % [cf.hp, cf.max_hp], events.has("되받아침") and cf.hp < cf.max_hp)
+	p_hp = max_hp
 	# 8) 귀환 등불 → 조각
 	var val := _bag_value()
 	var anc := _find("anchor")
@@ -1333,6 +1969,21 @@ func _run_test() -> void:
 	var ok5 := _buy("edge")
 	_check("강화 5종 (랜턴 %.0f · 체력 %.0f · 병 %d · 가방 %d줄 · 피해 %.1f · 남은 조각 %d)" % [lamp_max, max_hp, max_flasks, _bag_h(), dmg_mul, shards],
 		ok1 and ok2 and ok3 and ok4 and ok5 and lamp_max == 180.0 and max_hp == 115.0 and max_flasks == 5 and _bag_h() == 4 and absf(dmg_mul - 1.1) < 0.001 and shards == 500 - 40 - 50 - 60 - 80 - 60)
+	# 9-2) 유물: 2개까지 장착
+	relics = ["whet", "ring", "wick"]
+	var lm0 := lamp_max
+	_toggle_relic("whet")
+	_toggle_relic("wick")
+	_toggle_relic("ring")
+	_check("유물 2개까지 (장착 %s · 등 뒤 %.1f배 · 랜턴 %.0f → %.0f)" % [equipped, back_mul, lm0, lamp_max], equipped == ["whet", "wick"] and back_mul == 2.0 and lamp_max == lm0 + 45.0 and fp_parry == 12.0)
+	_menu_refresh()
+	await _wait(0.2)
+	await _shot("game_5b_relics")
+	_toggle_relic("whet")
+	_toggle_relic("wick")
+	_check("유물을 빼면 원래대로 (%.1f, %.0f)" % [back_mul, lamp_max], back_mul == 1.5 and lamp_max == lm0 and equipped.is_empty())
+	relics = []
+	_save()
 	_menu(false)
 	var keep := shards
 	shards = 0
@@ -1361,10 +2012,17 @@ func _run_test() -> void:
 	lamp_t = 0.3
 	var h0 := p_hp
 	await _wait(1.6)
-	_check("랜턴이 꺼지면 체력이 줄어듦 (%.1f → %.1f)" % [h0, p_hp], dusk and p_hp < h0 - 2.0)
+	_check("랜턴이 꺼지면 황혼: 체력이 조금씩 줄고 파수꾼이 나타남 (%.1f → %.1f)" % [h0, p_hp], dusk and wraith != null and p_hp < h0 - 0.6)
+	wraith_pos = p_pos + Vector3(2.2, 0, 0.6)
+	wraith_cd = 0.0
+	h0 = p_hp
+	await _wait(0.25)
 	await _shot("game_6_dusk")
+	await _wait(0.8)
+	_check("파수꾼에게 닿으면 피해 30 (%.1f → %.1f)" % [h0, p_hp], p_hp <= h0 - 29.0)
 	lamp_t = lamp_max
-	dusk = false
+	await _wait(0.2)
+	_check("랜턴이 다시 켜지면 파수꾼이 사라짐", not dusk and wraith == null)
 	p_hp = max_hp
 	# 12) 계단 → 2층 → 3층 문지기
 	var stp := _find("stairs")
@@ -1405,6 +2063,28 @@ func _run_test() -> void:
 	_damage_enemy(boss, 9999.0, 0.0, 0.0, Vector3(0, 0, -1), 0.0, 0.0, false)
 	await _wait(0.5)
 	_check("문지기를 쓰러뜨리면 귀환 등불 + 시간 조각 핵", boss_done and not _find("anchor").is_empty() and not _find("item").is_empty())
+	var rel_item := {}
+	for it2 in inter:
+		if String(it2["k"]) == "item" and String(it2["id"]).begins_with("r_"):
+			rel_item = it2
+	_check("문지기가 유물을 떨어뜨림", not rel_item.is_empty())
+	await _wait(1.6)
+	p_pos = rel_item["p"] + Vector3(0.3, 0, 0.2)
+	await _wait(0.2)
+	_interact()
+	var an2 := _find("anchor")
+	p_pos = an2["p"] + Vector3(1.3, 0, 0.4)
+	await _wait(0.2)
+	_interact()
+	await _wait(0.4)
+	_check("들고 나오면 유물이 내 것 · 황혼 깊이 +1 (유물 %s · 깊이 %d)" % [relics, depth], relics.size() == 1 and depth == 1 and zone_id == "isle")
+	_goto_floor(1)
+	await _wait(0.3)
+	var hp_ok := true
+	for f: Foe in foes:
+		if absf(f.max_hp - float(f.kind["hp"]) * 1.25) > 0.5:
+			hp_ok = false
+	_check("황혼 깊이 1: 적 체력 1.25배 · 피해 1.15배", hp_ok and absf(foe_dmg_mul - 1.15) < 0.001)
 	cam_size = 8.0
 	cam.size = 8.0
 	print("EVENTS ", events.slice(maxi(0, events.size() - 40)))

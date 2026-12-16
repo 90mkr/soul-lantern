@@ -325,6 +325,15 @@ var foe_respawn := true      # 쓰러뜨린 적이 다시 나타나는지 (시�
 var max_hp := 100.0          # 플레이어 최대 체력 (새 게임: 강화로 늘어남)
 var max_flasks := 4
 var dmg_mul := 1.0
+## 새 게임이 바꾸는 값들 (유물·가방 무게·황혼 깊이)
+var dodge_extra := 0.0       # 구르기에 더 드는 기력
+var back_mul := 1.5          # 등 뒤 치명타 배수
+var fp_parry := 12.0         # 패링하면 차는 집중력
+var hurt_mul := 1.0          # 받는 피해 배수
+var move_mul := 1.0          # 걷는 빠르기 배수
+var foe_dmg_mul := 1.0       # 적 피해 배수
+var dead_msg := "쓰러짐 — 2초 뒤 다시"
+var show_foe_id := true
 var amb_path := "res://assets/audio/amb/amb_dungeon.ogg"
 var glints: Array = []
 var glint_tex: ImageTexture
@@ -645,7 +654,7 @@ func _update_shots(dt: float) -> void:
 		var to: Vector3 = from + (sh["dir"] as Vector3) * T["arrow_speed"] * dt
 		n.position = to
 		sh["life"] = float(sh["life"]) - dt
-		var done := float(sh["life"]) <= 0.0 or Vector2(to.x, to.z).length() > 13.0
+		var done := float(sh["life"]) <= 0.0 or Vector2(to.x, to.z).length() > arena_r + 1.0 or _shot_blocked(from, to)
 		for f: Foe in foes:
 			if not f.alive() or (sh["hit"] as Array).has(f):
 				continue
@@ -802,6 +811,31 @@ func _on_phase(_f: Foe) -> void:
 
 func _after_respawn() -> void:
 	pass
+
+## 쫓아갈 방향 (새 게임: 벽에 가려 안 보이면 길을 따라 돌아옴)
+func _chase_dir(_f: Foe, dirp: Vector3) -> Vector3:
+	return dirp
+
+## 플레이어가 안 보여서 더 다가가야 하는지 (멀리서 쏘는 적)
+func _blocked_view(_f: Foe) -> bool:
+	return false
+
+## 쏘는 공격 (step 에 shot 이 있으면 휘두르는 대신 이게 불림)
+func _foe_shoot(_f: Foe, _st: Dictionary) -> void:
+	pass
+
+func _on_parry(_f: Foe) -> void:
+	pass
+
+func _on_execute() -> void:
+	pass
+
+## 플레이어가 한 번 휘두른 뒤 (새 게임: 통·항아리 부수기)
+func _after_strike(_a: Dictionary) -> void:
+	pass
+
+func _shot_blocked(_from: Vector3, _to: Vector3) -> bool:
+	return false
 
 func _add_foe(at: Vector3, kind_id := "") -> Foe:
 	var f := Foe.new()
@@ -1562,7 +1596,7 @@ func _dodge() -> void:
 		return   # 엘든링식: 휘두르기 시작하면 맞는 순간까지는 못 끊음
 	if p_state == "drink":
 		return
-	if not _spend(T["dodge_stam"]):
+	if not _spend(maxf(5.0, T["dodge_stam"] + dodge_extra)):
 		return
 	var d := _move_input()
 	var back := false
@@ -1654,6 +1688,7 @@ func _execute() -> void:
 	sfx.play("shout", -4.0)
 
 func _hurt_player(dmg: float, from: Vector3, msg := "") -> void:
+	dmg *= hurt_mul
 	p_hp = maxf(0.0, p_hp - dmg)
 	_float(p_pos, "%d" % int(dmg), Color(1.0, 0.4, 0.35))
 	(ui["hurt"] as ColorRect).color.a = 0.28
@@ -1668,7 +1703,7 @@ func _hurt_player(dmg: float, from: Vector3, msg := "") -> void:
 	if p_hp <= 0.0:
 		_set_p("dead")
 		pb.play("Death_A", 0.1)
-		_say("쓰러짐 — 2초 뒤 다시", Color(1, 0.4, 0.4), 2.0)
+		_say(dead_msg, Color(1, 0.4, 0.4), 2.0)
 		sfx.play("death")
 	else:
 		_set_p("hurt")
@@ -1862,7 +1897,7 @@ func _p_update(dt: float) -> void:
 
 ## 이동 한 걸음 — 마우스 모드는 찍은 곳을 지나치지 않게 남은 거리까지만
 func _apply_move(mv: Vector3, spd: float, dt: float) -> void:
-	var step := mv * spd * dt
+	var step := mv * spd * move_mul * dt
 	if mouse_mode and move_active:
 		var rem := move_target - p_pos
 		rem.y = 0
@@ -1881,6 +1916,7 @@ func _iframe() -> bool:
 ## 플레이어 칼이 닿는 순간 — 범위 안의 고블린 모두
 func _player_strike() -> void:
 	var a := p_atk
+	_after_strike(a)
 	var hits: Array = []
 	for f: Foe in foes:
 		if not f.alive():
@@ -1915,8 +1951,8 @@ func _player_strike() -> void:
 		var dir := f.pos - p_pos
 		dir.y = 0
 		if elden and f.state != "broken" and p_atk_key != "exec" and dir.length() > 0.01 and rad_to_deg(f.b.fwd().angle_to(dir.normalized())) <= T["back_ang"]:
-			dmg *= T["back_mul"]
-			post *= T["back_mul"]
+			dmg *= back_mul
+			post *= back_mul
 			_say("등 뒤!", Color(1.0, 0.85, 0.35), 0.6)
 			sfx.play("crit", -4.0)
 			events.append("등 뒤 치명타")
@@ -1929,6 +1965,7 @@ func _player_strike() -> void:
 	if p_atk_key == "exec":
 		_say("처형!", Color(1.0, 0.85, 0.35), 1.2)
 		sfx.play("crit")
+		_on_execute()
 
 func _damage_enemy(f: Foe, dmg: float, post: float, kb: float, dir: Vector3, stop: float, shk: float, big: bool) -> void:
 	f.hp = maxf(0.0, f.hp - dmg)
@@ -2077,9 +2114,15 @@ func _e_update(f: Foe, dt: float) -> void:
 			elif p_state == "dead":
 				f.b.face(dirp)
 				f.b.loop("Idle")
-			elif dist > float(f.kind["reach"]) + (0.8 if waiting else 0.0):
+			elif f.kind.has("flee") and dist < float(f.kind["flee"]) and f.cd > 0.0:
+				# 멀리서 쏘는 적: 다음 공격을 기다리는 동안은 물러난다
 				f.b.face(dirp)
-				f.pos += dirp * float(f.kind["speed"]) * (float(f.kind.get("speed2", 1.0)) if f.phase >= 2 else 1.0) * dt
+				f.pos -= dirp * float(f.kind["speed"]) * 0.75 * dt
+				f.b.loop("Running_A", 1.0)
+			elif dist > float(f.kind["reach"]) + (0.8 if waiting else 0.0) or _blocked_view(f):
+				var cdir := _chase_dir(f, dirp)
+				f.b.face(cdir)
+				f.pos += cdir * float(f.kind["speed"]) * (float(f.kind.get("speed2", 1.0)) if f.phase >= 2 else 1.0) * dt
 				f.b.loop("Running_A", 1.2)
 			elif waiting:
 				f.b.face(dirp)
@@ -2199,7 +2242,10 @@ func _in_attack(f: Foe, kind: String, pos: Vector3) -> bool:
 func _enemy_strike(f: Foe) -> void:
 	var st := _cur_step(f)
 	var kind := String(st["kind"])
-	var dmg: float = st["dmg"]
+	if st.get("shot", false):
+		_foe_shoot(f, st)
+		return
+	var dmg: float = float(st["dmg"]) * foe_dmg_mul
 	var to_p := p_pos - f.pos
 	to_p.y = 0
 	var inside := _in_attack(f, kind, p_pos)
@@ -2241,7 +2287,8 @@ func _enemy_strike(f: Foe) -> void:
 		_hitstop(0.14)
 		shake = maxf(shake, 0.1)
 		p_stam = minf(T["stam"], p_stam + 10.0)
-		_gain_fp(T["fp_parry"])
+		_gain_fp(fp_parry)
+		_on_parry(f)
 		f.post = minf(f.max_post, f.post + post)
 		f.post_t = 0.0
 		if f.post >= f.max_post:
@@ -2450,7 +2497,7 @@ func _update_hud(rdt: float) -> void:
 	# 큰 적 막대
 	var ff := _focus_foe()
 	(ui["ename"] as Label).position = Vector2(cx - 210, 14)
-	(ui["ename"] as Label).text = ("%s%s  %s" % [String(ff.kind["name"]), "" if ff.kind.get("boss", false) else " %d" % ff.id, "· 락온" if lock == ff else ""]) if ff else ""
+	(ui["ename"] as Label).text = ("%s%s  %s" % [String(ff.kind["name"]), "" if (ff.kind.get("boss", false) or not show_foe_id) else " %d" % ff.id, "· 락온" if lock == ff else ""]) if ff else ""
 	var ehp: Array = ui["ehp"]
 	(ehp[0] as ColorRect).position = Vector2(cx - 210, 36)
 	(ehp[1] as ColorRect).position = Vector2(cx - 208, 38)
