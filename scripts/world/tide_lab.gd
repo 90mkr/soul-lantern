@@ -2,7 +2,7 @@ class_name TideLab
 extends SwordLab
 ## (12-16 팀장님 「새 게임 — 쿼터뷰 엘든링 + 몽환의 모래시계 + 덕코프, 와일드 리프트 풍」) 새 게임 시험판 — 이슈 #40
 ## 「군도와 시간의 탑」의 첫 섬 「이끼숲 섬」 한 칸. 본 게임·검 전투 시험장과 따로 돌아간다.
-## 웹 주소 ?tide=1 · 실행 인자 --tidelab  (점검: --tidelab --labtest)
+## 웹 주소 ?tidelab=1 · 실행 인자 --tidelab  (점검: --tidelab --labtest) — 게임 본판은 tide_game.gd (?tide=1)
 ## 그림: 2단 명암 + 굵은 실루엣 + 손으로 칠한 듯한 땅·풀·나무·바다
 ## 전투: SwordLab 의 엘든링식 규칙(elden) — 기술은 집중력 · 회복 병(R) · 바닥 범위 표시 없음 · 피해 숫자 끔(N) · 등 뒤 치명타 · 휘두르면 끝까지
 ## 추가 조작: X 등불에서 쉬기(회복 병·집중력 가득, 적 다시 나타남) · 백스페이스 처음부터
@@ -29,18 +29,23 @@ var obstacles: Array = []      # {"p": Vector3, "r": float} — 플레이어·�
 var shrine_tag: Label3D
 var shrine_orb: MeshInstance3D
 var gate_veil: MeshInstance3D
+var shrine_prompt := true
+var moss_k := 1.0             # 이끼 양 배수 (탑 안은 거의 없음)
 var rng := RandomNumberGenerator.new()
 var unit_sphere: SphereMesh
 var rock_meshes: Array = []
 var white_tex: ImageTexture
 var foliage_mats: Array = []
+var env: Environment
+var sun: DirectionalLight3D
+var zone: Node3D            # 지금 있는 곳의 물건이 다 여기 달림 (곳을 옮기면 통째로 바꿈)
 
 static func tide_wanted() -> bool:
 	if OS.get_cmdline_user_args().has("--tidelab"):
 		return true
 	if OS.has_feature("web"):
 		var q = JavaScriptBridge.eval("window.location.search", true)
-		return typeof(q) == TYPE_STRING and String(q).contains("tide")
+		return typeof(q) == TYPE_STRING and String(q).contains("tidelab")
 	return false
 
 func _init() -> void:
@@ -86,6 +91,7 @@ func _foliage(pal: int, sway := 1.0) -> ShaderMaterial:
 	return mats[key]
 
 func _stone(moss := 0.55) -> ShaderMaterial:
+	moss *= moss_k
 	var key := "stone%d" % int(moss * 100.0)
 	if not mats.has(key):
 		mats[key] = _smat("rock", {"col_a": Color(0.62, 0.62, 0.64), "col_b": Color(0.45, 0.44, 0.48), "moss": Color(0.44, 0.7, 0.27), "moss_amt": moss})
@@ -136,7 +142,6 @@ func _is_grass(x: float, z: float, margin := 0.0) -> bool:
 
 # ───────── 섬 만들기 ─────────
 func _build_world() -> void:
-	rng.seed = 20261216
 	unit_sphere = SphereMesh.new()
 	unit_sphere.radius = 1.0
 	unit_sphere.height = 2.0
@@ -154,7 +159,21 @@ func _build_world() -> void:
 	cam.far = 200.0
 	add_child(cam)
 	var we := WorldEnvironment.new()
-	var env := Environment.new()
+	env = Environment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.basis = Basis.looking_at(-SUN_FROM.normalized(), Vector3.UP)
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 70.0
+	add_child(sun)
+	zone = Node3D.new()
+	add_child(zone)
+	_build_isle()
+
+## 섬의 빛: 밝은 늦은 오후
+func _env_isle() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.07, 0.33, 0.6)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -169,17 +188,13 @@ func _build_world() -> void:
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.12
 	env.adjustment_contrast = 1.04
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.basis = Basis.looking_at(-SUN_FROM.normalized(), Vector3.UP)
 	sun.light_color = Color(1.0, 0.94, 0.8)
 	sun.light_energy = 1.2
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 70.0
 	sun.shadow_opacity = 0.92
-	add_child(sun)
+
+func _build_isle() -> void:
+	rng.seed = 20261216
+	_env_isle()
 	_build_ground()
 	_build_props()
 	_build_trees()
@@ -219,7 +234,7 @@ func _build_ground() -> void:
 	g.mesh = st.commit()
 	g.material_override = _smat("ground")
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(g)
+	zone.add_child(g)
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(260, 260)
 	var w := MeshInstance3D.new()
@@ -227,7 +242,7 @@ func _build_ground() -> void:
 	w.material_override = _smat("water")
 	w.position.y = -0.3
 	w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(w)
+	zone.add_child(w)
 
 func _rock_mesh(seed_i: int) -> ArrayMesh:
 	var sm := SphereMesh.new()
@@ -256,7 +271,7 @@ func _rock_mesh(seed_i: int) -> ArrayMesh:
 
 func _rock(at: Vector3, s: float, moss := 0.55, block := false) -> void:
 	var sc := Vector3(s * rng.randf_range(0.85, 1.3), s * rng.randf_range(0.6, 0.95), s * rng.randf_range(0.85, 1.2))
-	_mesh(self, rock_meshes[rng.randi() % rock_meshes.size()], _stone(moss), at + Vector3(0, 0.26 * sc.y, 0), sc, Vector3(0, rng.randf() * TAU, 0))
+	_mesh(zone, rock_meshes[rng.randi() % rock_meshes.size()], _stone(moss), at + Vector3(0, 0.26 * sc.y, 0), sc, Vector3(0, rng.randf() * TAU, 0))
 	if block:
 		obstacles.append({"p": at, "r": s * 0.95})
 
@@ -272,7 +287,7 @@ func _stone_stack(at: Vector3, n: int, w: float, block := true) -> float:
 		cm.height = h
 		cm.radial_segments = 10
 		cm.rings = 1
-		_mesh(self, cm, _stone(0.8 if i == n - 1 else 0.3), at + Vector3(rng.randf_range(-0.05, 0.05), y + h * 0.5, rng.randf_range(-0.05, 0.05)), Vector3.ONE, Vector3(rng.randf_range(-0.03, 0.03), rng.randf() * TAU, rng.randf_range(-0.03, 0.03)))
+		_mesh(zone, cm, _stone(0.8 if i == n - 1 else 0.3), at + Vector3(rng.randf_range(-0.05, 0.05), y + h * 0.5, rng.randf_range(-0.05, 0.05)), Vector3.ONE, Vector3(rng.randf_range(-0.03, 0.03), rng.randf() * TAU, rng.randf_range(-0.03, 0.03)))
 		y += h
 	if block:
 		obstacles.append({"p": at, "r": w * 0.6})
@@ -295,7 +310,7 @@ func _light_pool(at: Vector3, size: float, c: Color) -> MeshInstance3D:
 	m.albedo_color = c
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(size, size)
-	return _mesh(self, pm, m, at + Vector3(0, 0.03, 0), Vector3.ONE, Vector3.ZERO, false)
+	return _mesh(zone, pm, m, at + Vector3(0, 0.03, 0), Vector3.ONE, Vector3.ZERO, false)
 
 func _build_props() -> void:
 	# ── 등불 쉼터 (엘든링의 화톳불 자리 · 탑 안에서는 「빛 웅덩이」가 됨)
@@ -304,25 +319,25 @@ func _build_props() -> void:
 	cyl.bottom_radius = 0.74
 	cyl.height = 0.24
 	cyl.radial_segments = 10
-	_mesh(self, cyl, _stone(0.35), SHRINE + Vector3(0, 0.12, 0))
+	_mesh(zone, cyl, _stone(0.35), SHRINE + Vector3(0, 0.12, 0))
 	var post := BoxMesh.new()
 	post.size = Vector3(0.16, 1.7, 0.16)
-	_mesh(self, post, _wood(), SHRINE + Vector3(0, 1.05, 0), Vector3.ONE, Vector3(0, 0.5, 0))
+	_mesh(zone, post, _wood(), SHRINE + Vector3(0, 1.05, 0), Vector3.ONE, Vector3(0, 0.5, 0))
 	var arm := BoxMesh.new()
 	arm.size = Vector3(0.62, 0.1, 0.1)
-	_mesh(self, arm, _wood(), SHRINE + Vector3(0.2, 1.84, -0.1), Vector3.ONE, Vector3(0, 0.5, 0))
+	_mesh(zone, arm, _wood(), SHRINE + Vector3(0.2, 1.84, -0.1), Vector3.ONE, Vector3(0, 0.5, 0))
 	var cage := BoxMesh.new()
 	cage.size = Vector3(0.36, 0.07, 0.36)
 	var lp := SHRINE + Vector3(0.42, 1.42, -0.22)
-	_mesh(self, cage, _wood(), lp + Vector3(0, 0.22, 0))
-	_mesh(self, cage, _wood(), lp + Vector3(0, -0.22, 0))
-	shrine_orb = _mesh(self, unit_sphere, _glow_mat(Color(1.0, 0.72, 0.32), 2.6), lp, Vector3.ONE * 0.17, Vector3.ZERO, false)
+	_mesh(zone, cage, _wood(), lp + Vector3(0, 0.22, 0))
+	_mesh(zone, cage, _wood(), lp + Vector3(0, -0.22, 0))
+	shrine_orb = _mesh(zone, unit_sphere, _glow_mat(Color(1.0, 0.72, 0.32), 2.6), lp, Vector3.ONE * 0.17, Vector3.ZERO, false)
 	var ol := OmniLight3D.new()
 	ol.light_color = Color(1.0, 0.72, 0.38)
 	ol.light_energy = 1.5
 	ol.omni_range = 5.5
 	ol.position = lp + Vector3(0, 0.1, 0)
-	add_child(ol)
+	zone.add_child(ol)
 	_light_pool(SHRINE, 6.5, Color(1.0, 0.78, 0.4, 0.3))
 	obstacles.append({"p": SHRINE, "r": 0.78})
 	shrine_tag = Label3D.new()
@@ -335,17 +350,17 @@ func _build_props() -> void:
 	shrine_tag.no_depth_test = true
 	shrine_tag.position = SHRINE + Vector3(0, 2.5, 0)
 	shrine_tag.visible = false
-	add_child(shrine_tag)
+	zone.add_child(shrine_tag)
 	# ── 북쪽 무너진 돌문 (시간의 탑으로 내려가는 길목) — 푸른 룬이 빛남
 	var lh := _stone_stack(GATE + Vector3(-1.9, 0, 0), 3, 1.05, false)
 	var rh := _stone_stack(GATE + Vector3(1.9, 0, 0), 3, 1.05, false)
 	var top := maxf(lh, rh)
 	var lin := BoxMesh.new()
 	lin.size = Vector3(5.2, 0.55, 1.15)
-	_mesh(self, lin, _stone(0.75), GATE + Vector3(0, top + 0.26, 0), Vector3.ONE, Vector3(0, 0.02, -0.025))
+	_mesh(zone, lin, _stone(0.75), GATE + Vector3(0, top + 0.26, 0), Vector3.ONE, Vector3(0, 0.02, -0.025))
 	var cap := BoxMesh.new()
 	cap.size = Vector3(1.5, 0.4, 0.9)
-	_mesh(self, cap, _stone(0.8), GATE + Vector3(-0.9, top + 0.72, 0), Vector3.ONE, Vector3(0, 0.1, 0.05))
+	_mesh(zone, cap, _stone(0.8), GATE + Vector3(-0.9, top + 0.72, 0), Vector3.ONE, Vector3(0, 0.1, 0.05))
 	# 문 안쪽의 푸른 빛 장막 — 다음 단계(탑 시험판)에서 여기로 들어간다
 	var veil_m := StandardMaterial3D.new()
 	veil_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -356,25 +371,25 @@ func _build_props() -> void:
 	veil_m.albedo_color = Color(0.35, 0.85, 1.0, 0.75)
 	var veil := QuadMesh.new()
 	veil.size = Vector2(3.4, top + 0.6)
-	gate_veil = _mesh(self, veil, veil_m, GATE + Vector3(0, top * 0.5, 0), Vector3.ONE, Vector3.ZERO, false)
+	gate_veil = _mesh(zone, veil, veil_m, GATE + Vector3(0, top * 0.5, 0), Vector3.ONE, Vector3.ZERO, false)
 	var fallen := BoxMesh.new()
 	fallen.size = Vector3(1.3, 0.6, 0.9)
-	_mesh(self, fallen, _stone(0.6), GATE + Vector3(2.4, 0.26, 1.5), Vector3.ONE, Vector3(0.1, 0.7, 0.16))
-	_mesh(self, fallen, _stone(0.5), GATE + Vector3(0.6, 0.2, 1.9), Vector3(0.6, 0.7, 0.7), Vector3(0, 0.3, -0.2))
+	_mesh(zone, fallen, _stone(0.6), GATE + Vector3(2.4, 0.26, 1.5), Vector3.ONE, Vector3(0.1, 0.7, 0.16))
+	_mesh(zone, fallen, _stone(0.5), GATE + Vector3(0.6, 0.2, 1.9), Vector3(0.6, 0.7, 0.7), Vector3(0, 0.3, -0.2))
 	var rune := BoxMesh.new()
 	rune.size = Vector3(0.14, 1.5, 0.05)
-	_mesh(self, rune, _glow_mat(Color(0.35, 0.9, 1.0), 2.4), GATE + Vector3(-1.9, 1.5, 0.56), Vector3.ONE, Vector3.ZERO, false)
-	_mesh(self, rune, _glow_mat(Color(0.35, 0.9, 1.0), 2.4), GATE + Vector3(1.9, 1.5, 0.56), Vector3.ONE, Vector3.ZERO, false)
+	_mesh(zone, rune, _glow_mat(Color(0.35, 0.9, 1.0), 2.4), GATE + Vector3(-1.9, 1.5, 0.56), Vector3.ONE, Vector3.ZERO, false)
+	_mesh(zone, rune, _glow_mat(Color(0.35, 0.9, 1.0), 2.4), GATE + Vector3(1.9, 1.5, 0.56), Vector3.ONE, Vector3.ZERO, false)
 	var gl := OmniLight3D.new()
 	gl.light_color = Color(0.4, 0.85, 1.0)
 	gl.light_energy = 1.3
 	gl.omni_range = 6.0
 	gl.position = GATE + Vector3(0, 1.4, 1.2)
-	add_child(gl)
+	zone.add_child(gl)
 	_light_pool(GATE + Vector3(0, 0, 0.8), 6.0, Color(0.4, 0.85, 1.0, 0.22))
 	var step := BoxMesh.new()
 	step.size = Vector3(3.0, 0.16, 0.9)
-	_mesh(self, step, _stone(0.3), GATE + Vector3(0, 0.08, 0.9))
+	_mesh(zone, step, _stone(0.3), GATE + Vector3(0, 0.08, 0.9))
 	# ── 공터 안: 부서진 기둥과 바위 (몸을 숨기거나 돌아 싸우는 자리)
 	_stone_stack(Vector3(-5.4, 0, -2.4), 2, 0.9)
 	_stone_stack(Vector3(3.2, 0, -6.6), 1, 0.95)
@@ -394,24 +409,24 @@ func _build_props() -> void:
 	var plank := BoxMesh.new()
 	plank.size = Vector3(1.5, 0.1, 0.42)
 	for i in 9:
-		_mesh(self, plank, _wood(), Vector3(dock.x + rng.randf_range(-0.05, 0.05), 0.02, 15.4 + float(i) * 0.47), Vector3.ONE, Vector3(0, rng.randf_range(-0.05, 0.05), 0))
+		_mesh(zone, plank, _wood(), Vector3(dock.x + rng.randf_range(-0.05, 0.05), 0.02, 15.4 + float(i) * 0.47), Vector3.ONE, Vector3(0, rng.randf_range(-0.05, 0.05), 0))
 	var pole := CylinderMesh.new()
 	pole.top_radius = 0.09
 	pole.bottom_radius = 0.11
 	pole.height = 1.6
 	pole.radial_segments = 7
 	for i in 4:
-		_mesh(self, pole, _wood(), Vector3(dock.x + (0.8 if i % 2 == 0 else -0.8), 0.1, 16.6 + float(i / 2) * 2.2))
+		_mesh(zone, pole, _wood(), Vector3(dock.x + (0.8 if i % 2 == 0 else -0.8), 0.1, 16.6 + float(i / 2) * 2.2))
 	var crate := BoxMesh.new()
 	crate.size = Vector3(0.7, 0.7, 0.7)
-	_mesh(self, crate, _wood(), Vector3(dock.x + 1.9, 0.35, 13.4), Vector3.ONE, Vector3(0, 0.4, 0))
-	_mesh(self, crate, _wood(), Vector3(dock.x + 2.5, 0.28, 14.2), Vector3.ONE * 0.8, Vector3(0, -0.3, 0))
+	_mesh(zone, crate, _wood(), Vector3(dock.x + 1.9, 0.35, 13.4), Vector3.ONE, Vector3(0, 0.4, 0))
+	_mesh(zone, crate, _wood(), Vector3(dock.x + 2.5, 0.28, 14.2), Vector3.ONE * 0.8, Vector3(0, -0.3, 0))
 
 func _tree(at: Vector3, h: float, pal: int) -> void:
 	var root := Node3D.new()
 	root.position = at
 	root.rotation.y = rng.randf() * TAU
-	add_child(root)
+	zone.add_child(root)
 	var tm := CylinderMesh.new()
 	tm.top_radius = 0.15 * h / 5.0
 	tm.bottom_radius = 0.36 * h / 5.0
@@ -434,7 +449,7 @@ func _tree(at: Vector3, h: float, pal: int) -> void:
 func _pine(at: Vector3, h: float) -> void:
 	var root := Node3D.new()
 	root.position = at
-	add_child(root)
+	zone.add_child(root)
 	var tm := CylinderMesh.new()
 	tm.top_radius = 0.1
 	tm.bottom_radius = 0.2
@@ -458,7 +473,7 @@ func _bush(at: Vector3, s: float, pal: int) -> void:
 		var a := rng.randf() * TAU
 		var r := s * rng.randf_range(0.4, 0.62)
 		var d := s * rng.randf_range(0.0, 0.5)
-		_mesh(self, unit_sphere, fm, at + Vector3(cos(a) * d, r * 0.55, sin(a) * d), Vector3(r, r * 0.8, r))
+		_mesh(zone, unit_sphere, fm, at + Vector3(cos(a) * d, r * 0.55, sin(a) * d), Vector3(r, r * 0.8, r))
 
 func _build_trees() -> void:
 	# 카메라가 남동쪽(+x +z)에서 보므로, 키 큰 나무는 북·서쪽 둘레에만 세운다 (화면을 가리지 않게)
@@ -547,7 +562,7 @@ func _multimesh(mesh: Mesh, xforms: Array, cols: Array, mat: ShaderMaterial) -> 
 	mi.multimesh = mm
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	zone.add_child(mi)
 	grass_mats.append(mat)
 
 func _build_grass() -> void:
@@ -622,7 +637,7 @@ func _build_air() -> void:
 	q.material = m
 	p.mesh = q
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(p)
+	zone.add_child(p)
 
 # ───────── 캐릭터 그림 (2단 명암 + 굵은 실루엣) ─────────
 func _style_body(b: Body, foe: bool) -> void:
@@ -670,10 +685,10 @@ func _near_shrine() -> bool:
 func _rest() -> void:
 	if p_state != "free" or not _near_shrine():
 		return
-	p_hp = T["hp"]
+	p_hp = max_hp
 	p_stam = T["stam"]
 	p_fp = T["fp"]
-	flasks = int(T["flasks"])
+	flasks = max_flasks
 	arrows = int(T["arrows"])
 	lock = null
 	for f: Foe in foes.duplicate():
@@ -718,9 +733,10 @@ func _process(delta: float) -> void:
 				f.pos = Vector3(fl.x, 0, fl.y)
 	for m: ShaderMaterial in grass_mats:
 		m.set_shader_parameter("actor", p_pos)
-	shrine_tag.visible = _near_shrine() and p_state == "free"
-	gate_veil.scale.x = 1.0 + 0.04 * sin(now_s * 1.7)
-	shrine_orb.scale = Vector3.ONE * (0.17 + 0.012 * sin(now_s * 3.0))
+	if is_instance_valid(shrine_tag):
+		shrine_tag.visible = shrine_prompt and _near_shrine() and p_state == "free"
+		gate_veil.scale.x = 1.0 + 0.04 * sin(now_s * 1.7)
+		shrine_orb.scale = Vector3.ONE * (0.17 + 0.012 * sin(now_s * 3.0))
 
 # ───────── 자동 점검 (--tidelab --labtest) ─────────
 func _run_test() -> void:
@@ -839,7 +855,7 @@ func _run_test() -> void:
 	await _wait(0.7)
 	# 6) 회복 병
 	p_hp = 30.0
-	flasks = int(T["flasks"])
+	flasks = max_flasks
 	_flask()
 	_check("병 마시는 중 (%s)" % p_state, p_state == "drink")
 	await _wait(0.75)

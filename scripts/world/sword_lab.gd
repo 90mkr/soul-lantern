@@ -181,6 +181,15 @@ class Foe:
 	var cd := 1.0
 	var hit_done := false
 	var glinted := false
+	var kind: Dictionary = {}     # 적 종류 (이름·체력·패턴·동작) — _foe_kind 참고
+	var max_hp := 320.0
+	var max_post := 100.0
+	var awake := true             # 플레이어를 알아챘는지 (새 게임: 가까이 와서 보여야 깨어남)
+	var phase := 1
+	var a_hit := 0.55             # 지금 치는 동작 속 맞는 순간·끝
+	var a_end := 1.1
+	var home := Vector3.ZERO
+	var gone := false
 	var tele_o: MeshInstance3D
 	var tele_f: MeshInstance3D
 	var mat_o: StandardMaterial3D
@@ -312,6 +321,10 @@ var flasks := 4
 var p_drank := false
 var arena_r := 12.0
 var foe_height := 1.6
+var foe_respawn := true      # 쓰러뜨린 적이 다시 나타나는지 (시험장은 예, 새 게임은 아니오)
+var max_hp := 100.0          # 플레이어 최대 체력 (새 게임: 강화로 늘어남)
+var max_flasks := 4
+var dmg_mul := 1.0
 var amb_path := "res://assets/audio/amb/amb_dungeon.ogg"
 var glints: Array = []
 var glint_tex: ImageTexture
@@ -769,16 +782,41 @@ func _build_fx() -> void:
 	add_child(trail)
 
 # ───────── 고블린 만들기·지우기 ─────────
-func _add_foe(at: Vector3) -> Foe:
+## 적 종류 표. 기본은 시험장 고블린 하나 — 새 판이 덮어써서 종류를 늘린다.
+## name 이름 · file 모형 · height 키 · keep 보일 부속 · hp 체력 · post 균형 · speed 걷는 빠르기 · reach 멈춰 서는 거리
+## anim/a_hit/a_end 기본 공격 동작 · pats 패턴(무게 w) · pats2 체력 절반 아래 패턴 · armor 맞아도 안 움찔 · boss 보스
+## reach_mul 공격 범위 배수 · rad 몸 반지름
+func _foe_kind(_id: String) -> Dictionary:
+	return {"id": "goblin", "name": "고블린 전사", "file": CHARS + "Goblin_Warrior.glb", "height": foe_height, "keep": [],
+		"hp": T["e_hp"], "post": T["e_post"], "speed": T["e_speed"], "reach": T["e_reach"],
+		"anim": "Attack", "a_hit": E_AHIT, "a_end": E_AEND, "pats": PAT}
+
+func _foe_notice(_f: Foe, _dist: float) -> bool:
+	return true
+
+func _on_foe_dead(_f: Foe) -> void:
+	pass
+
+func _on_phase(_f: Foe) -> void:
+	pass
+
+func _after_respawn() -> void:
+	pass
+
+func _add_foe(at: Vector3, kind_id := "") -> Foe:
 	var f := Foe.new()
+	f.kind = _foe_kind(kind_id)
+	f.max_hp = float(f.kind["hp"])
+	f.max_post = float(f.kind["post"])
+	f.home = at
 	f.id = next_id
 	next_id += 1
 	f.orbit = 1.0 if f.id % 2 == 0 else -1.0
-	f.b = Body.new(self, CHARS + "Goblin_Warrior.glb", foe_height, [], ["Idle", "Running_A"])
+	f.b = Body.new(self, String(f.kind["file"]), float(f.kind["height"]), f.kind.get("keep", []), ["Idle", "Running_A"])
 	f.b.play("Idle")
 	_style_body(f.b, true)
 	f.pos = at
-	f.hp = T["e_hp"]
+	f.hp = f.max_hp
 	f.cd = 1.0 + randf() * 0.6
 	var d := p_pos - at
 	f.b.face(d if d.length() > 0.1 else Vector3.BACK, true)
@@ -1076,7 +1114,7 @@ func _glint(f: Foe, kind: String) -> void:
 	var n := MeshInstance3D.new()
 	n.mesh = q
 	n.material_override = m
-	n.position = f.pos + Vector3(0, 1.55, 0) + f.b.fwd() * 0.35
+	n.position = f.pos + Vector3(0, float(f.kind["height"]) * 0.82, 0) + f.b.fwd() * 0.35
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(n)
 	glints.append({"n": n, "m": m, "t": 0.0, "col": col})
@@ -1233,8 +1271,8 @@ func _toggle_pause() -> void:
 ## 마우스 모드: 찍은 곳까지 걸어감
 func _set_move_target(at: Vector3) -> void:
 	var fl := Vector2(at.x, at.z)
-	if fl.length() > 12.0:
-		fl = fl.normalized() * 12.0
+	if fl.length() > arena_r:
+		fl = fl.normalized() * arena_r
 	move_target = Vector3(fl.x, 0, fl.y)
 	move_active = true
 
@@ -1473,7 +1511,7 @@ func _flask() -> void:
 	if flasks <= 0:
 		_say("회복 병이 비었음 — 등불에서 쉬면 채워짐", Color(1.0, 0.6, 0.4), 0.8)
 		return
-	if p_hp >= T["hp"] - 0.01:
+	if p_hp >= max_hp - 0.01:
 		_say("체력이 가득함", Color(0.8, 0.8, 0.8), 0.5)
 		return
 	flasks -= 1
@@ -1783,7 +1821,7 @@ func _p_update(dt: float) -> void:
 				pb.face(mv)
 			if not p_drank and p_t >= T["flask_at"]:
 				p_drank = true
-				p_hp = minf(T["hp"], p_hp + T["flask_heal"])
+				p_hp = minf(max_hp, p_hp + T["flask_heal"])
 				pb.flash = 0.35
 				_sparks(p_pos + Vector3(0, 1.2, 0), Color(1.0, 0.75, 0.3), 14, 2.5)
 				events.append("회복 병")
@@ -1800,13 +1838,14 @@ func _p_update(dt: float) -> void:
 				_set_p("free")
 		"dead":
 			if p_t >= 2.0:
-				p_hp = T["hp"]
+				p_hp = max_hp
 				p_stam = T["stam"]
 				p_fp = T["fp"]
-				flasks = int(T["flasks"])
+				flasks = max_flasks
 				p_pos = _respawn_pos()
 				_set_p("free")
 				pb.play("Idle")
+				_after_respawn()
 	var flat := Vector2(p_pos.x, p_pos.z)
 	if flat.length() > arena_r:
 		flat = flat.normalized() * arena_r
@@ -1817,8 +1856,9 @@ func _p_update(dt: float) -> void:
 				continue
 			var dd := p_pos - f.pos
 			dd.y = 0
-			if dd.length() < 0.95:
-				p_pos = f.pos + (dd.normalized() if dd.length() > 0.01 else Vector3.BACK) * 0.95
+			var fr: float = f.kind.get("rad", 0.95)
+			if dd.length() < fr:
+				p_pos = f.pos + (dd.normalized() if dd.length() > 0.01 else Vector3.BACK) * fr
 
 ## 이동 한 걸음 — 마우스 모드는 찍은 곳을 지나치지 않게 남은 거리까지만
 func _apply_move(mv: Vector3, spd: float, dt: float) -> void:
@@ -1865,7 +1905,7 @@ func _player_strike() -> void:
 	if emp:
 		p_empower_until = -1.0
 	for f: Foe in hits:
-		var dmg: float = a["dmg"]
+		var dmg: float = float(a["dmg"]) * dmg_mul
 		var post: float = a["post"]
 		if emp:
 			dmg *= T["empower"]
@@ -1901,18 +1941,27 @@ func _damage_enemy(f: Foe, dmg: float, post: float, kb: float, dir: Vector3, sto
 	sfx.play("hit_heavy" if big else "hit", -1.0)
 	events.append("적 피해 %d" % int(dmg))
 	if f.state != "broken" and post > 0.0:
-		f.post = minf(T["e_post"], f.post + post)
+		f.post = minf(f.max_post, f.post + post)
 		f.post_t = 0.0
+	if f.phase == 1 and f.kind.has("pats2") and f.hp > 0.0 and f.hp <= f.max_hp * 0.5:
+		f.phase = 2
+		_on_phase(f)
 	if f.hp <= 0.0:
 		_set_e(f, "dead")
 		f.b.play("Death_A", 0.1)
 		_hide_tele(f)
 		f.b.tint = Color(1, 1, 1, 0)
 		sfx.play("kill")
-		_say("고블린 처치 — 다시 나타남", Color(0.9, 0.9, 0.9), 1.5)
+		if foe_respawn:
+			_say("고블린 처치 — 다시 나타남", Color(0.9, 0.9, 0.9), 1.5)
+		f.awake = true
+		_on_foe_dead(f)
 		return
-	if f.state != "broken" and f.post >= T["e_post"]:
+	f.awake = true
+	if f.state != "broken" and f.post >= f.max_post:
 		_break_enemy(f)
+		return
+	if f.kind.get("armor", false):
 		return
 	if f.state in ["chase", "idle", "recover"] or (f.state == "windup" and big and _cur_step(f).get("kind", "") == "normal"):
 		_set_e(f, "flinch")
@@ -1921,7 +1970,7 @@ func _damage_enemy(f: Foe, dmg: float, post: float, kb: float, dir: Vector3, sto
 
 func _break_enemy(f: Foe) -> void:
 	_set_e(f, "broken")
-	f.post = T["e_post"]
+	f.post = f.max_post
 	f.b.play("Hit_B", 0.1, 0.6)
 	f.b.tint = Color(1.0, 0.8, 0.3, 0.18)
 	_hide_tele(f)
@@ -1949,14 +1998,15 @@ func _hide_tele(f: Foe) -> void:
 		f.b.tint = Color(1, 1, 1, 0)
 
 func _pick_pattern(f: Foe) -> void:
+	var pats: Dictionary = f.kind["pats2"] if (f.phase >= 2 and f.kind.has("pats2")) else f.kind["pats"]
 	var tot := 0
-	for k in PAT:
-		tot += int(PAT[k]["w"])
+	for k in pats:
+		tot += int(pats[k]["w"])
 	var r := randi() % tot
-	for k in PAT:
-		r -= int(PAT[k]["w"])
+	for k in pats:
+		r -= int(pats[k]["w"])
 		if r < 0:
-			f.pat = (PAT[k] as Dictionary).duplicate()
+			f.pat = (pats[k] as Dictionary).duplicate()
 			f.pat["name"] = k
 			break
 	f.step = 0
@@ -1967,7 +2017,9 @@ func _begin_step(f: Foe) -> void:
 	var st := _cur_step(f)
 	var kind := String(st["kind"])
 	var wind: float = st["wind"]
-	f.b.play("Attack", 0.08, E_AHIT / wind)
+	f.a_hit = float(st.get("a_hit", f.kind["a_hit"]))
+	f.a_end = float(st.get("a_end", f.kind["a_end"]))
+	f.b.play(String(st.get("anim", f.kind["anim"])), 0.08, f.a_hit / wind)
 	var col := Color(1, 1, 1, 0.16)
 	var colf := Color(1, 1, 1, 0.22)
 	if kind == "red":
@@ -1989,8 +2041,11 @@ func _begin_step(f: Foe) -> void:
 	f.tele_f.visible = not elden
 	f.glinted = false
 
-func _e_reach(kind: String) -> float:
-	return 3.0 if kind == "yellow" else 2.5
+func _e_reach(kind: String, f: Foe = null) -> float:
+	var r := 3.0 if kind == "yellow" else 2.5
+	if f != null:
+		r = float(_cur_step(f).get("reach", r)) * float(f.kind.get("reach_mul", 1.0))
+	return r
 
 ## 한 번에 한 마리만 공격 (여럿이 동시에 치면 시험이 안 됨)
 func _someone_busy(me: Foe) -> bool:
@@ -2013,18 +2068,26 @@ func _e_update(f: Foe, dt: float) -> void:
 	var dirp := to_p.normalized() if dist > 0.01 else Vector3.BACK
 	match f.state:
 		"chase", "idle":
-			f.b.face(dirp)
 			var waiting := _someone_busy(f)
-			if p_state == "dead":
+			if not f.awake:
 				f.b.loop("Idle")
-			elif dist > T["e_reach"] + (0.8 if waiting else 0.0):
-				f.pos += dirp * T["e_speed"] * dt
+				if p_state != "dead" and _foe_notice(f, dist):
+					f.awake = true
+					f.cd = maxf(f.cd, 0.5)
+			elif p_state == "dead":
+				f.b.face(dirp)
+				f.b.loop("Idle")
+			elif dist > float(f.kind["reach"]) + (0.8 if waiting else 0.0):
+				f.b.face(dirp)
+				f.pos += dirp * float(f.kind["speed"]) * (float(f.kind.get("speed2", 1.0)) if f.phase >= 2 else 1.0) * dt
 				f.b.loop("Running_A", 1.2)
 			elif waiting:
+				f.b.face(dirp)
 				var side := dirp.cross(Vector3.UP) * f.orbit
 				f.pos += (side * 1.4 - dirp * maxf(0.0, 2.6 - dist)) * dt
 				f.b.loop("Running_A", 0.7)
 			else:
+				f.b.face(dirp)
 				f.b.loop("Idle")
 				if f.cd <= 0.0 and not e_passive:
 					_pick_pattern(f)
@@ -2035,14 +2098,14 @@ func _e_update(f: Foe, dt: float) -> void:
 			var kind := String(st["kind"])
 			if f.t < wind + hold - 0.25:
 				f.b.face(dirp)
-				if dist > 1.6:
-					f.pos += dirp * 1.2 * dt
+				if dist > 1.6 * float(f.kind.get("reach_mul", 1.0)):
+					f.pos += dirp * float(st.get("rush", 1.2)) * dt
 			if hold > 0.0 and f.t >= wind * 0.85 and f.t < wind * 0.85 + hold:
 				f.b.ap.speed_scale = 0.0
 			elif hold > 0.0 and f.t >= wind * 0.85 + hold:
-				f.b.ap.speed_scale = E_AHIT / wind
+				f.b.ap.speed_scale = f.a_hit / wind
 			var k := clampf(f.t / wind, 0.0, 1.0)
-			var r := _e_reach(kind)
+			var r := _e_reach(kind, f)
 			f.tele_o.position = f.pos + Vector3(0, 0.02, 0)
 			f.tele_f.position = f.pos + Vector3(0, 0.025, 0)
 			f.tele_o.rotation.y = f.b.yaw
@@ -2058,7 +2121,7 @@ func _e_update(f: Foe, dt: float) -> void:
 				_enemy_strike(f)
 				if f.state == "windup":
 					_set_e(f, "strike")
-					f.b.ap.speed_scale = (E_AEND - E_AHIT) / 0.35
+					f.b.ap.speed_scale = (f.a_end - f.a_hit) / 0.35
 				_hide_tele(f)
 		"strike":
 			if f.t >= 0.35:
@@ -2094,8 +2157,12 @@ func _e_update(f: Foe, dt: float) -> void:
 				_set_e(f, "chase")
 				f.b.play("Idle", 0.2)
 		"dead":
-			if f.t >= 2.5:
-				f.hp = T["e_hp"]
+			if f.t >= 2.5 and not foe_respawn:
+				if not f.gone:
+					f.gone = true
+					_remove_foe.call_deferred(f)
+			elif f.t >= 2.5:
+				f.hp = f.max_hp
 				f.post = 0.0
 				var away := -p_pos.normalized() if p_pos.length() > 0.5 else Vector3(0, 0, -1)
 				f.pos = (away * 4.0).rotated(Vector3.UP, randf_range(-0.8, 0.8))
@@ -2113,20 +2180,20 @@ func _e_update(f: Foe, dt: float) -> void:
 		if dd.length() < 1.0:
 			f.pos += (dd.normalized() if dd.length() > 0.01 else Vector3.RIGHT) * (1.0 - dd.length()) * 0.5
 	var flat := Vector2(f.pos.x, f.pos.z)
-	if flat.length() > 12.0:
-		flat = flat.normalized() * 12.0
+	if flat.length() > arena_r:
+		flat = flat.normalized() * arena_r
 		f.pos = Vector3(flat.x, 0, flat.y)
 	f.tag.visible = f.state == "broken" and p_pos.distance_to(f.pos) <= 3.0
-	f.tag.position = f.pos + Vector3(0, 2.45, 0)
+	f.tag.position = f.pos + Vector3(0, float(f.kind["height"]) + 0.85, 0)
 
 func _in_attack(f: Foe, kind: String, pos: Vector3) -> bool:
 	var to := pos - f.pos
 	to.y = 0
 	var dist := to.length()
 	if kind == "yellow":
-		return dist <= _e_reach(kind) + 0.3
+		return dist <= _e_reach(kind, f) + 0.3
 	var ang := rad_to_deg(f.b.fwd().angle_to(to.normalized())) if dist > 0.01 else 0.0
-	return dist <= _e_reach(kind) + 0.35 and ang <= 62.0
+	return dist <= _e_reach(kind, f) + 0.35 and ang <= float(_cur_step(f).get("arc", 62.0))
 
 ## 고블린 공격이 닿는 순간 — 구르기 → 반격 자세 → 패링 → 막기 → 맞음 순서로 판정
 func _enemy_strike(f: Foe) -> void:
@@ -2175,9 +2242,9 @@ func _enemy_strike(f: Foe) -> void:
 		shake = maxf(shake, 0.1)
 		p_stam = minf(T["stam"], p_stam + 10.0)
 		_gain_fp(T["fp_parry"])
-		f.post = minf(T["e_post"], f.post + post)
+		f.post = minf(f.max_post, f.post + post)
 		f.post_t = 0.0
-		if f.post >= T["e_post"]:
+		if f.post >= f.max_post:
 			_break_enemy(f)
 		else:
 			_stagger_enemy(f, 1.3 if kind == "red" else 1.0)
@@ -2355,10 +2422,10 @@ func _update_hud(rdt: float) -> void:
 	var bx := ui["btns"] as HBoxContainer
 	bx.position = Vector2(vs.x - 24 - bx.size.x, 86)
 	(ui["mid"] as Label).position = Vector2(cx - 300, 92)
-	_set_bar(ui["hp"], p_hp / T["hp"])
+	_set_bar(ui["hp"], p_hp / max_hp)
 	if elden:
 		_set_bar(ui["fp"], p_fp / T["fp"])
-		(ui["flask"] as Label).text = "회복 병 %d / %d  (R)" % [flasks, int(T["flasks"])]
+		(ui["flask"] as Label).text = "회복 병 %d / %d  (R)" % [flasks, max_flasks]
 		(ui["leg"] as Label).text = "치기 직전 번쩍임 —  흰색: 막기·패링·구르기\n붉은색: 막기 불가 (패링·구르기)  ·  노란색: 구르기만"
 	# 기력 동그라미: 캐릭터 오른쪽 위, 가득 차고 1초 지나면 사라짐
 	var sp := cam.unproject_position(p_pos + Vector3(0, 1.3, 0))
@@ -2373,26 +2440,26 @@ func _update_hud(rdt: float) -> void:
 		f.bar.visible = f.alive()
 		if not f.alive():
 			continue
-		var hp_pos := cam.unproject_position(f.pos + Vector3(0, 2.05, 0))
+		var hp_pos := cam.unproject_position(f.pos + Vector3(0, float(f.kind["height"]) + 0.45, 0))
 		f.bar.position = (hp_pos - Vector2(30, 6)).round()
-		f.bar_hp.size.x = 58.0 * clampf(f.hp / T["e_hp"], 0.0, 1.0)
-		var pw := 46.0 * clampf(f.post / T["e_post"], 0.0, 1.0)
+		f.bar_hp.size.x = 58.0 * clampf(f.hp / f.max_hp, 0.0, 1.0)
+		var pw := 46.0 * clampf(f.post / f.max_post, 0.0, 1.0)
 		f.bar_post.size.x = pw
 		f.bar_post.position.x = 30.0 - pw * 0.5
 		f.bar_post.color = Color(1.0, 0.45, 0.2) if f.state == "broken" else Color(1.0, 0.72, 0.25)
 	# 큰 적 막대
 	var ff := _focus_foe()
 	(ui["ename"] as Label).position = Vector2(cx - 210, 14)
-	(ui["ename"] as Label).text = ("고블린 전사 %d  %s" % [ff.id, "· 락온" if lock == ff else ""]) if ff else ""
+	(ui["ename"] as Label).text = ("%s%s  %s" % [String(ff.kind["name"]), "" if ff.kind.get("boss", false) else " %d" % ff.id, "· 락온" if lock == ff else ""]) if ff else ""
 	var ehp: Array = ui["ehp"]
 	(ehp[0] as ColorRect).position = Vector2(cx - 210, 36)
 	(ehp[1] as ColorRect).position = Vector2(cx - 208, 38)
-	_set_bar(ehp, (ff.hp / T["e_hp"]) if ff else 0.0)
+	_set_bar(ehp, (ff.hp / ff.max_hp) if ff else 0.0)
 	(ui["pbg"] as ColorRect).position = Vector2(cx - 160, 54)
 	(ui["epost_l"] as Label).position = Vector2(cx - 160, 64)
 	var pf: ColorRect = ui["epost"]
 	var post := ff.post if ff else 0.0
-	var w := 316.0 * clampf(post / T["e_post"], 0.0, 1.0)
+	var w := 316.0 * clampf(post / (ff.max_post if ff else 100.0), 0.0, 1.0)
 	pf.size.x = w
 	pf.position = Vector2(cx - w * 0.5, 56)
 	pf.color = Color(1.0, 0.45, 0.2) if (ff and ff.state == "broken") else Color(1.0, 0.72, 0.25)
@@ -2425,14 +2492,14 @@ func _update_hud(rdt: float) -> void:
 
 func _reset() -> void:
 	p_pos = Vector3(0, 0, 4)
-	p_hp = T["hp"]
+	p_hp = max_hp
 	p_stam = T["stam"]
 	p_vel = Vector3.ZERO
 	p_dash_cd = 0.0
 	p_stance_cd = 0.0
 	p_multi_cd = 0.0
 	p_fp = T["fp"]
-	flasks = int(T["flasks"])
+	flasks = max_flasks
 	arrows = int(T["arrows"])
 	_set_p("free")
 	pb.tint = Color(1, 1, 1, 0)

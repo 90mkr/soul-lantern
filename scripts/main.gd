@@ -43,6 +43,10 @@ var marker_t := 9.0
 func _ready() -> void:
 	# (시험, 12-06) 검 전투 시험장: ?swordlab=1 · --swordlab — 본 게임 대신 시험장만 연다
 	# (12-16) 새 게임 시험판 「이끼숲 섬」: ?tide=1 · --tidelab — 이슈 #40
+	if TideGame.game_wanted():
+		get_tree().root.add_child.call_deferred(TideGame.new())
+		queue_free()
+		return
 	if TideLab.tide_wanted():
 		get_tree().root.add_child.call_deferred(TideLab.new())
 		queue_free()
